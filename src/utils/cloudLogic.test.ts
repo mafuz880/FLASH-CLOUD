@@ -1,0 +1,816 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { CloudFile, CloudFolder } from '../types/cloud';
+import {
+  MAX_UPLOAD_FILE_BYTES,
+  UPLOAD_CHUNK_SIZE_BYTES,
+  buildGalleryThumbnailUrl,
+  buildStorageUrl,
+  canClaimUsername,
+  categorizeFile,
+  collectFolderSubtree,
+  computeFolderStats,
+  computeUploadChunks,
+  filterAndSearchItems,
+  formatFileSize,
+  formatItemCount,
+  formatShortDate,
+  hashUsernameKey,
+  normalizeUsername,
+  parseUploadServerResponse,
+  sanitizeId,
+  validateLoginProfile,
+} from './cloudLogic';
+
+test('categorizeFile classifies images, videos, audio, documents, and other', () => {
+  assert.equal(categorizeFile('image/png', 'photo.png'), 'image');
+  assert.equal(categorizeFile('video/mp4', 'clip.mp4'), 'video');
+  assert.equal(categorizeFile('audio/mpeg', 'track.mp3'), 'audio');
+  assert.equal(categorizeFile('application/pdf', 'invoice.pdf'), 'document');
+  assert.equal(categorizeFile('application/octet-stream', 'backup.zip'), 'other');
+  // Fallback via extension
+  assert.equal(categorizeFile('', 'vacation.WEBP'), 'image');
+  assert.equal(categorizeFile('', 'mobile.jfif'), 'image');
+  assert.equal(categorizeFile('', 'iphone.heic'), 'image');
+  assert.equal(categorizeFile('', 'vlog.mov'), 'video');
+});
+
+test('formatFileSize and formatItemCount format cleanly', () => {
+  assert.equal(formatFileSize(0), '0 B');
+  assert.equal(formatFileSize(512), '512 B');
+  assert.equal(formatFileSize(1536), '1.50 KB');
+  assert.equal(formatFileSize(10 * 1024 * 1024), '10.0 MB');
+  assert.equal(formatItemCount(0), '00');
+  assert.equal(formatItemCount(7), '07');
+  assert.equal(formatItemCount(24), '24');
+});
+
+test('formatShortDate renders DD-MM-YYYY or fallback', () => {
+  assert.equal(formatShortDate(0), '00-00-0000');
+  const d = new Date(2026, 10, 5).getTime(); // Nov 5, 2026
+  assert.equal(formatShortDate(d), '05-11-2026');
+});
+
+test('validateLoginProfile enforces non-empty username and valid phone', () => {
+  const empty = validateLoginProfile('', '');
+  assert.equal(empty.valid, false);
+  assert.ok(empty.errors.username);
+  assert.ok(empty.errors.phone);
+
+  const badPhone = validateLoginProfile('hunter', 'abc');
+  assert.equal(badPhone.valid, false);
+  assert.equal(badPhone.errors.username, undefined);
+  assert.ok(badPhone.errors.phone);
+
+  const ok = validateLoginProfile('Hunter Flash', '+880 1711-000111');
+  assert.equal(ok.valid, true);
+  assert.deepEqual(ok.errors, {});
+});
+
+test('sanitizeId preserves safe alphanumeric/underscore/hyphen IDs', () => {
+  assert.equal(sanitizeId('fold_123-abc'), 'fold_123-abc');
+  assert.equal(sanitizeId('bad$id/here'), 'bad_id_here');
+});
+
+test('username normalization, hashing, and single-owner claim enforcement', async () => {
+  assert.equal(normalizeUsername('  Hunter Flash '), 'hunter flash');
+  const k1 = await hashUsernameKey('Hunter Flash');
+  const k2 = await hashUsernameKey('  hunter flash  ');
+  const k3 = await hashUsernameKey('Different User');
+  assert.equal(k1, k2);
+  assert.notEqual(k1, k3);
+  assert.match(k1, /^uname_[a-f0-9]{40}$/);
+
+  const registry: Record<string, string> = { [k1]: 'uid_account_1' };
+  assert.equal(canClaimUsername(registry, k1, 'uid_account_1'), true);
+  assert.equal(canClaimUsername(registry, k1, 'uid_account_2'), false);
+  assert.equal(canClaimUsername(registry, k3, 'uid_account_2'), true);
+});
+
+const sampleFolders: CloudFolder[] = [
+  {
+    id: 'f1',
+    ownerId: 'u1',
+    name: 'Trip Photos',
+    parentId: '',
+    isFavorite: true,
+    isTrashed: false,
+    trashedAt: '',
+    createdAtMs: 1000,
+    updatedAtMs: 2000,
+  },
+  {
+    id: 'f2',
+    ownerId: 'u1',
+    name: 'Old Archive',
+    parentId: '',
+    isFavorite: false,
+    isTrashed: true,
+    trashedAt: '2026-11-20T00:00:00Z',
+    createdAtMs: 1500,
+    updatedAtMs: 3000,
+  },
+];
+
+const sampleFiles: CloudFile[] = [
+  {
+    id: 'img1',
+    ownerId: 'u1',
+    name: 'sunset.jpg',
+    folderId: 'f1',
+    mimeType: 'image/jpeg',
+    category: 'image',
+    sizeBytes: 204800,
+    storageKey: 'sunset.jpg',
+    isFavorite: true,
+    isTrashed: false,
+    trashedAt: '',
+    createdAtMs: 4000,
+    updatedAtMs: 4000,
+  },
+  {
+    id: 'vid1',
+    ownerId: 'u1',
+    name: 'drone.mp4',
+    folderId: '',
+    mimeType: 'video/mp4',
+    category: 'video',
+    sizeBytes: 5120000,
+    storageKey: 'drone.mp4',
+    isFavorite: false,
+    isTrashed: false,
+    trashedAt: '',
+    createdAtMs: 5000,
+    updatedAtMs: 5000,
+  },
+  {
+    id: 'doc1',
+    ownerId: 'u1',
+    name: 'receipt.pdf',
+    folderId: '',
+    mimeType: 'application/pdf',
+    category: 'document',
+    sizeBytes: 102400,
+    storageKey: 'receipt.pdf',
+    isFavorite: false,
+    isTrashed: true,
+    trashedAt: '2026-11-21T00:00:00Z',
+    createdAtMs: 6000,
+    updatedAtMs: 6000,
+  },
+];
+
+test('computeFolderStats counts active child items and latest date', () => {
+  const stats = computeFolderStats(sampleFolders[0], sampleFiles, sampleFolders);
+  assert.equal(stats.totalItems, 1);
+});
+
+test('filterAndSearchItems separates gallery, files, trash, favourite, and search', () => {
+  const gallery = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    gallery.files.map((f) => f.id),
+    ['vid1', 'img1']
+  );
+
+  const trash = filterAndSearchItems({
+    section: 'trash',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    trash.folders.map((f) => f.id),
+    ['f2']
+  );
+  assert.deepEqual(
+    trash.files.map((f) => f.id),
+    ['doc1']
+  );
+
+  const fav = filterAndSearchItems({
+    section: 'favourite',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    fav.folders.map((f) => f.id),
+    ['f1']
+  );
+  assert.deepEqual(
+    fav.files.map((f) => f.id),
+    ['img1']
+  );
+
+  const rootFilesView = filterAndSearchItems({
+    section: 'files',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    rootFilesView.folders.map((f) => f.id),
+    ['f1']
+  );
+  assert.equal(rootFilesView.files.length, 0);
+
+  const insideFolderView = filterAndSearchItems({
+    section: 'files',
+    activeFolderId: 'f1',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    insideFolderView.files.map((f) => f.id),
+    ['img1']
+  );
+
+  const search = filterAndSearchItems({
+    section: 'files',
+    activeFolderId: '',
+    searchQuery: 'sunset',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.equal(search.files.length, 1);
+  assert.equal(search.files[0].id, 'img1');
+});
+
+test('buildStorageUrl formats inline and download URLs and preserves full-res downloads when previewUrl exists', () => {
+  assert.equal(
+    buildStorageUrl(sampleFiles[0], false),
+    '/api/storage/u1/sunset.jpg'
+  );
+  assert.equal(
+    buildStorageUrl(sampleFiles[0], true),
+    '/api/storage/u1/sunset.jpg?download=1&name=sunset.jpg'
+  );
+
+  const uploadedWithPreview: CloudFile = {
+    ...sampleFiles[0],
+    storageKey: 'tg--12--BQACAgUAA',
+    previewUrl: 'data:image/jpeg;base64,/9j/4AAQ',
+  };
+  assert.equal(
+    buildStorageUrl(uploadedWithPreview, false),
+    '/api/storage/u1/tg--12--BQACAgUAA?mime=image%2Fjpeg'
+  );
+  assert.equal(
+    buildStorageUrl(uploadedWithPreview, true),
+    '/api/storage/u1/tg--12--BQACAgUAA?download=1&name=sunset.jpg'
+  );
+  assert.equal(
+    buildGalleryThumbnailUrl(uploadedWithPreview),
+    '/api/storage/u1/tg--12--BQACAgUAA?mime=image%2Fjpeg'
+  );
+});
+
+test('filterAndSearchItems sorts files by newest, oldest, largest, and smallest', () => {
+  const newest = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'newest',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    newest.files.map((f) => f.id),
+    ['vid1', 'img1']
+  );
+
+  const oldest = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'oldest',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    oldest.files.map((f) => f.id),
+    ['img1', 'vid1']
+  );
+
+  const largest = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'largest',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    largest.files.map((f) => f.id),
+    ['vid1', 'img1']
+  );
+
+  const smallest = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'smallest',
+    folders: sampleFolders,
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    smallest.files.map((f) => f.id),
+    ['img1', 'vid1']
+  );
+});
+
+test('parseUploadServerResponse parses valid JSON and classifies HTML/proxy failures', () => {
+  const valid = parseUploadServerResponse(
+    200,
+    'application/json',
+    JSON.stringify({
+      storageKey: 'tg--12--BQACAgUAA',
+      sizeBytes: 1024,
+      mimeType: 'image/png',
+      originalName: 'photo.png',
+      storageProvider: 'telegram',
+    })
+  );
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.data.storageKey, 'tg--12--BQACAgUAA');
+    assert.equal(valid.data.storageProvider, 'telegram');
+  }
+
+  const warmup = parseUploadServerResponse(
+    200,
+    'text/html',
+    '<!doctype html><html><head><title>Starting Server...</title></head></html>'
+  );
+  assert.equal(warmup.ok, false);
+  if (!warmup.ok) {
+    assert.equal(warmup.retryable, 'warmup');
+  }
+
+  const cookieCheck = parseUploadServerResponse(
+    200,
+    'text/html',
+    '<!doctype html><html><head><title>Cookie check</title></head></html>'
+  );
+  assert.equal(cookieCheck.ok, false);
+  if (!cookieCheck.ok) {
+    assert.equal(cookieCheck.retryable, 'auth');
+  }
+
+  const spaHtml = parseUploadServerResponse(
+    200,
+    'text/html',
+    '<!doctype html><html><head><title>Flash Cloud</title></head><body><div id="root"></div></body></html>'
+  );
+  assert.equal(spaHtml.ok, false);
+  if (!spaHtml.ok) {
+    assert.equal(spaHtml.retryable, 'spa_fallback');
+  }
+
+  const tooLarge = parseUploadServerResponse(413, 'text/html', '<html>413 Request Entity Too Large</html>');
+  assert.equal(tooLarge.ok, false);
+  if (!tooLarge.ok) {
+    assert.equal(tooLarge.retryable, 'none');
+    assert.match(tooLarge.message, /chunk limit/i);
+  }
+});
+
+test('computeUploadChunks splits up to 50 MB files into 16 MB slices accurately', () => {
+  assert.equal(MAX_UPLOAD_FILE_BYTES, 50 * 1024 * 1024);
+  assert.equal(UPLOAD_CHUNK_SIZE_BYTES, 16 * 1024 * 1024);
+
+  const chunks50Mb = computeUploadChunks(MAX_UPLOAD_FILE_BYTES, UPLOAD_CHUNK_SIZE_BYTES);
+  assert.equal(chunks50Mb.length, 4);
+  assert.deepEqual(chunks50Mb[0], { index: 0, start: 0, end: 16 * 1024 * 1024 });
+  assert.deepEqual(chunks50Mb[3], {
+    index: 3,
+    start: 48 * 1024 * 1024,
+    end: MAX_UPLOAD_FILE_BYTES,
+  });
+
+  const uneven = computeUploadChunks(40, 16);
+  assert.deepEqual(uneven, [
+    { index: 0, start: 0, end: 16 },
+    { index: 1, start: 16, end: 32 },
+    { index: 2, start: 32, end: 40 },
+  ]);
+});
+
+test('collectFolderSubtree gathers nested subfolders and descendant files cleanly', () => {
+  const nestedFolders: CloudFolder[] = [
+    ...sampleFolders,
+    {
+      id: 'sub1',
+      ownerId: 'u1',
+      name: 'Nested',
+      parentId: 'f1',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      createdAtMs: 2500,
+      updatedAtMs: 2500,
+    },
+    {
+      id: 'sub2',
+      ownerId: 'u1',
+      name: 'Deep Nested',
+      parentId: 'sub1',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      createdAtMs: 2600,
+      updatedAtMs: 2600,
+    },
+  ];
+  const nestedFiles: CloudFile[] = [
+    ...sampleFiles,
+    {
+      ...sampleFiles[0],
+      id: 'nested_file',
+      folderId: 'sub2',
+    },
+  ];
+  const subtree = collectFolderSubtree('f1', nestedFolders, nestedFiles);
+  assert.deepEqual(subtree.folderIds, ['f1', 'sub1', 'sub2']);
+  assert.deepEqual(
+    subtree.files.map((f) => f.id),
+    ['img1', 'nested_file']
+  );
+});
+
+test('recordRecentItem deduplicates, moves latest to top, and resolveRecentItems caps at 4 active items', async () => {
+  const { recordRecentItem, resolveRecentItems } = await import('./cloudLogic.ts');
+  let refs = recordRecentItem([], 'file', 'img1', 12, 100);
+  refs = recordRecentItem(refs, 'folder', 'f1', 12, 200);
+  refs = recordRecentItem(refs, 'file', 'vid1', 12, 300);
+  refs = recordRecentItem(refs, 'file', 'doc1', 12, 400); // trashed in sampleFiles -> skipped
+  refs = recordRecentItem(refs, 'folder', 'f2', 12, 500); // trashed in sampleFolders -> skipped
+  refs = recordRecentItem(refs, 'file', 'missing_id', 12, 600); // nonexistent -> skipped
+  refs = recordRecentItem(refs, 'file', 'img1', 12, 700); // re-opened -> moves to top without duplicate
+
+  assert.equal(refs[0]?.id, 'img1');
+  assert.equal(refs.filter((r) => r.id === 'img1').length, 1);
+
+  const extraFile1: CloudFile = {
+    ...sampleFiles[0],
+    id: 'extra_active_file_1',
+    name: 'Extra Active 1.png',
+    isTrashed: false,
+  };
+  const extraFile2: CloudFile = {
+    ...sampleFiles[0],
+    id: 'extra_active_file_2',
+    name: 'Extra Active 2.png',
+    isTrashed: false,
+  };
+  refs = recordRecentItem(refs, 'file', 'extra_active_file_1', 12, 800);
+  refs = recordRecentItem(refs, 'file', 'extra_active_file_2', 12, 900);
+
+  const resolved = resolveRecentItems(refs, sampleFolders, [...sampleFiles, extraFile1, extraFile2], 4);
+  assert.equal(resolved.length, 4);
+  assert.deepEqual(
+    resolved.map((r) => `${r.kind}:${r.item.id}`),
+    ['file:extra_active_file_2', 'file:extra_active_file_1', 'file:img1', 'file:vid1']
+  );
+});
+
+test('validateLockerPin and PBKDF2 hash/verify enforce exact 6-character PIN without spaces', async () => {
+  const { validateLockerPin, generateLockerSalt, hashLockerPin, verifyLockerPin } = await import(
+    './cloudLogic.ts'
+  );
+
+  assert.ok(validateLockerPin('12345')); // too short
+  assert.ok(validateLockerPin('1234567')); // too long
+  assert.ok(validateLockerPin('ab 456')); // space disallowed
+  assert.equal(validateLockerPin('secret'), null); // 6-char word valid
+  assert.equal(validateLockerPin('908172'), null); // 6-digit PIN valid
+
+  const salt = generateLockerSalt();
+  assert.equal(salt.length, 32);
+  const hash = await hashLockerPin('vault6', salt);
+  assert.match(hash, /^pbkdf2\$[a-f0-9]{64}$/);
+  assert.equal(await verifyLockerPin('vault6', salt, hash), true);
+  assert.equal(await verifyLockerPin('wrong6', salt, hash), false);
+});
+
+test('Private Locker strictly isolates locked items from Files, Gallery, Favourite, Trash, Search, Stats, and Recent', async () => {
+  const { resolveRecentItems, recordRecentItem } = await import('./cloudLogic.ts');
+
+  const lockedFolder: CloudFolder = {
+    id: 'locked_f1',
+    ownerId: 'u1',
+    name: 'Private Docs',
+    parentId: '',
+    isFavorite: true,
+    isTrashed: false,
+    trashedAt: '',
+    isLocked: true,
+    createdAtMs: 7000,
+    updatedAtMs: 7000,
+  };
+  const lockedFileInLockedFolder: CloudFile = {
+    ...sampleFiles[0],
+    id: 'locked_img1',
+    name: 'secret-photo.jpg',
+    folderId: 'locked_f1',
+    isLocked: true,
+    isFavorite: true,
+    createdAtMs: 8000,
+    updatedAtMs: 8000,
+  };
+  const lockedFileInPublicFolder: CloudFile = {
+    ...sampleFiles[0],
+    id: 'locked_img2',
+    name: 'secret-in-trip.jpg',
+    folderId: 'f1',
+    isLocked: true,
+    createdAtMs: 9000,
+    updatedAtMs: 9000,
+  };
+
+  const foldersWithLocker = [...sampleFolders, lockedFolder];
+  const filesWithLocker = [...sampleFiles, lockedFileInLockedFolder, lockedFileInPublicFolder];
+
+  // Unlocked folder stats must ignore locked child files
+  const publicStats = computeFolderStats(sampleFolders[0], filesWithLocker, foldersWithLocker);
+  assert.equal(publicStats.totalItems, 1);
+
+  // Public sections never leak locked items even under global search or favourite
+  for (const sec of ['files', 'gallery', 'favourite', 'trash'] as const) {
+    const res = filterAndSearchItems({
+      section: sec,
+      activeFolderId: sec === 'files' ? 'f1' : '',
+      searchQuery: '',
+      galleryFilter: 'all',
+      folders: foldersWithLocker,
+      files: filesWithLocker,
+    });
+    assert.equal(res.folders.some((f) => f.isLocked), false);
+    assert.equal(res.files.some((f) => f.isLocked), false);
+
+    const searchRes = filterAndSearchItems({
+      section: sec,
+      activeFolderId: '',
+      searchQuery: 'secret',
+      galleryFilter: 'all',
+      folders: foldersWithLocker,
+      files: filesWithLocker,
+    });
+    assert.equal(searchRes.folders.length, 0);
+    assert.equal(searchRes.files.length, 0);
+  }
+
+  // Recent list excludes locked items
+  let refs = recordRecentItem([], 'folder', 'locked_f1', 12, 100);
+  refs = recordRecentItem(refs, 'file', 'locked_img1', 12, 200);
+  refs = recordRecentItem(refs, 'file', 'img1', 12, 300);
+  const recent = resolveRecentItems(refs, foldersWithLocker, filesWithLocker, 4);
+  assert.deepEqual(
+    recent.map((r) => r.item.id),
+    ['img1']
+  );
+
+  // Locker section returns nothing unless lockerUnlocked === true
+  const sealedLocker = filterAndSearchItems({
+    section: 'locker',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    lockerUnlocked: false,
+    folders: foldersWithLocker,
+    files: filesWithLocker,
+  });
+  assert.equal(sealedLocker.folders.length, 0);
+  assert.equal(sealedLocker.files.length, 0);
+
+  // When unlocked, Locker root displays locked folder AND locked file whose parent folder is unlocked
+  const unlockedRoot = filterAndSearchItems({
+    section: 'locker',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    lockerUnlocked: true,
+    folders: foldersWithLocker,
+    files: filesWithLocker,
+  });
+  assert.deepEqual(
+    unlockedRoot.folders.map((f) => f.id),
+    ['locked_f1']
+  );
+  assert.deepEqual(
+    unlockedRoot.files.map((f) => f.id),
+    ['locked_img2']
+  );
+
+  // Inside unlocked locked_f1 displays its locked children
+  const insideLockedFolder = filterAndSearchItems({
+    section: 'locker',
+    activeFolderId: 'locked_f1',
+    searchQuery: '',
+    galleryFilter: 'all',
+    lockerUnlocked: true,
+    folders: foldersWithLocker,
+    files: filesWithLocker,
+  });
+  assert.deepEqual(
+    insideLockedFolder.files.map((f) => f.id),
+    ['locked_img1']
+  );
+});
+
+test('Developer Portal unlock PIN (Htfc!A) authorizes only verified developer email', async () => {
+  const { isDeveloperPortalUnlockPin } = await import('./cloudLogic.ts');
+
+  assert.equal(isDeveloperPortalUnlockPin('Htfc!A', 'mail.hunterflash@gmail.com', true), true);
+  assert.equal(isDeveloperPortalUnlockPin('Htfc!A', 'Mail.HunterFlash@gmail.com', true), true);
+  assert.equal(isDeveloperPortalUnlockPin('Htfc!A', 'mail.hunterflash@gmail.com', false), false);
+  assert.equal(isDeveloperPortalUnlockPin('Htfc!A', 'otheruser@gmail.com', true), false);
+  assert.equal(isDeveloperPortalUnlockPin('htfc!a', 'mail.hunterflash@gmail.com', true), false);
+  assert.equal(isDeveloperPortalUnlockPin('123456', 'mail.hunterflash@gmail.com', true), false);
+});
+
+test('Developer Portal computes GB/TB storage, filters users, and exposes Locker + Drive folders', async () => {
+  const { computeAdminUserSummaries, filterAdminDirectory, filterAdminUserItems } = await import(
+    './cloudLogic.ts'
+  );
+
+  const users = [
+    {
+      uid: 'u1',
+      username: 'alpha_user',
+      email: 'alpha@gmail.com',
+      phone: '+8801700000001',
+      photoURL: '',
+      isBanned: false,
+      createdAtMs: 1000,
+    },
+    {
+      uid: 'u2',
+      username: 'beta_banned',
+      email: 'beta@gmail.com',
+      phone: '+8801700000002',
+      photoURL: '',
+      isBanned: true,
+      bannedAt: '2026-11-26T00:00:00Z',
+      createdAtMs: 2000,
+    },
+  ];
+
+  const adminTestFolders: CloudFolder[] = [
+    ...sampleFolders,
+    {
+      id: 'u1_locker_fld',
+      ownerId: 'u1',
+      name: 'Secret Vault',
+      parentId: '',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: true,
+      createdAtMs: 7000,
+      updatedAtMs: 7000,
+    },
+  ];
+
+  const twoTbBytes = 2 * 1024 * 1024 * 1024 * 1024;
+  const adminTestFiles: CloudFile[] = [
+    ...sampleFiles,
+    {
+      ...sampleFiles[0],
+      id: 'u1_locker_file',
+      folderId: 'u1_locker_fld',
+      name: 'private-id.png',
+      sizeBytes: 10 * 1024 * 1024,
+      isLocked: true,
+    },
+    {
+      ...sampleFiles[0],
+      id: 'u2_tb_file',
+      ownerId: 'u2',
+      folderId: '',
+      name: 'archive-2tb.tar',
+      sizeBytes: twoTbBytes,
+      isLocked: false,
+    },
+  ];
+
+  const summaries = computeAdminUserSummaries(users, adminTestFolders, adminTestFiles);
+  assert.equal(summaries.length, 2);
+
+  const u1Summary = summaries.find((s) => s.user.uid === 'u1')!;
+  assert.equal(u1Summary.lockedFiles, 1);
+  assert.equal(u1Summary.lockedFolders, 1);
+  assert.equal(u1Summary.totalFiles, 4);
+
+  const u2Summary = summaries.find((s) => s.user.uid === 'u2')!;
+  assert.equal(u2Summary.storageLabel, '2.00 TB');
+
+  const onlyBanned = filterAdminDirectory(summaries, {
+    searchQuery: '01700000002',
+    statusFilter: 'banned',
+    sortBy: 'storage_desc',
+  });
+  assert.deepEqual(
+    onlyBanned.map((s) => s.user.uid),
+    ['u2']
+  );
+
+  // Admin inspecting u1 with scope='all' sees Drive AND Locker root folders
+  const u1AllRoot = filterAdminUserItems({
+    ownerId: 'u1',
+    scope: 'all',
+    activeFolderId: '',
+    searchQuery: '',
+    folders: adminTestFolders,
+    files: adminTestFiles,
+  });
+  assert.equal(u1AllRoot.folders.some((f) => f.id === 'u1_locker_fld'), true);
+  assert.equal(u1AllRoot.folders.some((f) => f.id === 'f1'), true);
+
+  // Descending into u1_locker_fld reveals locked file
+  const insideLocker = filterAdminUserItems({
+    ownerId: 'u1',
+    scope: 'all',
+    activeFolderId: 'u1_locker_fld',
+    searchQuery: '',
+    folders: adminTestFolders,
+    files: adminTestFiles,
+  });
+  assert.deepEqual(
+    insideLocker.files.map((f) => f.id),
+    ['u1_locker_file']
+  );
+});
+
+test('computePlatformStorageBreakdown and buildAdminUsersCsv aggregate Drive, Locker, Trash, and escape CSV cleanly', async () => {
+  const {
+    computePlatformStorageBreakdown,
+    computeAdminUserSummaries,
+    buildAdminUsersCsv,
+  } = await import('./cloudLogic.ts');
+
+  const mixedFiles: CloudFile[] = [
+    ...sampleFiles,
+    {
+      ...sampleFiles[0],
+      id: 'locked_doc',
+      name: 'passport.pdf',
+      category: 'document',
+      sizeBytes: 512000,
+      isLocked: true,
+      isTrashed: false,
+    },
+  ];
+
+  const breakdown = computePlatformStorageBreakdown(mixedFiles);
+  assert.equal(breakdown.driveBytes, 204800 + 5120000);
+  assert.equal(breakdown.lockerBytes, 512000);
+  assert.equal(breakdown.trashBytes, 102400);
+  assert.equal(breakdown.totalBytes, 204800 + 5120000 + 512000 + 102400);
+  assert.equal(breakdown.byCategory.image.count, 1);
+  assert.equal(breakdown.byCategory.video.count, 1);
+  assert.equal(breakdown.byCategory.document.count, 2);
+
+  const users = [
+    {
+      uid: 'u1',
+      username: 'Hunter, "Pro"',
+      email: 'u1@gmail.com',
+      phone: '+8801700000000',
+      photoURL: '',
+      isBanned: false,
+      createdAtMs: 1000,
+    },
+  ];
+  const summaries = computeAdminUserSummaries(users, sampleFolders, mixedFiles);
+  const csv = buildAdminUsersCsv(summaries);
+  const lines = csv.split('\r\n');
+  assert.equal(lines.length, 2);
+  assert.ok(lines[0].startsWith('UID,Username,Email,Phone,Status'));
+  assert.ok(lines[1].includes('"Hunter, ""Pro"""'));
+  assert.ok(lines[1].includes('u1@gmail.com'));
+  assert.ok(lines[1].includes(',Active,'));
+});
+
+
+

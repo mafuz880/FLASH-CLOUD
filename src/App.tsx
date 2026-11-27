@@ -1,0 +1,2026 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  AlertCircle,
+  ArrowLeft,
+  FolderPlus,
+  Image as ImageIcon,
+  Lock,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { BannedAccountScreen } from './components/BannedAccountScreen';
+import { CloudUploadMark, CornerUploadWave } from './components/BrandMark';
+import { DeveloperPortal } from './components/DeveloperPortal';
+import { FileCard } from './components/FileCard';
+import { FilterDropdown } from './components/FilterDropdown';
+import { FolderCard } from './components/FolderCard';
+import { LoginScreen } from './components/LoginScreen';
+import {
+  ConfirmModal,
+  HelplineModal,
+  LockerPinModal,
+  NamePromptModal,
+  PreviewModal,
+  TransferFolderModal,
+  UploadModal,
+} from './components/Modals';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { auth, googleProvider, setCachedGmailAccessToken } from './firebase';
+import {
+  AccountNotFoundError,
+  UsernameTakenError,
+  createFolderInFirestore,
+  moveFileToFolderInFirestore,
+  permanentlyDeleteFileFromFirestore,
+  permanentlyDeleteFolderFromFirestore,
+  renameItemInFirestore,
+  saveLockerPinInFirestore,
+  saveUploadedFileMetadata,
+  setFileLockerStateInFirestore,
+  setFolderLockerStateInFirestore,
+  setTrashStateInFirestore,
+  setUserBanStatusInFirestore,
+  subscribeAllFilesForAdmin,
+  subscribeAllFoldersForAdmin,
+  subscribeAllUsersForAdmin,
+  subscribeFiles,
+  subscribeFolders,
+  subscribeUserProfile,
+  toggleFavoriteInFirestore,
+  uploadBinaryFile,
+  upsertUserProfile,
+} from './services/cloudService';
+import type {
+  CloudFile,
+  CloudFolder,
+  FileSortOrder,
+  GalleryMediaFilter,
+  NavSection,
+  UserProfile,
+} from './types/cloud';
+import {
+  SCHEMA_LIMITS,
+  UPLOAD_CHUNK_SIZE_BYTES,
+  categorizeFile,
+  collectFolderSubtree,
+  computeFolderStats,
+  filterAndSearchItems,
+  generateLockerSalt,
+  hashLockerPin,
+  isDeveloperAdminEmail,
+  isDeveloperPortalUnlockPin,
+  recordRecentItem,
+  resolveRecentItems,
+  sanitizeId,
+  verifyLockerPin,
+  type RecentItemRef,
+} from './utils/cloudLogic';
+
+const SANDBOX_STORAGE_KEY = 'flash_cloud_sandbox_v1';
+const SANDBOX_ADMIN_STORAGE_KEY = 'flash_cloud_sandbox_admin_v1';
+const RECENT_STORAGE_PREFIX = 'flash_cloud_recent_v1_';
+
+function isAutostartMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('autostart') === '1';
+}
+
+function createSandboxSeed(): {
+  profile: UserProfile;
+  folders: CloudFolder[];
+  files: CloudFile[];
+} {
+  const now = Date.now();
+  return {
+    profile: {
+      uid: 'sandbox_user_1',
+      username: 'Hunter Flash',
+      email: 'mail.hunterflash@gmail.com',
+      phone: '+880 1711-223344',
+      photoURL: '',
+    },
+    folders: [
+      {
+        id: 'fld_design_assets',
+        ownerId: 'sandbox_user_1',
+        name: 'Design Assets',
+        parentId: '',
+        isFavorite: false,
+        isTrashed: false,
+        trashedAt: '',
+        createdAtMs: now - 86400000 * 3,
+        updatedAtMs: now - 86400000,
+      },
+      {
+        id: 'fld_camera_roll',
+        ownerId: 'sandbox_user_1',
+        name: 'Camera Roll',
+        parentId: '',
+        isFavorite: true,
+        isTrashed: false,
+        trashedAt: '',
+        createdAtMs: now - 86400000 * 2,
+        updatedAtMs: now - 3600000 * 5,
+      },
+      {
+        id: 'fld_project_docs',
+        ownerId: 'sandbox_user_1',
+        name: 'Project Docs',
+        parentId: '',
+        isFavorite: false,
+        isTrashed: false,
+        trashedAt: '',
+        createdAtMs: now - 86400000,
+        updatedAtMs: now - 3600000 * 2,
+      },
+    ],
+    files: [
+      {
+        id: 'fil_sample_banner',
+        ownerId: 'sandbox_user_1',
+        name: 'flash-cloud-overview.png',
+        folderId: 'fld_design_assets',
+        mimeType: 'image/png',
+        category: 'image',
+        sizeBytes: 342180,
+        storageKey: 'sample-banner.png',
+        previewUrl: '/assets/aistudio/Picsart_26-11-25_00-21-33-969_703345aa.png',
+        isFavorite: true,
+        isTrashed: false,
+        trashedAt: '',
+        createdAtMs: now - 7200000,
+        updatedAtMs: now - 7200000,
+      },
+    ],
+  };
+}
+
+function createSandboxAdminSeed(): {
+  users: UserProfile[];
+  folders: CloudFolder[];
+  files: CloudFile[];
+} {
+  const now = Date.now();
+  return {
+    users: [
+      {
+        uid: 'sandbox_user_arafat',
+        username: 'arafat_cloud',
+        email: 'arafat.hossain@gmail.com',
+        phone: '+880 1819-445566',
+        photoURL: '',
+        isBanned: false,
+        bannedAt: '',
+        createdAtMs: now - 86400000 * 14,
+        updatedAtMs: now - 3600000 * 2,
+      },
+      {
+        uid: 'sandbox_user_nadia',
+        username: 'nadia_studio',
+        email: 'nadia.rahman@gmail.com',
+        phone: '+880 1912-887766',
+        photoURL: '',
+        isBanned: false,
+        bannedAt: '',
+        createdAtMs: now - 86400000 * 9,
+        updatedAtMs: now - 3600000 * 6,
+      },
+      {
+        uid: 'sandbox_user_rafi',
+        username: 'rafi_archive',
+        email: 'rafi.ahmed@gmail.com',
+        phone: '+880 1611-332211',
+        photoURL: '',
+        isBanned: true,
+        bannedAt: new Date(now - 86400000).toISOString(),
+        createdAtMs: now - 86400000 * 21,
+        updatedAtMs: now - 86400000,
+      },
+    ],
+    folders: [
+      {
+        id: 'fld_arafat_work',
+        ownerId: 'sandbox_user_arafat',
+        name: 'Client Deliverables',
+        parentId: '',
+        isFavorite: true,
+        isTrashed: false,
+        trashedAt: '',
+        isLocked: false,
+        createdAtMs: now - 86400000 * 10,
+        updatedAtMs: now - 3600000 * 3,
+      },
+      {
+        id: 'fld_arafat_vault',
+        ownerId: 'sandbox_user_arafat',
+        name: 'Private Vault Docs',
+        parentId: '',
+        isFavorite: false,
+        isTrashed: false,
+        trashedAt: '',
+        isLocked: true,
+        createdAtMs: now - 86400000 * 5,
+        updatedAtMs: now - 3600000 * 4,
+      },
+      {
+        id: 'fld_nadia_raw',
+        ownerId: 'sandbox_user_nadia',
+        name: '4K Raw Footage',
+        parentId: '',
+        isFavorite: false,
+        isTrashed: false,
+        trashedAt: '',
+        isLocked: false,
+        createdAtMs: now - 86400000 * 4,
+        updatedAtMs: now - 3600000 * 8,
+      },
+    ],
+    files: [
+      {
+        id: 'fil_arafat_deck',
+        ownerId: 'sandbox_user_arafat',
+        name: 'q4-launch-banner.png',
+        folderId: 'fld_arafat_work',
+        mimeType: 'image/png',
+        category: 'image',
+        sizeBytes: 42 * 1024 * 1024,
+        storageKey: 'sample-banner.png',
+        previewUrl: '/assets/aistudio/Picsart_26-11-25_00-21-33-969_703345aa.png',
+        isFavorite: true,
+        isTrashed: false,
+        trashedAt: '',
+        isLocked: false,
+        createdAtMs: now - 3600000 * 3,
+        updatedAtMs: now - 3600000 * 3,
+      },
+      {
+        id: 'fil_arafat_secret',
+        ownerId: 'sandbox_user_arafat',
+        name: 'passport-backup.png',
+        folderId: 'fld_arafat_vault',
+        mimeType: 'image/png',
+        category: 'image',
+        sizeBytes: 18 * 1024 * 1024,
+        storageKey: 'sample-banner.png',
+        previewUrl: '/assets/aistudio/Picsart_26-11-25_00-21-33-969_703345aa.png',
+        isFavorite: false,
+        isTrashed: false,
+        trashedAt: '',
+        isLocked: true,
+        createdAtMs: now - 3600000 * 4,
+        updatedAtMs: now - 3600000 * 4,
+      },
+      {
+        id: 'fil_nadia_reel',
+        ownerId: 'sandbox_user_nadia',
+        name: 'studio-master-archive.mp4',
+        folderId: 'fld_nadia_raw',
+        mimeType: 'video/mp4',
+        category: 'video',
+        sizeBytes: Math.round(2.45 * 1024 * 1024 * 1024),
+        storageKey: 'studio-master-archive.mp4',
+        isFavorite: false,
+        isTrashed: false,
+        trashedAt: '',
+        isLocked: false,
+        createdAtMs: now - 3600000 * 7,
+        updatedAtMs: now - 3600000 * 7,
+      },
+      {
+        id: 'fil_rafi_backup',
+        ownerId: 'sandbox_user_rafi',
+        name: 'legacy-dataset-backup.zip',
+        folderId: '',
+        mimeType: 'application/zip',
+        category: 'other',
+        sizeBytes: 512 * 1024 * 1024,
+        storageKey: 'legacy-dataset-backup.zip',
+        isFavorite: false,
+        isTrashed: false,
+        trashedAt: '',
+        isLocked: false,
+        createdAtMs: now - 86400000 * 2,
+        updatedAtMs: now - 86400000 * 2,
+      },
+    ],
+  };
+}
+
+export default function App() {
+  const [autostartActive, setAutostartActive] = useState<boolean>(() => isAutostartMode());
+  const [authReady, setAuthReady] = useState<boolean>(() => isAutostartMode());
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(() => {
+    if (!isAutostartMode()) return null;
+    try {
+      const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
+      if (raw) {
+        return (JSON.parse(raw) as { profile: UserProfile }).profile;
+      }
+    } catch {
+      // fall through
+    }
+    return createSandboxSeed().profile;
+  });
+
+  const [folders, setFolders] = useState<CloudFolder[]>(() => {
+    if (!isAutostartMode()) return [];
+    try {
+      const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
+      if (raw) {
+        return (JSON.parse(raw) as { folders: CloudFolder[] }).folders;
+      }
+    } catch {
+      // fall through
+    }
+    return createSandboxSeed().folders;
+  });
+
+  const [files, setFiles] = useState<CloudFile[]>(() => {
+    if (!isAutostartMode()) return [];
+    try {
+      const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
+      if (raw) {
+        return (JSON.parse(raw) as { files: CloudFile[] }).files;
+      }
+    } catch {
+      // fall through
+    }
+    return createSandboxSeed().files;
+  });
+
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+
+  // Navigation & filtering state
+  const [activeSection, setActiveSection] = useState<NavSection>('files');
+  const [activeFolderId, setActiveFolderId] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [galleryFilter, setGalleryFilter] = useState<GalleryMediaFilter>('all');
+  const [sortOrder, setSortOrder] = useState<FileSortOrder>('newest');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [recentRefs, setRecentRefs] = useState<RecentItemRef[]>([]);
+
+  // Modal & Private Locker states
+  const [lockerUnlocked, setLockerUnlocked] = useState(false);
+  const [lockerPinModalOpen, setLockerPinModalOpen] = useState(false);
+  const [developerPortalOpen, setDeveloperPortalOpen] = useState(false);
+  const [adminUsers, setAdminUsers] = useState<UserProfile[]>(() => {
+    if (!isAutostartMode()) return [];
+    try {
+      const raw = localStorage.getItem(SANDBOX_ADMIN_STORAGE_KEY);
+      if (raw) {
+        return (JSON.parse(raw) as { users: UserProfile[] }).users;
+      }
+    } catch {
+      // fall through
+    }
+    return createSandboxAdminSeed().users;
+  });
+  const [adminFolders, setAdminFolders] = useState<CloudFolder[]>(() => {
+    if (!isAutostartMode()) return [];
+    try {
+      const raw = localStorage.getItem(SANDBOX_ADMIN_STORAGE_KEY);
+      if (raw) {
+        return (JSON.parse(raw) as { folders: CloudFolder[] }).folders;
+      }
+    } catch {
+      // fall through
+    }
+    return createSandboxAdminSeed().folders;
+  });
+  const [adminFiles, setAdminFiles] = useState<CloudFile[]>(() => {
+    if (!isAutostartMode()) return [];
+    try {
+      const raw = localStorage.getItem(SANDBOX_ADMIN_STORAGE_KEY);
+      if (raw) {
+        return (JSON.parse(raw) as { files: CloudFile[] }).files;
+      }
+    } catch {
+      // fall through
+    }
+    return createSandboxAdminSeed().files;
+  });
+  const [adminLoading, setAdminLoading] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [pendingLockerMove, setPendingLockerMove] = useState<
+    | { action: 'lock' | 'unlock'; kind: 'folder'; item: CloudFolder }
+    | { action: 'lock' | 'unlock'; kind: 'file'; item: CloudFile }
+    | null
+  >(null);
+  const [unlockTransferFile, setUnlockTransferFile] = useState<CloudFile | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [helplineOpen, setHelplineOpen] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [previewFile, setPreviewFile] = useState<CloudFile | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{
+    kind: 'folder' | 'file';
+    id: string;
+    name: string;
+  } | null>(null);
+  const [transferTarget, setTransferTarget] = useState<CloudFile | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+
+  // Keep pending login inputs while Google popup resolves
+  const pendingCredentialsRef = useRef<{
+    mode: 'login' | 'signup';
+    username: string;
+    phone: string;
+  } | null>(null);
+  const signingInRef = useRef(false);
+
+  // Persist sandbox state if autostart mode is active
+  useEffect(() => {
+    if (!autostartActive || !profile) return;
+    try {
+      localStorage.setItem(
+        SANDBOX_STORAGE_KEY,
+        JSON.stringify({ profile, folders, files })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [autostartActive, profile, folders, files]);
+
+  // Persist sandbox admin directory changes if autostart mode is active
+  useEffect(() => {
+    if (!autostartActive) return;
+    try {
+      localStorage.setItem(
+        SANDBOX_ADMIN_STORAGE_KEY,
+        JSON.stringify({ users: adminUsers, folders: adminFolders, files: adminFiles })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [autostartActive, adminUsers, adminFolders, adminFiles]);
+
+  // Listen to Firebase Authentication state
+  useEffect(() => {
+    if (autostartActive) return;
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        setCachedGmailAccessToken(null);
+        setFirebaseUid(null);
+        setProfile(null);
+        setFolders([]);
+        setFiles([]);
+        setLockerUnlocked(false);
+        setLockerPinModalOpen(false);
+        setDeveloperPortalOpen(false);
+        setAdminUsers([]);
+        setAdminFolders([]);
+        setAdminFiles([]);
+        setPendingLockerMove(null);
+        setAuthReady(true);
+        return;
+      }
+
+      // If handleGoogleLogin is actively handling sign-in + account lookup, let it complete first
+      if (signingInRef.current) {
+        setAuthReady(true);
+        return;
+      }
+
+      const pending = pendingCredentialsRef.current;
+      try {
+        const hydrated = await upsertUserProfile(
+          user,
+          pending?.username ?? '',
+          pending?.phone ?? '',
+          pending?.mode ?? 'session'
+        );
+        pendingCredentialsRef.current = null;
+        setFirebaseUid(user.uid);
+        setProfile(hydrated);
+      } catch (err) {
+        pendingCredentialsRef.current = null;
+        if (err instanceof AccountNotFoundError && !pending) {
+          // Cold boot with un-registered Firebase auth session: sign out cleanly without alarming banner
+          await signOut(auth).catch(() => {});
+          setFirebaseUid(null);
+          setProfile(null);
+        } else if (err instanceof UsernameTakenError || err instanceof AccountNotFoundError) {
+          setAuthError(err.message);
+          await signOut(auth).catch(() => {});
+          setFirebaseUid(null);
+          setProfile(null);
+        } else {
+          console.error('Failed to hydrate user profile:', err);
+          setAuthError(err instanceof Error ? err.message : 'Unable to verify account.');
+          await signOut(auth).catch(() => {});
+          setFirebaseUid(null);
+          setProfile(null);
+        }
+      } finally {
+        setAuthReady(true);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [autostartActive]);
+
+  // Subscribe to Firestore collections once authenticated
+  useEffect(() => {
+    if (autostartActive || !firebaseUid) return;
+
+    setDataLoading(true);
+    setDataError(null);
+    let foldersLoaded = false;
+    let filesLoaded = false;
+
+    const checkLoaded = () => {
+      if (foldersLoaded && filesLoaded) {
+        setDataLoading(false);
+      }
+    };
+
+    const handleSyncError = () => {
+      setDataLoading(false);
+      setDataError('Could not load your latest cloud files. Please refresh or check your connection.');
+    };
+
+    const unsubProfile = subscribeUserProfile(
+      firebaseUid,
+      (nextProfile) => {
+        if (nextProfile) {
+          setProfile(nextProfile);
+        }
+      },
+      handleSyncError
+    );
+
+    const unsubFolders = subscribeFolders(
+      firebaseUid,
+      (nextFolders) => {
+        setFolders(nextFolders);
+        foldersLoaded = true;
+        checkLoaded();
+      },
+      () => {
+        foldersLoaded = true;
+        handleSyncError();
+      }
+    );
+
+    const unsubFiles = subscribeFiles(
+      firebaseUid,
+      (nextFiles) => {
+        setFiles(nextFiles);
+        filesLoaded = true;
+        checkLoaded();
+      },
+      () => {
+        filesLoaded = true;
+        handleSyncError();
+      }
+    );
+
+    return () => {
+      unsubProfile();
+      unsubFolders();
+      unsubFiles();
+    };
+  }, [autostartActive, firebaseUid]);
+
+  // Subscribe to all Firestore users, folders, and files when Developer Portal is open
+  useEffect(() => {
+    if (!developerPortalOpen || autostartActive || !firebaseUid) return;
+    if (!isDeveloperAdminEmail(profile?.email || auth.currentUser?.email)) {
+      setDeveloperPortalOpen(false);
+      return;
+    }
+
+    setAdminLoading(true);
+    setAdminError(null);
+    let usersLoaded = false;
+    let foldersLoaded = false;
+    let filesLoaded = false;
+
+    const checkDone = () => {
+      if (usersLoaded && foldersLoaded && filesLoaded) {
+        setAdminLoading(false);
+      }
+    };
+
+    const handleAdminErr = () => {
+      setAdminLoading(false);
+      setAdminError(
+        'Could not load platform records from Firestore. Verify you are signed in with mail.hunterflash@gmail.com and deployed rules are active.'
+      );
+    };
+
+    const unsubUsers = subscribeAllUsersForAdmin(
+      (list) => {
+        setAdminUsers(list);
+        usersLoaded = true;
+        checkDone();
+      },
+      () => {
+        usersLoaded = true;
+        handleAdminErr();
+      }
+    );
+
+    const unsubFolders = subscribeAllFoldersForAdmin(
+      (list) => {
+        setAdminFolders(list);
+        foldersLoaded = true;
+        checkDone();
+      },
+      () => {
+        foldersLoaded = true;
+        handleAdminErr();
+      }
+    );
+
+    const unsubFiles = subscribeAllFilesForAdmin(
+      (list) => {
+        setAdminFiles(list);
+        filesLoaded = true;
+        checkDone();
+      },
+      () => {
+        filesLoaded = true;
+        handleAdminErr();
+      }
+    );
+
+    return () => {
+      unsubUsers();
+      unsubFolders();
+      unsubFiles();
+    };
+  }, [developerPortalOpen, autostartActive, firebaseUid, profile?.email]);
+
+  const handleGoogleLogin = async (
+    mode: 'login' | 'signup',
+    username: string,
+    phone: string
+  ) => {
+    setAuthError(null);
+    setIsSigningIn(true);
+    signingInRef.current = true;
+    pendingCredentialsRef.current = { mode, username, phone };
+
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      setCachedGmailAccessToken(oauthCred?.accessToken || null);
+      const hydrated = await upsertUserProfile(cred.user, username, phone, mode);
+      pendingCredentialsRef.current = null;
+      setProfile(hydrated);
+      setFirebaseUid(cred.user.uid);
+      setAutostartActive(false);
+    } catch (error) {
+      pendingCredentialsRef.current = null;
+      setCachedGmailAccessToken(null);
+      if (auth.currentUser) {
+        await signOut(auth).catch(() => {});
+      }
+      setFirebaseUid(null);
+      setProfile(null);
+      const msg = error instanceof Error ? error.message : 'Google Sign-In failed.';
+      if (msg.includes('popup-closed-by-user')) {
+        setAuthError('Sign-in window was closed. Please try again.');
+      } else {
+        setAuthError(msg);
+      }
+    } finally {
+      signingInRef.current = false;
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setCachedGmailAccessToken(null);
+    setLockerUnlocked(false);
+    setLockerPinModalOpen(false);
+    setDeveloperPortalOpen(false);
+    setPendingLockerMove(null);
+    setUnlockTransferFile(null);
+    if (autostartActive) {
+      setAutostartActive(false);
+      setProfile(null);
+      setFolders([]);
+      setFiles([]);
+      setAuthReady(true);
+      return;
+    }
+    try {
+      await signOut(auth);
+      setActiveFolderId('');
+      setActiveSection('files');
+      setSearchQuery('');
+    } catch (err) {
+      console.error('Sign out failed:', err);
+    }
+  };
+
+  // Actions (works identically in Firestore mode or ?autostart=1 test mode)
+  const currentUid = profile?.uid || '';
+  const hasLockerPin = Boolean(profile?.lockerPinHash && profile?.lockerPinSalt);
+
+  const handleCreateFolder = async (name: string, forceUnlocked = false): Promise<string> => {
+    const isLockerTarget = !forceUnlocked && activeSection === 'locker' && lockerUnlocked;
+    const parentId =
+      forceUnlocked || (activeSection !== 'files' && activeSection !== 'locker')
+        ? ''
+        : activeFolderId;
+
+    if (autostartActive) {
+      const now = Date.now();
+      const newFolder: CloudFolder = {
+        id: sanitizeId(`fld_${now}_${Math.random().toString(36).slice(2, 7)}`),
+        ownerId: currentUid,
+        name: name.trim(),
+        parentId,
+        isFavorite: false,
+        isTrashed: false,
+        trashedAt: '',
+        isLocked: isLockerTarget,
+        createdAtMs: now,
+        updatedAtMs: now,
+      };
+      setFolders((prev) => [...prev, newFolder]);
+      return newFolder.id;
+    }
+    return createFolderInFirestore(currentUid, name, parentId, isLockerTarget);
+  };
+
+  const handleUploadFiles = async (
+    selected: File[],
+    targetFolderId: string,
+    onProgress: (fileIndex: number, percent: number) => void
+  ) => {
+    let lastWarning: string | null = null;
+    const isLockerTarget = activeSection === 'locker' && lockerUnlocked;
+
+    const now = new Date();
+    const dateLabel = `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
+    const hours24 = now.getHours();
+    const hours12 = hours24 % 12 || 12;
+    const mins = String(now.getMinutes()).padStart(2, '0');
+    const secs = String(now.getSeconds()).padStart(2, '0');
+    const ampm = hours24 >= 12 ? 'PM' : 'AM';
+    const timeLabel = `${hours12}:${mins}:${secs} ${ampm}`;
+
+    const uploaderMeta = {
+      username: profile?.username || auth.currentUser?.displayName || '',
+      email: profile?.email || auth.currentUser?.email || '',
+      phone: profile?.phone || '',
+      dateLabel,
+      timeLabel,
+    };
+
+    const processSingleUpload = async (file: File, index: number) => {
+      const uploaded = await uploadBinaryFile(
+        currentUid,
+        file,
+        (pct) => {
+          onProgress(index, pct);
+        },
+        uploaderMeta
+      );
+
+      if (uploaded.warning) {
+        lastWarning = uploaded.warning;
+      }
+
+      if (autostartActive) {
+        const now = Date.now();
+        const item: CloudFile = {
+          id: sanitizeId(`fil_${now}_${index}_${Math.random().toString(36).slice(2, 7)}`),
+          ownerId: currentUid,
+          name: file.name,
+          folderId: targetFolderId,
+          mimeType: uploaded.mimeType,
+          category: categorizeFile(uploaded.mimeType, file.name),
+          sizeBytes: uploaded.sizeBytes,
+          storageKey: uploaded.storageKey,
+          isFavorite: false,
+          isTrashed: false,
+          trashedAt: '',
+          isLocked: isLockerTarget,
+          createdAtMs: now,
+          updatedAtMs: now,
+        };
+        setFiles((prev) => [item, ...prev]);
+      } else {
+        await saveUploadedFileMetadata(currentUid, file, targetFolderId, uploaded, isLockerTarget);
+      }
+      onProgress(index, 100);
+    };
+
+    const indexed = selected.map((file, index) => ({ file, index }));
+    const smallFiles = indexed.filter((entry) => entry.file.size <= UPLOAD_CHUNK_SIZE_BYTES);
+    const largeFiles = indexed.filter((entry) => entry.file.size > UPLOAD_CHUNK_SIZE_BYTES);
+
+    // Upload multiple small files concurrently (up to 3 workers) for fast multi-file uploads.
+    if (smallFiles.length > 0) {
+      let cursor = 0;
+      const workerCount = Math.min(3, smallFiles.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < smallFiles.length) {
+            const current = smallFiles[cursor];
+            cursor += 1;
+            await processSingleUpload(current.file, current.index);
+          }
+        })
+      );
+    }
+
+    // Large chunked files (> 16 MB) upload sequentially to keep network & memory steady.
+    for (const entry of largeFiles) {
+      await processSingleUpload(entry.file, entry.index);
+    }
+
+    setUploadNotice(lastWarning);
+  };
+
+  const handleToggleFavorite = async (kind: 'folder' | 'file', id: string, current: boolean) => {
+    const next = !current;
+    if (autostartActive) {
+      const now = Date.now();
+      if (kind === 'folder') {
+        setFolders((prev) =>
+          prev.map((f) => (f.id === id ? { ...f, isFavorite: next, updatedAtMs: now } : f))
+        );
+      } else {
+        setFiles((prev) =>
+          prev.map((f) => (f.id === id ? { ...f, isFavorite: next, updatedAtMs: now } : f))
+        );
+      }
+      if (previewFile && previewFile.id === id) {
+        setPreviewFile((prev) => (prev ? { ...prev, isFavorite: next } : null));
+      }
+      return;
+    }
+    await toggleFavoriteInFirestore(kind, id, next);
+    if (previewFile && previewFile.id === id) {
+      setPreviewFile((prev) => (prev ? { ...prev, isFavorite: next } : null));
+    }
+  };
+
+  const handleRename = async (kind: 'folder' | 'file', id: string, nextName: string) => {
+    if (autostartActive) {
+      const now = Date.now();
+      if (kind === 'folder') {
+        setFolders((prev) =>
+          prev.map((f) => (f.id === id ? { ...f, name: nextName, updatedAtMs: now } : f))
+        );
+      } else {
+        setFiles((prev) =>
+          prev.map((f) => (f.id === id ? { ...f, name: nextName, updatedAtMs: now } : f))
+        );
+      }
+      return;
+    }
+    await renameItemInFirestore(kind, id, nextName);
+  };
+
+  const handleTransferFile = async (file: CloudFile, targetFolderId: string) => {
+    if (autostartActive) {
+      const now = Date.now();
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === file.id ? { ...f, folderId: targetFolderId, updatedAtMs: now } : f
+        )
+      );
+      if (previewFile && previewFile.id === file.id) {
+        setPreviewFile((prev) => (prev ? { ...prev, folderId: targetFolderId } : null));
+      }
+      return;
+    }
+    await moveFileToFolderInFirestore(file.id, targetFolderId);
+    if (previewFile && previewFile.id === file.id) {
+      setPreviewFile((prev) => (prev ? { ...prev, folderId: targetFolderId } : null));
+    }
+  };
+
+  const handleSetTrash = async (kind: 'folder' | 'file', id: string, isTrashed: boolean) => {
+    if (autostartActive) {
+      const now = Date.now();
+      const trashedAt = isTrashed ? new Date().toISOString() : '';
+      if (kind === 'folder') {
+        setFolders((prev) =>
+          prev.map((f) =>
+            f.id === id ? { ...f, isTrashed, trashedAt, updatedAtMs: now } : f
+          )
+        );
+      } else {
+        setFiles((prev) =>
+          prev.map((f) =>
+            f.id === id ? { ...f, isTrashed, trashedAt, updatedAtMs: now } : f
+          )
+        );
+      }
+      return;
+    }
+    await setTrashStateInFirestore(kind, id, isTrashed);
+  };
+
+  const handleDeleteForever = async (kind: 'folder' | 'file', item: CloudFolder | CloudFile) => {
+    if (kind === 'file') {
+      const fileItem = item as CloudFile;
+      if (previewFile?.id === fileItem.id) {
+        setPreviewFile(null);
+      }
+      if (autostartActive) {
+        setFiles((prev) => prev.filter((f) => f.id !== fileItem.id));
+        if (fileItem.storageKey && !fileItem.previewUrl?.startsWith('/assets/')) {
+          void fetch(
+            `/api/storage/${encodeURIComponent(fileItem.ownerId)}/${encodeURIComponent(fileItem.storageKey)}`,
+            { method: 'DELETE' }
+          ).catch(() => {});
+        }
+        return;
+      }
+      await permanentlyDeleteFileFromFirestore(fileItem);
+    } else {
+      const folderItem = item as CloudFolder;
+      const subtree = collectFolderSubtree(folderItem.id, folders, files);
+      const subtreeFolderSet = new Set(subtree.folderIds);
+      const subtreeFileIds = new Set(subtree.files.map((f) => f.id));
+      if (previewFile && subtreeFileIds.has(previewFile.id)) {
+        setPreviewFile(null);
+      }
+      if (activeFolderId && subtreeFolderSet.has(activeFolderId)) {
+        setActiveFolderId('');
+      }
+      if (autostartActive) {
+        setFolders((prev) => prev.filter((f) => !subtreeFolderSet.has(f.id)));
+        setFiles((prev) => prev.filter((f) => !subtreeFolderSet.has(f.folderId)));
+        for (const cf of subtree.files) {
+          if (cf.storageKey && cf.ownerId && !cf.previewUrl?.startsWith('/assets/')) {
+            void fetch(
+              `/api/storage/${encodeURIComponent(cf.ownerId)}/${encodeURIComponent(cf.storageKey)}`,
+              { method: 'DELETE' }
+            ).catch(() => {});
+          }
+        }
+        return;
+      }
+      await permanentlyDeleteFolderFromFirestore(folderItem, subtree.files, subtree.folderIds);
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    const trashedFolders = folders.filter((f) => f.isTrashed && !f.isLocked);
+    const coveredFileIds = new Set<string>();
+    const coveredFolderIds = new Set<string>();
+
+    for (const folderItem of trashedFolders) {
+      if (coveredFolderIds.has(folderItem.id)) continue;
+      const subtree = collectFolderSubtree(folderItem.id, folders, files);
+      subtree.folderIds.forEach((id) => coveredFolderIds.add(id));
+      subtree.files.forEach((f) => coveredFileIds.add(f.id));
+      await handleDeleteForever('folder', folderItem);
+    }
+
+    const standaloneTrashedFiles = files.filter(
+      (f) => f.isTrashed && !f.isLocked && !coveredFileIds.has(f.id)
+    );
+    for (const fileItem of standaloneTrashedFiles) {
+      await handleDeleteForever('file', fileItem);
+    }
+  };
+
+  const applyFolderLockerState = async (folder: CloudFolder, nextLocked: boolean) => {
+    const subtree = collectFolderSubtree(folder.id, folders, files);
+    const subtreeFolderSet = new Set(subtree.folderIds);
+    const parentFolder = folder.parentId ? folders.find((f) => f.id === folder.parentId) : null;
+    const parentMatchesTarget =
+      Boolean(parentFolder && !parentFolder.isTrashed && Boolean(parentFolder.isLocked) === nextLocked);
+    const newRootParentId = parentMatchesTarget ? folder.parentId : '';
+
+    if (previewFile && subtree.files.some((f) => f.id === previewFile.id) && nextLocked) {
+      setPreviewFile(null);
+    }
+    if (activeFolderId && subtreeFolderSet.has(activeFolderId)) {
+      setActiveFolderId('');
+    }
+
+    if (autostartActive) {
+      const now = Date.now();
+      setFolders((prev) =>
+        prev.map((f) => {
+          if (!subtreeFolderSet.has(f.id)) return f;
+          if (f.id === folder.id) {
+            return { ...f, isLocked: nextLocked, parentId: newRootParentId, updatedAtMs: now };
+          }
+          return { ...f, isLocked: nextLocked, updatedAtMs: now };
+        })
+      );
+      setFiles((prev) =>
+        prev.map((file) =>
+          subtreeFolderSet.has(file.folderId)
+            ? { ...file, isLocked: nextLocked, updatedAtMs: now }
+            : file
+        )
+      );
+      return;
+    }
+
+    await setFolderLockerStateInFirestore(
+      folder.id,
+      subtree.folderIds,
+      subtree.files.map((f) => f.id),
+      nextLocked,
+      newRootParentId
+    );
+  };
+
+  const applyFileLockerState = async (
+    file: CloudFile,
+    nextLocked: boolean,
+    targetFolderId?: string
+  ) => {
+    if (nextLocked && previewFile?.id === file.id) {
+      setPreviewFile(null);
+    }
+    if (autostartActive) {
+      const now = Date.now();
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === file.id
+            ? {
+                ...f,
+                isLocked: nextLocked,
+                folderId: typeof targetFolderId === 'string' ? targetFolderId : f.folderId,
+                updatedAtMs: now,
+              }
+            : f
+        )
+      );
+      if (previewFile && previewFile.id === file.id) {
+        setPreviewFile((prev) =>
+          prev
+            ? {
+                ...prev,
+                isLocked: nextLocked,
+                folderId: typeof targetFolderId === 'string' ? targetFolderId : prev.folderId,
+              }
+            : null
+        );
+      }
+      return;
+    }
+
+    await setFileLockerStateInFirestore(file.id, nextLocked, targetFolderId);
+  };
+
+  const handleRequestTransferLocker = async (
+    kind: 'folder' | 'file',
+    item: CloudFolder | CloudFile
+  ) => {
+    const action: 'lock' | 'unlock' = item.isLocked ? 'unlock' : 'lock';
+    setPendingLockerMove(
+      kind === 'folder'
+        ? { action, kind: 'folder', item: item as CloudFolder }
+        : { action, kind: 'file', item: item as CloudFile }
+    );
+    setLockerPinModalOpen(true);
+  };
+
+  const handleSelectSection = (sec: NavSection) => {
+    if (sec === 'locker' && !lockerUnlocked) {
+      setPendingLockerMove(null);
+      setLockerPinModalOpen(true);
+      return;
+    }
+    setActiveSection(sec);
+    setActiveFolderId('');
+  };
+
+  const handleLockVault = () => {
+    setLockerUnlocked(false);
+    if (previewFile?.isLocked) {
+      setPreviewFile(null);
+    }
+    if (activeSection === 'locker') {
+      setActiveSection('files');
+      setActiveFolderId('');
+      setSearchQuery('');
+    }
+  };
+
+  const executePendingLockerMove = async (
+    move:
+      | { action: 'lock' | 'unlock'; kind: 'folder'; item: CloudFolder }
+      | { action: 'lock' | 'unlock'; kind: 'file'; item: CloudFile }
+  ) => {
+    if (move.action === 'lock') {
+      if (move.kind === 'folder') {
+        await applyFolderLockerState(move.item, true);
+      } else {
+        await applyFileLockerState(move.item, true);
+      }
+      return;
+    }
+
+    if (move.kind === 'folder') {
+      await applyFolderLockerState(move.item, false);
+    } else {
+      setUnlockTransferFile(move.item);
+    }
+  };
+
+  const handleTryDeveloperPin = (pin: string): boolean => {
+    const activeEmail = profile?.email || auth.currentUser?.email || '';
+    const emailVerified = autostartActive ? true : Boolean(auth.currentUser?.emailVerified);
+    if (!isDeveloperPortalUnlockPin(pin, activeEmail, emailVerified)) {
+      return false;
+    }
+    setPendingLockerMove(null);
+    setLockerPinModalOpen(false);
+    setDeveloperPortalOpen(true);
+    return true;
+  };
+
+  const handleToggleBanUser = async (targetUser: UserProfile, nextBanned: boolean) => {
+    if (isDeveloperAdminEmail(targetUser.email)) {
+      throw new Error('The primary developer administrator account cannot be banned.');
+    }
+    if (autostartActive) {
+      const bannedAt = nextBanned ? new Date().toISOString() : '';
+      setAdminUsers((prev) =>
+        prev.map((u) =>
+          u.uid === targetUser.uid ? { ...u, isBanned: nextBanned, bannedAt } : u
+        )
+      );
+      if (profile && profile.uid === targetUser.uid) {
+        setProfile((prev) => (prev ? { ...prev, isBanned: nextBanned, bannedAt } : prev));
+      }
+      return;
+    }
+    await setUserBanStatusInFirestore(targetUser.uid, nextBanned);
+  };
+
+  const handleLockerPinSubmit = async (pin: string): Promise<boolean> => {
+    if (handleTryDeveloperPin(pin)) {
+      return true;
+    }
+
+    if (!hasLockerPin) {
+      const salt = generateLockerSalt();
+      const hash = await hashLockerPin(pin, salt);
+      if (autostartActive) {
+        setProfile((prev) => (prev ? { ...prev, lockerPinHash: hash, lockerPinSalt: salt } : prev));
+      } else {
+        await saveLockerPinInFirestore(currentUid, hash, salt);
+        setProfile((prev) => (prev ? { ...prev, lockerPinHash: hash, lockerPinSalt: salt } : prev));
+      }
+      setLockerUnlocked(true);
+      if (pendingLockerMove) {
+        await executePendingLockerMove(pendingLockerMove);
+        setPendingLockerMove(null);
+      } else {
+        setActiveSection('locker');
+        setActiveFolderId('');
+      }
+      setLockerPinModalOpen(false);
+      return true;
+    }
+
+    const ok = await verifyLockerPin(
+      pin,
+      profile?.lockerPinSalt || '',
+      profile?.lockerPinHash || ''
+    );
+    if (!ok) {
+      return false;
+    }
+    if (pendingLockerMove) {
+      await executePendingLockerMove(pendingLockerMove);
+      setPendingLockerMove(null);
+      setLockerPinModalOpen(false);
+      return true;
+    }
+    setLockerUnlocked(true);
+    setActiveSection('locker');
+    setActiveFolderId('');
+    setLockerPinModalOpen(false);
+    return true;
+  };
+
+  const activeFolder = useMemo(
+    () => folders.find((f) => f.id === activeFolderId) || null,
+    [folders, activeFolderId]
+  );
+
+  // If the currently opened folder becomes inaccessible in the current section, exit cleanly to root.
+  useEffect(() => {
+    if (!dataLoading && activeFolderId) {
+      if (
+        !activeFolder ||
+        activeFolder.isTrashed ||
+        (activeSection === 'files' && activeFolder.isLocked) ||
+        (activeSection === 'locker' && !activeFolder.isLocked)
+      ) {
+        setActiveFolderId('');
+      }
+    }
+  }, [dataLoading, activeFolderId, activeFolder, activeSection]);
+
+  // Keep PreviewModal synchronized with latest file state (rename, favorite, transfer, delete, lock).
+  useEffect(() => {
+    if (!previewFile) return;
+    if (developerPortalOpen) {
+      const sourcePool = autostartActive ? [...files, ...adminFiles] : adminFiles;
+      const latestAdmin = sourcePool.find((f) => f.id === previewFile.id);
+      if (latestAdmin && latestAdmin.name !== previewFile.name) {
+        setPreviewFile(latestAdmin);
+      }
+      return;
+    }
+    const latest = files.find((f) => f.id === previewFile.id);
+    if (!latest || (latest.isLocked && !lockerUnlocked)) {
+      setPreviewFile(null);
+      return;
+    }
+    if (
+      latest.name !== previewFile.name ||
+      latest.isFavorite !== previewFile.isFavorite ||
+      latest.folderId !== previewFile.folderId ||
+      latest.isTrashed !== previewFile.isTrashed ||
+      Boolean(latest.isLocked) !== Boolean(previewFile.isLocked)
+    ) {
+      setPreviewFile(latest);
+    }
+  }, [files, adminFiles, previewFile, lockerUnlocked, developerPortalOpen, autostartActive]);
+
+  const recentItems = useMemo(
+    () => resolveRecentItems(recentRefs, folders, files, 4),
+    [recentRefs, folders, files]
+  );
+
+  // Load persisted recent opened items per signed-in user
+  const activeUid = profile?.uid || '';
+  useEffect(() => {
+    if (!activeUid) {
+      setRecentRefs([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`${RECENT_STORAGE_PREFIX}${sanitizeId(activeUid)}`);
+      if (!raw) {
+        setRecentRefs([]);
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        setRecentRefs(
+          parsed.filter(
+            (x): x is RecentItemRef =>
+              Boolean(
+                x &&
+                  (x.kind === 'folder' || x.kind === 'file') &&
+                  typeof x.id === 'string' &&
+                  typeof x.openedAtMs === 'number'
+              )
+          )
+        );
+      } else {
+        setRecentRefs([]);
+      }
+    } catch {
+      setRecentRefs([]);
+    }
+  }, [activeUid]);
+
+  const recordOpenedItem = (kind: 'folder' | 'file', id: string) => {
+    setRecentRefs((prev) => {
+      const next = recordRecentItem(prev, kind, id, 12);
+      if (activeUid) {
+        try {
+          localStorage.setItem(
+            `${RECENT_STORAGE_PREFIX}${sanitizeId(activeUid)}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleOpenFolder = (folder: CloudFolder) => {
+    if (folder.isLocked) {
+      if (!lockerUnlocked) {
+        setLockerPinModalOpen(true);
+        return;
+      }
+      setActiveSection('locker');
+      setActiveFolderId(folder.id);
+      setSearchQuery('');
+      return;
+    }
+    setActiveSection('files');
+    setActiveFolderId(folder.id);
+    setSearchQuery('');
+    recordOpenedItem('folder', folder.id);
+  };
+
+  const handleOpenFilePreview = (file: CloudFile) => {
+    if (file.isLocked && !lockerUnlocked) {
+      setLockerPinModalOpen(true);
+      return;
+    }
+    setPreviewFile(file);
+    if (!file.isLocked) {
+      recordOpenedItem('file', file.id);
+    }
+  };
+
+  const visibleItems = useMemo(
+    () =>
+      filterAndSearchItems({
+        section: activeSection,
+        activeFolderId,
+        searchQuery,
+        galleryFilter,
+        sortBy: sortOrder,
+        lockerUnlocked,
+        folders,
+        files,
+      }),
+    [
+      activeSection,
+      activeFolderId,
+      searchQuery,
+      galleryFilter,
+      sortOrder,
+      lockerUnlocked,
+      folders,
+      files,
+    ]
+  );
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F3FF]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 rounded-full border-4 border-[#DDD6FE] border-t-[#5423B8] animate-spin" />
+          <p className="text-sm font-semibold text-[#5423B8]">Loading Flash Cloud...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <>
+        <LoginScreen
+          onGoogleLogin={handleGoogleLogin}
+          authError={authError}
+          onClearAuthError={() => setAuthError(null)}
+          isSigningIn={isSigningIn}
+          onOpenHelpline={() => setHelplineOpen(true)}
+        />
+        <HelplineModal
+          open={helplineOpen}
+          onClose={() => setHelplineOpen(false)}
+        />
+      </>
+    );
+  }
+
+  if (profile.isBanned && !isDeveloperAdminEmail(profile.email)) {
+    return (
+      <>
+        <BannedAccountScreen
+          profile={profile}
+          onOpenHelpline={() => setHelplineOpen(true)}
+          onSignOut={() => void handleSignOut()}
+        />
+        <HelplineModal
+          open={helplineOpen}
+          onClose={() => setHelplineOpen(false)}
+          username={profile.username}
+          userEmail={profile.email}
+          userPhone={profile.phone}
+        />
+      </>
+    );
+  }
+
+  if (developerPortalOpen && isDeveloperAdminEmail(profile.email)) {
+    const portalUsers = autostartActive
+      ? [
+          profile,
+          ...adminUsers.filter((u) => u.uid !== profile.uid),
+        ]
+      : adminUsers;
+    const portalFolders = autostartActive ? [...folders, ...adminFolders] : adminFolders;
+    const portalFiles = autostartActive ? [...files, ...adminFiles] : adminFiles;
+
+    return (
+      <>
+        <DeveloperPortal
+          adminEmail={profile.email}
+          adminPhotoUrl={profile.photoURL || auth.currentUser?.photoURL || ''}
+          users={portalUsers}
+          folders={portalFolders}
+          files={portalFiles}
+          loading={autostartActive ? false : adminLoading}
+          errorMsg={adminError}
+          onDismissError={() => setAdminError(null)}
+          onToggleBanUser={handleToggleBanUser}
+          onPreviewFile={(file) => setPreviewFile(file)}
+          onExit={() => {
+            setPreviewFile(null);
+            setDeveloperPortalOpen(false);
+          }}
+        />
+        <PreviewModal
+          file={previewFile}
+          readOnly
+          onClose={() => setPreviewFile(null)}
+          onToggleFavorite={() => {}}
+          onMoveToTrash={() => {}}
+        />
+      </>
+    );
+  }
+
+  const totalTrashCount =
+    folders.filter((f) => f.isTrashed && !f.isLocked).length +
+    files.filter((f) => f.isTrashed && !f.isLocked).length;
+
+  return (
+    <div className="min-h-screen w-full bg-white text-[#1E1B4B] flex">
+      {/* Left Navigation Sidebar */}
+      <Sidebar
+        activeSection={activeSection}
+        activeFolderId={activeFolderId}
+        activePreviewFileId={previewFile?.id ?? null}
+        lockerUnlocked={lockerUnlocked}
+        recentItems={recentItems}
+        onSelectSection={handleSelectSection}
+        onOpenRecentFolder={handleOpenFolder}
+        onOpenRecentFile={handleOpenFilePreview}
+        onOpenUpload={() => setUploadOpen(true)}
+        onOpenHelpline={() => setHelplineOpen(true)}
+        onSignOut={handleSignOut}
+        profile={profile}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+      />
+
+      {/* Right Main Viewport */}
+      <div className="flex-1 min-w-0 min-h-screen flex flex-col relative bg-white">
+        <TopBar
+          activeSection={activeSection}
+          activeFolder={activeFolder}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          sortOrder={sortOrder}
+          onSortChange={setSortOrder}
+          onOpenUpload={() => setUploadOpen(true)}
+          onOpenHelpline={() => setHelplineOpen(true)}
+          onOpenNewFolder={() => setNewFolderOpen(true)}
+          onSelectRootFiles={() => setActiveFolderId('')}
+          onSelectSection={handleSelectSection}
+          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+        />
+
+        {/* Contextual Toolbar Row */}
+        <div className="px-2.5 sm:px-4 lg:px-6 pb-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {(activeSection === 'files' || activeSection === 'locker') &&
+              activeFolder &&
+              !searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const parent = activeFolder.parentId
+                      ? folders.find((f) => f.id === activeFolder.parentId)
+                      : null;
+                    if (parent && Boolean(parent.isLocked) === Boolean(activeFolder.isLocked)) {
+                      setActiveFolderId(parent.id);
+                    } else {
+                      setActiveFolderId('');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+              )}
+
+            {(activeSection === 'files' || (activeSection === 'locker' && lockerUnlocked)) &&
+              !searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setNewFolderOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  <span>New Folder</span>
+                </button>
+              )}
+
+            {activeSection === 'locker' && lockerUnlocked && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                <Lock className="w-3 h-3" />
+                <span>Private Vault Unlocked</span>
+              </span>
+            )}
+
+            {activeSection === 'gallery' && (
+              <div
+                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA]"
+                role="tablist"
+                aria-label="Gallery media filter"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All Media' },
+                    { id: 'image', label: 'Photos' },
+                    { id: 'video', label: 'Videos' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={galleryFilter === tab.id}
+                    onClick={() => setGalleryFilter(tab.id)}
+                    className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      galleryFilter === tab.id
+                        ? 'bg-[#5423B8] text-white shadow-sm'
+                        : 'text-[#4338CA] hover:bg-white/70'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activeSection === 'trash' && (
+              <p className="text-xs text-slate-500 font-medium">
+                Deleted files and folders are kept here until you recover or permanently delete them.
+              </p>
+            )}
+
+            {searchQuery.trim() && (
+              <p className="text-xs text-[#5423B8] font-semibold">
+                Showing results for &ldquo;{searchQuery.trim()}&rdquo;
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            {activeSection === 'locker' && lockerUnlocked && (
+              <button
+                type="button"
+                data-testid="lock-vault-button"
+                onClick={handleLockVault}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Lock Vault</span>
+              </button>
+            )}
+            {activeSection === 'trash' && totalTrashCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmState({
+                    title: 'Empty Trash?',
+                    message:
+                      'All items in Trash will be permanently deleted and cannot be recovered.',
+                    confirmLabel: 'Empty Trash',
+                    onConfirm: handleEmptyTrash,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Empty Trash</span>
+              </button>
+            )}
+            <div className="hidden sm:block">
+              <FilterDropdown value={sortOrder} onChange={setSortOrder} />
+            </div>
+          </div>
+        </div>
+
+        {/* Main Content Grid */}
+        <main
+          data-testid="main-workspace"
+          className="flex-1 px-2.5 sm:px-4 lg:px-6 pb-28 sm:pb-32"
+          onContextMenu={(e) => {
+            if (
+              (activeSection !== 'files' &&
+                activeSection !== 'gallery' &&
+                !(activeSection === 'locker' && lockerUnlocked)) ||
+              searchQuery.trim() ||
+              dataLoading ||
+              uploadOpen ||
+              helplineOpen ||
+              Boolean(previewFile) ||
+              newFolderOpen ||
+              Boolean(renameTarget) ||
+              Boolean(transferTarget) ||
+              Boolean(unlockTransferFile) ||
+              lockerPinModalOpen ||
+              Boolean(confirmState)
+            ) {
+              return;
+            }
+            const target = e.target as HTMLElement | null;
+            if (
+              target?.closest(
+                'article, button, a, input, textarea, select, [role="menu"], [role="dialog"]'
+              )
+            ) {
+              return;
+            }
+            e.preventDefault();
+            if (activeSection === 'files' || activeSection === 'locker') {
+              setNewFolderOpen(true);
+            } else if (activeSection === 'gallery') {
+              setUploadOpen(true);
+            }
+          }}
+        >
+          {dataError && (
+            <div
+              role="alert"
+              className="mb-3 rounded-2xl border border-red-200 bg-red-50/90 px-3.5 py-2.5 flex items-start justify-between gap-3 text-xs text-red-900"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <p className="leading-relaxed [overflow-wrap:anywhere]">{dataError}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDataError(null)}
+                aria-label="Dismiss sync error"
+                className="p-1 rounded-full text-red-700 hover:bg-red-100 shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          {uploadNotice && (
+            <div
+              role="status"
+              className="mb-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 flex items-start justify-between gap-3 text-xs text-amber-900"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p className="leading-relaxed [overflow-wrap:anywhere]">{uploadNotice}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUploadNotice(null)}
+                aria-label="Dismiss upload notice"
+                className="p-1 rounded-full text-amber-700 hover:bg-amber-100 shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          {activeSection === 'locker' && !lockerUnlocked ? (
+            <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] p-8 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto mb-4">
+                <Lock className="w-7 h-7" />
+              </div>
+              <h2 className="text-base font-bold text-[#1E1B4B] mb-1.5">
+                Private Locker is Locked
+              </h2>
+              <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+                Enter your 6-character PIN to access your protected files and folders.
+              </p>
+              <button
+                type="button"
+                onClick={() => setLockerPinModalOpen(true)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{hasLockerPin ? 'Unlock Locker' : 'Create Locker PIN'}</span>
+              </button>
+            </div>
+          ) : dataLoading ? (
+            <div className="grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="h-36 sm:h-48 lg:h-52 rounded-2xl bg-[#F7F4FF] border border-[#EDE7FD] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : visibleItems.folders.length === 0 && visibleItems.files.length === 0 ? (
+            <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] p-8 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto mb-4">
+                {activeSection === 'gallery' ? (
+                  <ImageIcon className="w-7 h-7" />
+                ) : activeSection === 'trash' ? (
+                  <Trash2 className="w-7 h-7" />
+                ) : activeSection === 'favourite' ? (
+                  <Star className="w-7 h-7" />
+                ) : activeSection === 'locker' ? (
+                  <Lock className="w-7 h-7" />
+                ) : (
+                  <Upload className="w-7 h-7" />
+                )}
+              </div>
+              <h2 className="text-base font-bold text-[#1E1B4B] mb-1.5">
+                {searchQuery.trim()
+                  ? 'No matching files found'
+                  : activeSection === 'gallery'
+                  ? 'No photos or videos yet'
+                  : activeSection === 'trash'
+                  ? 'Trash is empty'
+                  : activeSection === 'favourite'
+                  ? 'No favourites yet'
+                  : activeSection === 'locker'
+                  ? activeFolderId
+                    ? 'This locked folder is empty'
+                    : 'Private Locker is empty'
+                  : activeFolderId
+                  ? 'This folder is empty'
+                  : 'No folders yet'}
+              </h2>
+              <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+                {searchQuery.trim()
+                  ? 'Try another keyword or clear your search filter.'
+                  : activeSection === 'gallery'
+                  ? 'Upload pictures or videos and they will appear here automatically.'
+                  : activeSection === 'trash'
+                  ? 'Deleted folders and files will appear here for recovery or permanent deletion.'
+                  : activeSection === 'favourite'
+                  ? 'Click the star icon on any file, photo, video, or folder to keep it here.'
+                  : activeSection === 'locker'
+                  ? 'Upload private files here, create a locked folder, or choose Move to Locker from any item menu.'
+                  : activeFolderId
+                  ? 'Upload files or create a subfolder inside this folder.'
+                  : 'Create a folder first or upload files to organize everything inside folders.'}
+              </p>
+              {!searchQuery.trim() && activeSection !== 'trash' && activeSection !== 'favourite' && (
+                <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                  {(activeSection === 'files' || activeSection === 'locker') && !activeFolderId && (
+                    <button
+                      type="button"
+                      onClick={() => setNewFolderOpen(true)}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] text-xs font-semibold cursor-pointer"
+                    >
+                      <FolderPlus className="w-3.5 h-3.5" />
+                      <span>Create Folder</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setUploadOpen(true)}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Files</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4">
+              {visibleItems.folders.map((folder) => {
+                const stats = computeFolderStats(folder, files, folders);
+                return (
+                  <FolderCard
+                    key={folder.id}
+                    folder={folder}
+                    totalItems={stats.totalItems}
+                    lastUpdatedLabel={stats.lastUpdatedLabel}
+                    isTrashView={activeSection === 'trash'}
+                    onOpen={handleOpenFolder}
+                    onRename={(fld) =>
+                      setRenameTarget({ kind: 'folder', id: fld.id, name: fld.name })
+                    }
+                    onTransferLocker={(fld) => void handleRequestTransferLocker('folder', fld)}
+                    onToggleFavorite={(fld) =>
+                      void handleToggleFavorite('folder', fld.id, fld.isFavorite)
+                    }
+                    onMoveToTrash={(fld) =>
+                      setConfirmState({
+                        title: `Delete "${fld.name}"?`,
+                        message:
+                          'Are you sure you want to move this folder to Trash? You can recover it later from Trash.',
+                        confirmLabel: 'Delete',
+                        onConfirm: () => handleSetTrash('folder', fld.id, true),
+                      })
+                    }
+                    onRestore={(fld) => void handleSetTrash('folder', fld.id, false)}
+                    onDeleteForever={(fld) =>
+                      setConfirmState({
+                        title: `Permanently delete "${fld.name}"?`,
+                        message:
+                          'This folder and any files inside it will be permanently removed and cannot be undone.',
+                        confirmLabel: 'Delete Forever',
+                        onConfirm: () => handleDeleteForever('folder', fld),
+                      })
+                    }
+                  />
+                );
+              })}
+
+              {visibleItems.files.map((file, idx) => (
+                <FileCard
+                  key={file.id}
+                  file={file}
+                  priorityLoad={idx < 8}
+                  isTrashView={activeSection === 'trash'}
+                  onPreview={handleOpenFilePreview}
+                  onRename={(f) =>
+                    setRenameTarget({ kind: 'file', id: f.id, name: f.name })
+                  }
+                  onTransferFolder={(f) => setTransferTarget(f)}
+                  onTransferLocker={(f) => void handleRequestTransferLocker('file', f)}
+                  onToggleFavorite={(f) =>
+                    void handleToggleFavorite('file', f.id, f.isFavorite)
+                  }
+                  onMoveToTrash={(f) =>
+                    setConfirmState({
+                      title: `Delete "${f.name}"?`,
+                      message:
+                        'Are you sure you want to move this file to Trash? You can recover it later from Trash.',
+                      confirmLabel: 'Delete',
+                      onConfirm: () => handleSetTrash('file', f.id, true),
+                    })
+                  }
+                  onRestore={(f) => void handleSetTrash('file', f.id, false)}
+                  onDeleteForever={(f) =>
+                    setConfirmState({
+                      title: `Permanently delete "${f.name}"?`,
+                      message:
+                        'This file will be permanently removed from Flash Cloud storage and cannot be recovered.',
+                      confirmLabel: 'Delete Forever',
+                      onConfirm: () => handleDeleteForever('file', f),
+                    })
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </main>
+
+        {/* Bottom-Right Wavy Corner with Cloud Upload Icon matching screenshot */}
+        <div className="fixed bottom-0 right-0 w-36 h-24 sm:w-48 sm:h-28 lg:w-52 lg:h-32 pointer-events-none z-20">
+          <CornerUploadWave />
+          <button
+            type="button"
+            onClick={() => setUploadOpen(true)}
+            aria-label="Cloud upload"
+            title="Upload files to Flash Cloud"
+            className="pointer-events-auto absolute bottom-2.5 right-3 sm:bottom-3.5 sm:right-4 lg:bottom-4 lg:right-5 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-[#3B0CA3] hover:text-[#5423B8] hover:scale-110 active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8]"
+          >
+            <CloudUploadMark className="w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11" />
+          </button>
+        </div>
+      </div>
+
+      {/* Modals */}
+      <UploadModal
+        open={uploadOpen}
+        folders={folders}
+        isLockerMode={activeSection === 'locker' && lockerUnlocked}
+        defaultFolderId={
+          activeSection === 'files' || (activeSection === 'locker' && lockerUnlocked)
+            ? activeFolderId
+            : ''
+        }
+        onClose={() => setUploadOpen(false)}
+        onUploadFiles={handleUploadFiles}
+        onCreateFolderInline={(name) => handleCreateFolder(name, false)}
+      />
+
+      <PreviewModal
+        file={previewFile}
+        onClose={() => setPreviewFile(null)}
+        onToggleFavorite={(f) => void handleToggleFavorite('file', f.id, f.isFavorite)}
+        onMoveToTrash={(f) =>
+          setConfirmState({
+            title: `Delete "${f.name}"?`,
+            message:
+              'Are you sure you want to move this file to Trash? You can recover it later from Trash.',
+            confirmLabel: 'Delete',
+            onConfirm: () => handleSetTrash('file', f.id, true),
+          })
+        }
+      />
+
+      <NamePromptModal
+        open={newFolderOpen}
+        title={
+          activeSection === 'locker' && lockerUnlocked
+            ? 'Create New Locked Folder'
+            : 'Create New Folder'
+        }
+        label="Folder Name"
+        initialValue=""
+        submitLabel="Create Folder"
+        maxLength={SCHEMA_LIMITS.FOLDER_NAME_MAX}
+        onClose={() => setNewFolderOpen(false)}
+        onSubmit={async (name) => {
+          await handleCreateFolder(name);
+        }}
+      />
+
+      <NamePromptModal
+        open={Boolean(renameTarget)}
+        title={renameTarget?.kind === 'folder' ? 'Rename Folder' : 'Rename File'}
+        label="New Name"
+        initialValue={renameTarget?.name || ''}
+        submitLabel="Save Name"
+        maxLength={
+          renameTarget?.kind === 'folder'
+            ? SCHEMA_LIMITS.FOLDER_NAME_MAX
+            : SCHEMA_LIMITS.FILE_NAME_MAX
+        }
+        onClose={() => setRenameTarget(null)}
+        onSubmit={async (nextName) => {
+          if (!renameTarget) return;
+          await handleRename(renameTarget.kind, renameTarget.id, nextName);
+        }}
+      />
+
+      <TransferFolderModal
+        open={Boolean(transferTarget || unlockTransferFile)}
+        file={unlockTransferFile || transferTarget}
+        folders={folders}
+        unlockFromLocker={Boolean(unlockTransferFile)}
+        onClose={() => {
+          setTransferTarget(null);
+          setUnlockTransferFile(null);
+        }}
+        onTransfer={async (file, targetFolderId) => {
+          if (unlockTransferFile) {
+            await applyFileLockerState(file, false, targetFolderId);
+          } else {
+            await handleTransferFile(file, targetFolderId);
+          }
+        }}
+        onCreateFolderInline={(name) => handleCreateFolder(name, true)}
+      />
+
+      <LockerPinModal
+        open={lockerPinModalOpen}
+        mode={hasLockerPin ? 'unlock' : 'setup'}
+        contextMessage={
+          pendingLockerMove
+            ? !hasLockerPin
+              ? `Create a 6-character Locker PIN before moving "${pendingLockerMove.item.name}" to your private vault.`
+              : pendingLockerMove.action === 'lock'
+              ? `Enter your 6-character Locker PIN to transfer "${pendingLockerMove.item.name}" to Private Locker.`
+              : `Enter your 6-character Locker PIN to transfer "${pendingLockerMove.item.name}" out of Private Locker.`
+            : undefined
+        }
+        onCheckDeveloperPin={handleTryDeveloperPin}
+        onClose={() => {
+          setLockerPinModalOpen(false);
+          setPendingLockerMove(null);
+        }}
+        onSubmitPin={handleLockerPinSubmit}
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Delete'}
+        onClose={() => setConfirmState(null)}
+        onConfirm={async () => {
+          if (confirmState) {
+            await confirmState.onConfirm();
+          }
+        }}
+      />
+
+      <HelplineModal
+        open={helplineOpen}
+        onClose={() => setHelplineOpen(false)}
+        username={profile.username}
+        userEmail={profile.email}
+        userPhone={profile.phone}
+      />
+    </div>
+  );
+}

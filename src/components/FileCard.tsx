@@ -1,0 +1,488 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Download,
+  Edit3,
+  Eye,
+  File as FileIcon,
+  FileText,
+  FolderInput,
+  ImageOff,
+  Lock,
+  MoreVertical,
+  Music,
+  Play,
+  RotateCcw,
+  Star,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
+import type { CloudFile } from '../types/cloud';
+import {
+  buildGalleryThumbnailUrl,
+  buildStorageUrl,
+  formatFileSize,
+  formatShortDate,
+} from '../utils/cloudLogic';
+import { useCardContextMenu } from '../hooks/useCardContextMenu';
+
+interface FileCardProps {
+  file: CloudFile;
+  isTrashView?: boolean;
+  readOnly?: boolean;
+  priorityLoad?: boolean;
+  onPreview: (file: CloudFile) => void;
+  onRename: (file: CloudFile) => void;
+  onTransferFolder: (file: CloudFile) => void;
+  onTransferLocker?: (file: CloudFile) => void;
+  onToggleFavorite: (file: CloudFile) => void;
+  onMoveToTrash: (file: CloudFile) => void;
+  onRestore: (file: CloudFile) => void;
+  onDeleteForever: (file: CloudFile) => void;
+}
+
+export function FileCard({
+  file,
+  isTrashView = false,
+  readOnly = false,
+  priorityLoad = false,
+  onPreview,
+  onRename,
+  onTransferFolder,
+  onTransferLocker,
+  onToggleFavorite,
+  onMoveToTrash,
+  onRestore,
+  onDeleteForever,
+}: FileCardProps) {
+  const isLocked = Boolean(file.isLocked);
+  const primaryThumbUrl = buildGalleryThumbnailUrl(file);
+  const inlineUrl = buildStorageUrl(file, false);
+  const downloadUrl = buildStorageUrl(file, true);
+  const [activeImgSrc, setActiveImgSrc] = useState(primaryThumbUrl);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const [nearViewport, setNearViewport] = useState(priorityLoad);
+  const {
+    menuOpen,
+    setMenuOpen,
+    alignMenuLeft,
+    menuRef,
+    toggleMenu,
+    cardInteractionProps,
+  } = useCardContextMenu();
+  const imgRef = useRef<HTMLImageElement>(null);
+  const thumbRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    setActiveImgSrc(primaryThumbUrl);
+    setImgError(false);
+    setImgLoaded(false);
+  }, [file.id, primaryThumbUrl]);
+
+  useEffect(() => {
+    if (priorityLoad) {
+      setNearViewport(true);
+    }
+  }, [priorityLoad]);
+
+  useEffect(() => {
+    if (nearViewport || file.category !== 'video') return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setNearViewport(true);
+      return;
+    }
+    const node = thumbRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '200px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [nearViewport, file.category]);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setImgLoaded(true);
+    }
+  }, [activeImgSrc]);
+
+  const handleImageError = () => {
+    if (activeImgSrc !== inlineUrl && inlineUrl) {
+      setActiveImgSrc(inlineUrl);
+      setImgLoaded(false);
+      return;
+    }
+    if (file.previewUrl && file.previewUrl.startsWith('/assets/') && activeImgSrc !== file.previewUrl) {
+      setActiveImgSrc(file.previewUrl);
+      setImgLoaded(false);
+      return;
+    }
+    setImgError(true);
+    setImgLoaded(true);
+  };
+
+  const ext = file.name.split('.').pop()?.toUpperCase().slice(0, 5) || 'FILE';
+
+  return (
+    <article
+      data-testid={`file-card-${file.id}`}
+      {...cardInteractionProps}
+      className="relative rounded-xl sm:rounded-2xl bg-white border border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA] transition-all p-2 sm:p-3 lg:p-3.5 flex flex-col group min-w-0 select-none"
+    >
+      {/* Top Action Strip: Star/Lock + Menu */}
+      <div className="flex items-center justify-between mb-1 sm:mb-2">
+        {isLocked ? (
+          <span
+            className="p-1 sm:p-1.5 -m-0.5 rounded-full text-[#5423B8] bg-[#F5F1FF]"
+            title="Stored in Private Locker"
+          >
+            <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </span>
+        ) : readOnly ? (
+          <span
+            className={`p-1 sm:p-1.5 -m-0.5 rounded-full ${
+              file.isFavorite ? 'text-amber-500' : 'text-slate-300'
+            }`}
+            aria-hidden="true"
+          >
+            <Star className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${file.isFavorite ? 'fill-amber-400' : ''}`} />
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(file)}
+            aria-label={
+              file.isFavorite
+                ? `Remove ${file.name} from favourite`
+                : `Add ${file.name} to favourite`
+            }
+            className={`p-1 sm:p-1.5 -m-0.5 rounded-full transition-colors cursor-pointer ${
+              file.isFavorite
+                ? 'text-amber-500 hover:bg-amber-50'
+                : 'text-slate-300 hover:text-amber-400 hover:bg-[#F7F4FF]'
+            }`}
+          >
+            <Star className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${file.isFavorite ? 'fill-amber-400' : ''}`} />
+          </button>
+        )}
+
+        <div className="relative" ref={menuRef}>
+          <button
+            type="button"
+            onClick={toggleMenu}
+            aria-label={`Options for file ${file.name}`}
+            aria-expanded={menuOpen}
+            className="p-1 sm:p-1.5 -m-0.5 rounded-full text-slate-600 hover:text-[#5423B8] hover:bg-[#F5F1FF] transition-colors cursor-pointer"
+          >
+            <MoreVertical className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              className={`absolute ${alignMenuLeft ? 'left-0' : 'right-0'} top-full mt-1 w-44 sm:w-48 rounded-xl bg-white border border-[#E5DCFA] shadow-[0_12px_30px_rgba(84,35,184,0.18)] py-1.5 z-30`}
+            >
+              {readOnly ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onPreview(file);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <span>Preview</span>
+                  </button>
+                  <a
+                    href={downloadUrl}
+                    download={file.name}
+                    role="menuitem"
+                    onClick={() => setMenuOpen(false)}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <span>Download</span>
+                  </a>
+                </>
+              ) : !isTrashView ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onPreview(file);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <span>Preview</span>
+                  </button>
+                  <a
+                    href={downloadUrl}
+                    download={file.name}
+                    role="menuitem"
+                    onClick={() => setMenuOpen(false)}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <span>Download</span>
+                  </a>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRename(file);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <span>Rename</span>
+                  </button>
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onTransferFolder(file);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <FolderInput className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                      <span>Transfer Folder</span>
+                    </button>
+                  )}
+                  {onTransferLocker && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onTransferLocker(file);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      {isLocked ? (
+                        <Unlock className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                      )}
+                      <span>{isLocked ? 'Move out of Locker' : 'Move to Locker'}</span>
+                    </button>
+                  )}
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onToggleFavorite(file);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Star className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span>{file.isFavorite ? 'Unfavourite' : 'Add to Favourite'}</span>
+                    </button>
+                  )}
+                  <div className="my-1 border-t border-[#F2EDFF]" />
+                  {isLocked ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onDeleteForever(file);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                      <span>Permanent Delete</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onMoveToTrash(file);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span>Delete</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRestore(file);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#5423B8]" />
+                    <span>Recover</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onDeleteForever(file);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Permanent Delete</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Visual Thumbnail / File Icon */}
+      <button
+        ref={thumbRef}
+        type="button"
+        onClick={() => onPreview(file)}
+        aria-label={`Preview ${file.name}`}
+        className="w-full aspect-[4/3] rounded-lg sm:rounded-xl overflow-hidden bg-[#F6F3FF] border border-[#EDE7FD] flex items-center justify-center relative mb-2 sm:mb-3 cursor-pointer"
+      >
+        {file.category === 'image' && !imgError && activeImgSrc ? (
+          <>
+            {!imgLoaded && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-[#EFEAFF] animate-pulse"
+              />
+            )}
+            <img
+              ref={imgRef}
+              src={activeImgSrc || undefined}
+              alt={file.name}
+              loading={priorityLoad ? 'eager' : 'lazy'}
+              fetchPriority={priorityLoad ? 'high' : 'auto'}
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onLoad={() => setImgLoaded(true)}
+              onError={handleImageError}
+              className={`w-full h-full object-contain p-0.5 sm:p-1 group-hover:scale-[1.02] transition-all duration-150 ${
+                imgLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          </>
+        ) : file.category === 'video' ? (
+          <div className="w-full h-full relative bg-[#1E1B4B] flex items-center justify-center">
+            {file.previewUrl && file.previewUrl.startsWith('/assets/') && !imgError ? (
+              <img
+                src={file.previewUrl}
+                alt={file.name}
+                loading={priorityLoad ? 'eager' : 'lazy'}
+                onError={() => setImgError(true)}
+                className="w-full h-full object-contain opacity-90"
+              />
+            ) : nearViewport ? (
+              <video
+                src={inlineUrl}
+                muted
+                playsInline
+                preload="metadata"
+                className="w-full h-full object-contain opacity-85"
+              />
+            ) : null}
+            <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+              <span className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/90 text-[#5423B8] flex items-center justify-center shadow-md">
+                <Play className="w-3.5 h-3.5 sm:w-5 sm:h-5 fill-[#5423B8] ml-0.5" />
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-1 text-[#5423B8] px-1.5 text-center">
+            {file.category === 'audio' ? (
+              <Music className="w-7 h-7 sm:w-10 sm:h-10" />
+            ) : file.category === 'document' ? (
+              <FileText className="w-7 h-7 sm:w-10 sm:h-10" />
+            ) : file.category === 'image' ? (
+              <ImageOff className="w-7 h-7 sm:w-9 sm:h-9 text-[#7C5AC8]" />
+            ) : (
+              <FileIcon className="w-7 h-7 sm:w-10 sm:h-10" />
+            )}
+            <span className="text-[9.5px] sm:text-[11px] font-bold tracking-wider text-[#5423B8] font-mono">
+              {ext}
+            </span>
+          </div>
+        )}
+      </button>
+
+      {/* File Title + Unboxed Metadata */}
+      <div className="mb-2 sm:mb-2.5 min-w-0">
+        <h3
+          className="text-[11px] sm:text-[12.5px] lg:text-[13.5px] font-bold text-[#1E1B4B] leading-[1.3] line-clamp-2 [overflow-wrap:anywhere]"
+          title={file.name}
+        >
+          {file.name}
+        </h3>
+        <div className="mt-1 flex items-center gap-1 sm:gap-1.5 text-[9px] sm:text-[10.5px] text-slate-500 tabular-nums truncate">
+          <span>{formatFileSize(file.sizeBytes)}</span>
+          <span className="hidden sm:inline" aria-hidden="true">·</span>
+          <span className="hidden sm:inline">{formatShortDate(file.updatedAtMs)}</span>
+        </div>
+      </div>
+
+      {/* Action Footer */}
+      {!isTrashView || readOnly ? (
+        <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] flex items-center">
+          <a
+            href={downloadUrl}
+            download={file.name}
+            aria-label={`Download ${file.name}`}
+            className="w-full py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors"
+          >
+            <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span>Download</span>
+          </a>
+        </div>
+      ) : (
+        <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] flex flex-col sm:flex-row items-stretch sm:items-center gap-1 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => onRestore(file)}
+            aria-label={`Recover ${file.name}`}
+            className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+            <span>Recover</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onDeleteForever(file)}
+            aria-label={`Permanently delete ${file.name}`}
+            className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+            <span>Delete</span>
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}

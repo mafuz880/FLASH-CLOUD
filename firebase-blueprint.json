@@ -1,0 +1,324 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing Flash Cloud identity and contact details.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique display username entered or chosen by the user",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "usernameKey": {
+          "type": "string",
+          "description": "Deterministic lowercase hash key enforcing global username uniqueness",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Gmail address from Google Sign-In",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "User phone number entered during login or profile setup",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Profile avatar URL from Gmail account",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "lockerPinHash": {
+          "type": "string",
+          "description": "Salted PBKDF2-SHA256 hash of the user's 6-character Locker PIN",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "lockerPinSalt": {
+          "type": "string",
+          "description": "Random hex salt used for Locker PIN hashing",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "isBanned": {
+          "type": "boolean",
+          "description": "Whether the user account is suspended/banned by the administrator"
+        },
+        "bannedAt": {
+          "type": "string",
+          "description": "ISO timestamp when the user was banned, or empty string if active",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last updated timestamp"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "usernameKey",
+        "email",
+        "phone",
+        "photoURL",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Zero-PII uniqueness reservation mapping a normalized username key to a single account UID.",
+      "type": "object",
+      "properties": {
+        "usernameKey": {
+          "type": "string",
+          "description": "Deterministic normalized username key",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the single account owning this username",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        }
+      },
+      "required": [
+        "usernameKey",
+        "ownerId",
+        "createdAt"
+      ]
+    },
+    "CloudFolder": {
+      "title": "CloudFolder",
+      "description": "User folder organizing uploaded cloud files.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique folder document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the user who owns this folder",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Folder display name",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "parentId": {
+          "type": "string",
+          "description": "Parent folder ID or empty string for root",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "isFavorite": {
+          "type": "boolean",
+          "description": "Whether the folder is starred as favorite"
+        },
+        "isTrashed": {
+          "type": "boolean",
+          "description": "Whether the folder is currently in Trash"
+        },
+        "trashedAt": {
+          "type": "string",
+          "description": "ISO timestamp when moved to Trash or empty string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "isLocked": {
+          "type": "boolean",
+          "description": "Whether the folder is protected inside the private Locker vault"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last updated timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "parentId",
+        "isFavorite",
+        "isTrashed",
+        "trashedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudFile": {
+      "title": "CloudFile",
+      "description": "Metadata record for an uploaded image, video, audio, document, or general file.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique file document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the user who owns this file",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Original or renamed file name",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "folderId": {
+          "type": "string",
+          "description": "Parent folder ID or empty string for root",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "MIME type of the uploaded file",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["image", "video", "audio", "document", "other"],
+          "description": "Normalized file category for Gallery and filtering"
+        },
+        "sizeBytes": {
+          "type": "number",
+          "description": "File size in bytes"
+        },
+        "storageKey": {
+          "type": "string",
+          "description": "Backend storage filename key for streaming and downloads",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "previewUrl": {
+          "type": "string",
+          "description": "Optional compressed persistent data URL thumbnail for instant gallery display",
+          "minLength": 0,
+          "maxLength": 240000
+        },
+        "isFavorite": {
+          "type": "boolean",
+          "description": "Whether the file is marked as favorite"
+        },
+        "isTrashed": {
+          "type": "boolean",
+          "description": "Whether the file is currently in Trash"
+        },
+        "trashedAt": {
+          "type": "string",
+          "description": "ISO timestamp when moved to Trash or empty string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "isLocked": {
+          "type": "boolean",
+          "description": "Whether the file is protected inside the private Locker vault"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last updated timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "folderId",
+        "mimeType",
+        "category",
+        "sizeBytes",
+        "storageKey",
+        "isFavorite",
+        "isTrashed",
+        "trashedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user profiles isolated per authenticated owner."
+    },
+    "/usernames/{usernameKey}": {
+      "schema": {
+        "$ref": "#/entities/UsernameClaim"
+      },
+      "description": "Unique username reservation registry ensuring one username per account."
+    },
+    "/folders/{folderId}": {
+      "schema": {
+        "$ref": "#/entities/CloudFolder"
+      },
+      "description": "Folders owned by authenticated users."
+    },
+    "/files/{fileId}": {
+      "schema": {
+        "$ref": "#/entities/CloudFile"
+      },
+      "description": "Cloud file metadata owned by authenticated users."
+    }
+  }
+}

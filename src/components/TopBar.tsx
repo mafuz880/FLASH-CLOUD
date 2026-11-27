@@ -1,0 +1,315 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderPlus,
+  Image as ImageIcon,
+  LifeBuoy,
+  Lock,
+  Menu,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { CloudFolder, FileSortOrder, NavSection } from '../types/cloud';
+import { FlashCloudLogoIcon, SidebarTopWave } from './BrandMark';
+import { FilterDropdown } from './FilterDropdown';
+
+interface TopBarProps {
+  activeSection: NavSection;
+  activeFolder: CloudFolder | null;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
+  sortOrder: FileSortOrder;
+  onSortChange: (next: FileSortOrder) => void;
+  onOpenUpload: () => void;
+  onOpenHelpline: () => void;
+  onOpenNewFolder: () => void;
+  onSelectRootFiles: () => void;
+  onSelectSection: (section: NavSection) => void;
+  onOpenMobileSidebar: () => void;
+  inspectMode?: boolean;
+  onExitInspect?: () => void;
+}
+
+const SECTION_META: Record<
+  NavSection,
+  { label: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  gallery: { label: 'Gallery', icon: ImageIcon },
+  files: { label: 'Files', icon: Folder },
+  trash: { label: 'Trash', icon: Trash2 },
+  favourite: { label: 'Favourite', icon: Star },
+  locker: { label: 'Locker', icon: Lock },
+};
+
+function useIsSmallMobile(): boolean {
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  return isMobile;
+}
+
+export function TopBar({
+  activeSection,
+  activeFolder,
+  searchQuery,
+  onSearchChange,
+  sortOrder,
+  onSortChange,
+  onOpenUpload,
+  onOpenHelpline,
+  onOpenNewFolder,
+  onSelectRootFiles,
+  onSelectSection,
+  onOpenMobileSidebar,
+  inspectMode = false,
+  onExitInspect,
+}: TopBarProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const isSmallMobile = useIsSmallMobile();
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    if (menuOpen) {
+      document.addEventListener('mousedown', handleOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [menuOpen]);
+
+  const meta = SECTION_META[activeSection];
+  const SectionIcon = meta.icon;
+
+  const searchInputControl = (
+    <div className="relative flex-1 min-w-0 sm:flex-none sm:w-44 md:w-48 lg:w-72 shrink-0">
+      <Search
+        className="w-4 h-4 text-[#5423B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+        aria-hidden="true"
+      />
+      <input
+        type="search"
+        value={searchQuery}
+        onChange={(e) => onSearchChange(e.target.value)}
+        placeholder="Search files..."
+        aria-label="Search files"
+        className="w-full pl-9 pr-8 py-2 sm:py-1.5 rounded-full bg-[#F7F4FF] border border-[#E5DCFA] text-[13px] text-[#1E1B4B] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#5423B8]/25 focus:border-[#5423B8] transition-colors"
+      />
+      {searchQuery && (
+        <button
+          type="button"
+          onClick={() => onSearchChange('')}
+          aria-label="Clear search"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#5423B8] cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <header className="w-full">
+      {/* Mobile Brand Header (< 768px): keeps Flash Cloud logo & name visible without opening drawer */}
+      <div className="md:hidden relative h-[60px] px-4 flex items-center justify-between text-white overflow-hidden select-none">
+        <SidebarTopWave />
+        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+          <FlashCloudLogoIcon className="w-7 h-7 text-white shrink-0" />
+          <div className="h-5 w-px bg-white/40 shrink-0" aria-hidden="true" />
+          <span className="text-[15px] font-extrabold tracking-wide uppercase whitespace-nowrap truncate">
+            FLASH CLOUD
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenMobileSidebar}
+          aria-label="Open navigation menu"
+          className="relative z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 flex items-center justify-center text-white shrink-0 transition-all cursor-pointer"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Main Navigation Pill + Search + Quick Add */}
+      <div className="pt-2.5 md:pt-4 pb-2.5 px-2.5 sm:px-4 lg:px-6 space-y-2.5 sm:space-y-0">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          {/* Main Pill Header matching screenshot */}
+          <div className="flex-1 min-w-0 flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full bg-white border border-[#DFD5FA] shadow-[0_6px_24px_rgba(84,35,184,0.08)]">
+            {/* Left: Section icon + title + chevron dropdown */}
+            <div className="relative flex items-center gap-2 min-w-0 flex-1" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                className="flex items-center gap-2 sm:gap-2.5 py-1 px-1 rounded-full hover:bg-[#F5F1FF] transition-colors cursor-pointer min-w-0 max-w-full"
+              >
+                <SectionIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#5423B8] fill-[#5423B8]/15 shrink-0" />
+                <span className="text-[15px] sm:text-[17px] font-bold text-[#1E1B4B] truncate whitespace-nowrap">
+                  {meta.label}
+                </span>
+                {(activeSection === 'files' || activeSection === 'locker') && activeFolder && (
+                  <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#5423B8] truncate max-w-[130px] sm:max-w-[160px] lg:max-w-[190px]">
+                    <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="truncate">{activeFolder.name}</span>
+                  </span>
+                )}
+                <ChevronDown className="w-4 h-4 text-[#5423B8] shrink-0" />
+              </button>
+
+              {menuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 top-full mt-2 w-56 rounded-2xl bg-white border border-[#E5DCFA] shadow-[0_14px_36px_rgba(84,35,184,0.16)] py-2 z-40"
+                >
+                  {(activeSection === 'files' || activeSection === 'locker') && activeFolder && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onSelectRootFiles();
+                        setMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2.5 text-left text-sm font-semibold text-[#5423B8] hover:bg-[#F5F1FF] flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Folder className="w-4 h-4" />
+                      <span>
+                        {activeSection === 'locker' ? 'Back to Locker Root' : 'Back to All Files'}
+                      </span>
+                    </button>
+                  )}
+                  {!inspectMode && (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onOpenNewFolder();
+                          setMenuOpen(false);
+                        }}
+                        className="w-full px-4 py-2.5 text-left text-sm font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <FolderPlus className="w-4 h-4 text-[#5423B8]" />
+                        <span>Create New Folder</span>
+                      </button>
+                      <div className="my-1.5 border-t border-[#EFEAFF]" />
+                    </>
+                  )}
+                  {(['files', 'gallery', 'favourite', 'locker', 'trash'] as NavSection[]).map((sec) => {
+                    const SIcon = SECTION_META[sec].icon;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onSelectSection(sec);
+                          setMenuOpen(false);
+                        }}
+                        className={`w-full px-4 py-2.5 text-left text-sm flex items-center gap-2.5 cursor-pointer ${
+                          activeSection === sec
+                            ? 'bg-[#F5F1FF] text-[#5423B8] font-semibold'
+                            : 'text-slate-700 hover:bg-[#F8F5FF]'
+                        }`}
+                      >
+                        <SIcon className="w-4 h-4 text-[#5423B8]" />
+                        <span>{SECTION_META[sec].label}</span>
+                      </button>
+                    );
+                  })}
+                  {!inspectMode && (
+                    <>
+                      <div className="my-1.5 border-t border-[#EFEAFF]" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onOpenHelpline();
+                          setMenuOpen(false);
+                        }}
+                        className="w-full px-4 py-2.5 text-left text-sm font-medium text-[#5423B8] hover:bg-[#F5F1FF] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <LifeBuoy className="w-4 h-4 text-[#5423B8]" />
+                        <span>Helpline</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Search inside pill on 640px+ (tablet & desktop) */}
+            {!isSmallMobile && searchInputControl}
+          </div>
+
+          {/* Helpline button (hidden in read-only inspect mode) */}
+          {!inspectMode && (
+            <button
+              type="button"
+              data-testid="topbar-helpline-button"
+              onClick={onOpenHelpline}
+              aria-label="Helpline"
+              title="Helpline · mail.flashcloud@gmail.com"
+              className="h-11 px-3 sm:px-4 rounded-full bg-white hover:bg-[#F5F1FF] active:scale-95 text-[#5423B8] border border-[#DFD5FA] shadow-[0_4px_14px_rgba(84,35,184,0.08)] flex items-center justify-center gap-1.5 shrink-0 transition-all cursor-pointer text-xs font-semibold"
+            >
+              <LifeBuoy className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Helpline</span>
+            </button>
+          )}
+
+          {/* Top-right Circular Button: Quick Upload in Drive, Back to Admin in Inspect Mode */}
+          {inspectMode ? (
+            <button
+              type="button"
+              data-testid="inspect-back-topbar"
+              onClick={() => onExitInspect?.()}
+              aria-label="Back from inspect"
+              title="Back to Developer Portal"
+              className="w-11 h-11 rounded-full bg-[#5423B8] hover:bg-[#43189C] active:scale-95 text-white shadow-[0_6px_18px_rgba(84,35,184,0.3)] flex items-center justify-center shrink-0 transition-all cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenUpload}
+              aria-label="Add files"
+              title="Upload files to cloud"
+              className="w-11 h-11 rounded-full bg-[#5423B8] hover:bg-[#43189C] active:scale-95 text-white shadow-[0_6px_18px_rgba(84,35,184,0.3)] flex items-center justify-center shrink-0 transition-all cursor-pointer"
+            >
+              <Plus className="w-6 h-6 stroke-[2.5]" />
+            </button>
+          )}
+        </div>
+
+        {/* Dedicated Search + Filter row on mobile (< 640px) so Filter sits consistently across all tabs */}
+        {isSmallMobile && (
+          <div className="flex items-center gap-2">
+            {searchInputControl}
+            <div className="shrink-0">
+              <FilterDropdown value={sortOrder} onChange={onSortChange} />
+            </div>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

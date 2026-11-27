@@ -1,0 +1,328 @@
+import React from 'react';
+import {
+  Clock,
+  Edit3,
+  FolderOpen,
+  Layers,
+  Lock,
+  MoreVertical,
+  RotateCcw,
+  Star,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
+import type { CloudFolder } from '../types/cloud';
+import { formatItemCount } from '../utils/cloudLogic';
+import { useCardContextMenu } from '../hooks/useCardContextMenu';
+
+interface FolderCardProps {
+  folder: CloudFolder;
+  totalItems: number;
+  lastUpdatedLabel: string;
+  isTrashView?: boolean;
+  readOnly?: boolean;
+  onOpen: (folder: CloudFolder) => void;
+  onRename: (folder: CloudFolder) => void;
+  onToggleFavorite: (folder: CloudFolder) => void;
+  onTransferLocker?: (folder: CloudFolder) => void;
+  onMoveToTrash: (folder: CloudFolder) => void;
+  onRestore: (folder: CloudFolder) => void;
+  onDeleteForever: (folder: CloudFolder) => void;
+}
+
+export function FolderCard({
+  folder,
+  totalItems,
+  lastUpdatedLabel,
+  isTrashView = false,
+  readOnly = false,
+  onOpen,
+  onRename,
+  onToggleFavorite,
+  onTransferLocker,
+  onMoveToTrash,
+  onRestore,
+  onDeleteForever,
+}: FolderCardProps) {
+  const {
+    menuOpen,
+    setMenuOpen,
+    alignMenuLeft,
+    menuRef,
+    toggleMenu,
+    cardInteractionProps,
+  } = useCardContextMenu();
+  const isLocked = Boolean(folder.isLocked);
+
+  return (
+    <article
+      data-testid={`folder-card-${folder.id}`}
+      {...cardInteractionProps}
+      className="relative rounded-xl sm:rounded-2xl bg-white border border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA] transition-all p-2 sm:p-3 lg:p-4 flex flex-col min-w-0 select-none"
+    >
+      {/* Top-right favourite/locker badge & three-dots menu */}
+      <div className="flex items-center justify-between mb-0.5 sm:mb-1">
+        {isLocked ? (
+          <span
+            className="p-1 sm:p-1.5 -m-0.5 rounded-full text-[#5423B8] bg-[#F5F1FF]"
+            title="Stored in Private Locker"
+          >
+            <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </span>
+        ) : readOnly ? (
+          <span
+            className={`p-1 sm:p-1.5 -m-0.5 rounded-full ${
+              folder.isFavorite ? 'text-amber-500' : 'text-slate-300'
+            }`}
+            aria-hidden="true"
+          >
+            <Star className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${folder.isFavorite ? 'fill-amber-400' : ''}`} />
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(folder)}
+            aria-label={
+              folder.isFavorite
+                ? `Remove ${folder.name} from favourite`
+                : `Add ${folder.name} to favourite`
+            }
+            className={`p-1 sm:p-1.5 -m-0.5 rounded-full transition-colors cursor-pointer ${
+              folder.isFavorite
+                ? 'text-amber-500 hover:bg-amber-50'
+                : 'text-slate-300 hover:text-amber-400 hover:bg-[#F7F4FF]'
+            }`}
+          >
+            <Star className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${folder.isFavorite ? 'fill-amber-400' : ''}`} />
+          </button>
+        )}
+
+        {(!readOnly || !isTrashView) && (
+        <div className="relative" ref={menuRef}>
+          <button
+            type="button"
+            onClick={toggleMenu}
+            aria-label={`Options for folder ${folder.name}`}
+            aria-expanded={menuOpen}
+            className="p-1 sm:p-1.5 -m-0.5 rounded-full text-slate-600 hover:text-[#5423B8] hover:bg-[#F5F1FF] transition-colors cursor-pointer"
+          >
+            <MoreVertical className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              className={`absolute ${alignMenuLeft ? 'left-0' : 'right-0'} top-full mt-1 w-44 sm:w-48 rounded-xl bg-white border border-[#E5DCFA] shadow-[0_12px_30px_rgba(84,35,184,0.18)] py-1.5 z-30`}
+            >
+              {readOnly ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpen(folder);
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                  <span>Open Folder</span>
+                </button>
+              ) : !isTrashView ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpen(folder);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <span>Open Folder</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRename(folder);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <span>Rename</span>
+                  </button>
+                  {onTransferLocker && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onTransferLocker(folder);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      {isLocked ? (
+                        <Unlock className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                      )}
+                      <span>{isLocked ? 'Move out of Locker' : 'Move to Locker'}</span>
+                    </button>
+                  )}
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onToggleFavorite(folder);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Star className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span>{folder.isFavorite ? 'Unfavourite' : 'Add to Favourite'}</span>
+                    </button>
+                  )}
+                  <div className="my-1 border-t border-[#F2EDFF]" />
+                  {isLocked ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onDeleteForever(folder);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                      <span>Permanent Delete</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onMoveToTrash(folder);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span>Delete</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRestore(folder);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#5423B8]" />
+                    <span>Recover</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onDeleteForever(folder);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Permanent Delete</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        )}
+      </div>
+
+      {/* Centered Solid Purple Folder SVG matching screenshot */}
+      <button
+        type="button"
+        onClick={() => {
+          if (!isTrashView) onOpen(folder);
+        }}
+        disabled={isTrashView}
+        className={`mx-auto my-1 sm:my-2 flex items-center justify-center focus:outline-none ${
+          isTrashView ? 'opacity-75 cursor-default' : 'cursor-pointer hover:scale-105 transition-transform'
+        }`}
+        aria-label={`Open folder ${folder.name}`}
+      >
+        <svg viewBox="0 0 88 72" className="w-11 h-9 sm:w-16 sm:h-14 lg:w-20 lg:h-16" fill="none" aria-hidden="true">
+          <path
+            d="M6 14C6 9.58172 9.58172 6 14 6H31.5C34.25 6 36.8 7.42 38.25 9.75L41 14H74C78.4183 14 82 17.5817 82 22V58C82 62.4183 78.4183 66 74 66H14C9.58172 66 6 62.4183 6 58V14Z"
+            fill="#5423B8"
+          />
+          <rect x="6" y="20" width="76" height="46" rx="7" fill="#5E2BCE" />
+          <path d="M6 21H82" stroke="#8B5CF6" strokeWidth="1.5" strokeOpacity="0.4" />
+        </svg>
+      </button>
+
+      {/* Folder Title */}
+      <h3
+        className="text-[11px] sm:text-[12.5px] lg:text-[14px] font-bold text-[#1E1B4B] leading-[1.3] line-clamp-2 [overflow-wrap:anywhere] mb-1.5 sm:mb-2 px-0.5"
+        title={folder.name}
+      >
+        {folder.name}
+      </h3>
+
+      {/* Metadata rows matching screenshot */}
+      <div className="mt-auto space-y-1 sm:space-y-1.5">
+        <div className="flex items-center justify-between gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full bg-[#F5F1FF] text-[8.5px] sm:text-[9.5px] lg:text-[10px]">
+          <span className="flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap truncate">
+            <Layers className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#5423B8] shrink-0" />
+            <span className="sm:hidden">ITEMS</span>
+            <span className="hidden sm:inline">TOTAL ITEM :</span>
+          </span>
+          <span className="font-bold text-[#5423B8] tabular-nums shrink-0">
+            {formatItemCount(totalItems)}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full bg-[#F5F1FF] text-[8.5px] sm:text-[9.5px] lg:text-[10px]">
+          <span className="flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap truncate">
+            <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#5423B8] shrink-0" />
+            <span className="hidden sm:inline">UPDATED :</span>
+          </span>
+          <span className="font-semibold text-[#5423B8] tabular-nums shrink-0">
+            {lastUpdatedLabel}
+          </span>
+        </div>
+      </div>
+
+      {/* Explicit quick recovery / permanent delete bar when in Trash */}
+      {isTrashView && !readOnly && (
+        <div className="mt-2 sm:mt-3 pt-2 border-t border-[#F2EDFF] flex flex-col sm:flex-row items-stretch sm:items-center gap-1 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => onRestore(folder)}
+            className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+            <span>Recover</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onDeleteForever(folder)}
+            className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+            <span>Delete</span>
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}

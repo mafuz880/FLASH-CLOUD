@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #ffffff;
+    color: #1e1b4b;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle custom scrollbars matching Flash Cloud lavender palette */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(84, 35, 184, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(84, 35, 184, 0.4);
+}
+
+@keyframes flashSheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.group:hover .flash-sheen {
+  animation: flashSheen 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group:hover .flash-sheen {
+    animation: none;
+  }
+}
+
+/* MacBook (macOS) cursors active when using a mouse/trackpad */
+@media (any-pointer: fine) {
+  :root {
+    --mac-cursor-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M5.5 3.6c0-.7.8-1 1.3-.5l13.4 12.6c.6.5.2 1.4-.5 1.4h-7.8l-5.1 5.1c-.5.5-1.3.1-1.3-.6V3.6z' transform='translate(0.6 1.0)' fill='rgba(0,0,0,0.22)'/%3E%3Cpath d='M5.5 3.6c0-.7.8-1 1.3-.5l13.4 12.6c.6.5.2 1.4-.5 1.4h-7.8l-5.1 5.1c-.5.5-1.3.1-1.3-.6V3.6z' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M5.5 3.6c0-.7.8-1 1.3-.5l13.4 12.6c.6.5.2 1.4-.5 1.4h-7.8l-5.1 5.1c-.5.5-1.3.1-1.3-.6V3.6z' fill='%23000000' stroke='%23000000' stroke-width='0.9' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, default;
+    --mac-cursor-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cg transform='translate(0.8 1.2)' opacity='0.26'%3E%3Cpath d='M9.2 13.5V4.6c0-1.1.8-1.9 1.8-1.9s1.8.8 1.8 1.9v5.2c.3-.5.9-.8 1.5-.8.8 0 1.4.5 1.6 1.2.3-.4.8-.7 1.4-.7.8 0 1.4.5 1.6 1.2.3-.3.7-.5 1.2-.5.9 0 1.6.7 1.6 1.7v4.3c0 2.7-1.1 5-2 6.5H10.1c-.7-1.3-1.6-2.7-2.7-4.1-.9-1.1-1.9-2.1-2.5-3-.6-.9-.2-2 .7-2.4.8-.4 1.8.1 2.4.9l1.2 1.4v-2z' fill='%230F172A'/%3E%3C/g%3E%3Cpath d='M9.2 13.5V4.6c0-1.1.8-1.9 1.8-1.9s1.8.8 1.8 1.9v5.2c.3-.5.9-.8 1.5-.8.8 0 1.4.5 1.6 1.2.3-.4.8-.7 1.4-.7.8 0 1.4.5 1.6 1.2.3-.3.7-.5 1.2-.5.9 0 1.6.7 1.6 1.7v4.3c0 2.7-1.1 5-2 6.5H10.1c-.7-1.3-1.6-2.7-2.7-4.1-.9-1.1-1.9-2.1-2.5-3-.6-.9-.2-2 .7-2.4.8-.4 1.8.1 2.4.9l1.2 1.4v-2z' fill='%23FFFFFF' stroke='%230B0B0F' stroke-width='1.45' stroke-linejoin='round'/%3E%3Cpath d='M12.8 9.8v2.7M15.9 10.2v2.5M18.9 10.9v2.2' stroke='%230B0B0F' stroke-width='1.15' stroke-linecap='round'/%3E%3C/svg%3E") 11 3, pointer;
+    --mac-cursor-text: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M8.5 4.5h3M15.5 4.5h-3M12 4.5v15M8.5 19.5h3M15.5 19.5h-3' stroke='%23FFFFFF' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8.5 4.5h3M15.5 4.5h-3M12 4.5v15M8.5 19.5h3M15.5 19.5h-3' stroke='%230B0B0F' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, text;
+  }
+
+  html,
+  body {
+    cursor: var(--mac-cursor-arrow);
+  }
+
+  a[href],
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="radio"]:not([aria-disabled="true"]),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  .cursor-pointer:not(:disabled) {
+    cursor: var(--mac-cursor-hand);
+  }
+
+  input[type="text"]:not([readonly]):not(:disabled),
+  input[type="search"]:not([readonly]):not(:disabled),
+  input[type="email"]:not([readonly]):not(:disabled),
+  input[type="password"]:not([readonly]):not(:disabled),
+  input[type="tel"]:not([readonly]):not(:disabled),
+  input[type="url"]:not([readonly]):not(:disabled),
+  input[type="number"]:not([readonly]):not(:disabled),
+  textarea:not([readonly]):not(:disabled) {
+    cursor: var(--mac-cursor-text);
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled,
+  .cursor-not-allowed {
+    cursor: not-allowed;
+  }
+}

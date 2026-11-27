@@ -1,0 +1,263 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'mail.hunterflash@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isUserBanned(userData) {
+      return 'isBanned' in userData && userData.isBanned == true;
+    }
+
+    function isCallerBanned() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && isUserBanned(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'username', 'usernameKey', 'email', 'phone', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'usernameKey', 'email', 'phone', 'photoURL', 'lockerPinHash', 'lockerPinSalt', 'isBanned', 'bannedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 60
+        && isValidId(data.usernameKey)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.phone is string && data.phone.size() <= 30
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && (!('lockerPinHash' in data) || (data.lockerPinHash is string && data.lockerPinHash.size() <= 128))
+        && (!('lockerPinSalt' in data) || (data.lockerPinSalt is string && data.lockerPinSalt.size() <= 64))
+        && (!('isBanned' in data) || data.isBanned is bool)
+        && (!('bannedAt' in data) || (data.bannedAt is string && data.bannedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameClaim(data, usernameKey) {
+      return data.keys().hasAll(['usernameKey', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['usernameKey', 'ownerId', 'createdAt'])
+        && isValidId(data.usernameKey)
+        && data.usernameKey == usernameKey
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function ownsUsernameAfter(usernameKey) {
+      return isValidId(usernameKey)
+        && existsAfter(/databases/$(database)/documents/usernames/$(usernameKey))
+        && getAfter(/databases/$(database)/documents/usernames/$(usernameKey)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidCloudFolder(data, folderId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'parentId', 'isFavorite', 'isTrashed', 'trashedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'parentId', 'isFavorite', 'isTrashed', 'trashedAt', 'isLocked', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == folderId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.parentId is string && data.parentId.size() <= 128
+        && (data.parentId == '' || isValidId(data.parentId))
+        && data.isFavorite is bool
+        && data.isTrashed is bool
+        && data.trashedAt is string && data.trashedAt.size() <= 40
+        && (!('isLocked' in data) || data.isLocked is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudFile(data, fileId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'folderId', 'mimeType', 'category', 'sizeBytes', 'storageKey', 'isFavorite', 'isTrashed', 'trashedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'folderId', 'mimeType', 'category', 'sizeBytes', 'storageKey', 'previewUrl', 'isFavorite', 'isTrashed', 'trashedAt', 'isLocked', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == fileId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.folderId is string && data.folderId.size() <= 128
+        && (data.folderId == '' || isValidId(data.folderId))
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
+        && data.category in ['image', 'video', 'audio', 'document', 'other']
+        && (data.sizeBytes is int || data.sizeBytes is float) && data.sizeBytes >= 0
+        && data.storageKey is string && data.storageKey.size() >= 1 && data.storageKey.size() <= 300
+        && (!('previewUrl' in data) || (data.previewUrl is string && data.previewUrl.size() <= 240000))
+        && data.isFavorite is bool
+        && data.isTrashed is bool
+        && data.trashedAt is string && data.trashedAt.size() <= 40
+        && (!('isLocked' in data) || data.isLocked is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function folderBelongsToUser(folderId) {
+      return folderId == '' || (
+        isValidId(folderId)
+        && exists(/databases/$(database)/documents/folders/$(folderId))
+        && get(/databases/$(database)/documents/folders/$(folderId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    match /usernames/{usernameKey} {
+      allow get: if isSignedIn() && isValidId(usernameKey);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(usernameKey)
+        && isValidUsernameClaim(incoming(), usernameKey)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidId(usernameKey)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && !('isBanned' in incoming())
+        && !('bannedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsUsernameAfter(incoming().usernameKey);
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && existing().uid != request.auth.uid
+            && ('isBanned' in incoming())
+            && ('bannedAt' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isBanned', 'bannedAt', 'updatedAt'])
+          )
+          || (
+            isOwner(existing().uid)
+            && !isUserBanned(existing())
+            && ownsUsernameAfter(incoming().usernameKey)
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameKey', 'phone', 'photoURL', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['lockerPinHash', 'lockerPinSalt', 'updatedAt'])
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /folders/{folderId} {
+      allow get: if isSignedIn() && isValidId(folderId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && !isCallerBanned()
+        && isValidId(folderId)
+        && isValidCloudFolder(incoming(), folderId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().parentId != folderId
+        && folderBelongsToUser(incoming().parentId);
+      allow update: if isSignedIn()
+        && !isCallerBanned()
+        && isValidId(folderId)
+        && isValidCloudFolder(incoming(), folderId)
+        && isOwner(existing().ownerId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isTrashed', 'trashedAt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isLocked', 'updatedAt'])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['parentId', 'updatedAt'])
+            && incoming().parentId != folderId
+            && folderBelongsToUser(incoming().parentId)
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['isLocked', 'parentId', 'updatedAt'])
+            && incoming().parentId != folderId
+            && folderBelongsToUser(incoming().parentId)
+          )
+        );
+      allow delete: if isSignedIn() && !isCallerBanned() && isValidId(folderId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /files/{fileId} {
+      allow get: if isSignedIn() && isValidId(fileId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && !isCallerBanned()
+        && isValidId(fileId)
+        && isValidCloudFile(incoming(), fileId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && folderBelongsToUser(incoming().folderId);
+      allow update: if isSignedIn()
+        && !isCallerBanned()
+        && isValidId(fileId)
+        && isValidCloudFile(incoming(), fileId)
+        && isOwner(existing().ownerId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().mimeType == existing().mimeType
+        && incoming().category == existing().category
+        && incoming().sizeBytes == existing().sizeBytes
+        && incoming().storageKey == existing().storageKey
+        && (
+          (!('previewUrl' in incoming()) && !('previewUrl' in existing()))
+          || (('previewUrl' in incoming()) && ('previewUrl' in existing()) && incoming().previewUrl == existing().previewUrl)
+        )
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isTrashed', 'trashedAt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isLocked', 'updatedAt'])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'updatedAt'])
+            && folderBelongsToUser(incoming().folderId)
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['isLocked', 'folderId', 'updatedAt'])
+            && folderBelongsToUser(incoming().folderId)
+          )
+        );
+      allow delete: if isSignedIn() && !isCallerBanned() && isValidId(fileId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

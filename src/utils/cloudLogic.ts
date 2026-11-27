@@ -1,0 +1,1158 @@
+import type {
+  AdminScopeFilter,
+  AdminUserFilter,
+  AdminUserSort,
+  AdminUserSummary,
+  CloudFile,
+  CloudFolder,
+  FileCategory,
+  FileSortOrder,
+  GalleryMediaFilter,
+  NavSection,
+  UserProfile,
+} from '../types/cloud';
+
+export const SCHEMA_LIMITS = {
+  ID_MAX: 128,
+  USERNAME_MAX: 60,
+  EMAIL_MAX: 120,
+  PHONE_MAX: 30,
+  PHOTO_URL_MAX: 500,
+  FOLDER_NAME_MAX: 100,
+  FILE_NAME_MAX: 160,
+  MIME_MAX: 120,
+  STORAGE_KEY_MAX: 300,
+  PREVIEW_URL_MAX: 240_000,
+  TRASHED_AT_MAX: 40,
+  BANNED_AT_MAX: 40,
+  LOCKER_PIN_LENGTH: 6,
+  LOCKER_PIN_HASH_MAX: 128,
+  LOCKER_PIN_SALT_MAX: 64,
+} as const;
+
+export const DEVELOPER_ADMIN_EMAIL = 'mail.hunterflash@gmail.com';
+export const DEVELOPER_PORTAL_PIN = 'Htfc!A';
+
+export const VALID_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+
+export function sanitizeId(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, SCHEMA_LIMITS.ID_MAX);
+  return cleaned || `id_${Date.now()}`;
+}
+
+export function normalizeUsername(username: string): string {
+  return username.trim().toLowerCase();
+}
+
+export async function hashUsernameKey(username: string): Promise<string> {
+  const normalized = normalizeUsername(username);
+  const bytes = new TextEncoder().encode(normalized);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `uname_${hex.slice(0, 40)}`;
+}
+
+export function canClaimUsername(
+  registry: Record<string, string>,
+  usernameKey: string,
+  uid: string
+): boolean {
+  const existingOwner = registry[usernameKey];
+  return !existingOwner || existingOwner === uid;
+}
+
+export function clampString(value: string, maxLength: number): string {
+  return value.trim().slice(0, maxLength);
+}
+
+export function categorizeFile(mimeType: string, filename: string): FileCategory {
+  const mime = (mimeType || '').toLowerCase();
+  const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+
+  if (
+    mime.startsWith('image/') ||
+    ['png', 'jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'heic', 'heif'].includes(ext)
+  ) {
+    return 'image';
+  }
+  if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v', '3gp', 'ogv'].includes(ext)) {
+    return 'video';
+  }
+  if (mime.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a'].includes(ext)) {
+    return 'audio';
+  }
+  if (
+    mime.includes('pdf') ||
+    mime.includes('word') ||
+    mime.includes('document') ||
+    mime.includes('spreadsheet') ||
+    mime.includes('presentation') ||
+    mime.startsWith('text/') ||
+    ['pdf', 'doc', 'docx', 'txt', 'md', 'csv', 'xlsx', 'xls', 'ppt', 'pptx', 'json'].includes(ext)
+  ) {
+    return 'document';
+  }
+  return 'other';
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return '0 B';
+  }
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let idx = 0;
+  let value = bytes;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return idx === 0 ? `${Math.round(value)} B` : `${value.toFixed(value >= 10 ? 1 : 2)} ${units[idx]}`;
+}
+
+export function formatShortDate(timestampMs: number): string {
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) {
+    return '00-00-0000';
+  }
+  const d = new Date(timestampMs);
+  if (Number.isNaN(d.getTime())) {
+    return '00-00-0000';
+  }
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = String(d.getFullYear());
+  return `${day}-${month}-${year}`;
+}
+
+export function formatItemCount(count: number): string {
+  const safe = Math.max(0, Math.floor(count));
+  return String(safe).padStart(2, '0');
+}
+
+export interface LoginProfileValidation {
+  valid: boolean;
+  errors: {
+    username?: string;
+    phone?: string;
+  };
+}
+
+export function validateLoginProfile(username: string, phone: string): LoginProfileValidation {
+  const errors: LoginProfileValidation['errors'] = {};
+  const trimmedUser = username.trim();
+  const trimmedPhone = phone.trim();
+
+  if (!trimmedUser) {
+    errors.username = 'Please enter a username';
+  } else if (trimmedUser.length > SCHEMA_LIMITS.USERNAME_MAX) {
+    errors.username = `Username must be ${SCHEMA_LIMITS.USERNAME_MAX} characters or less`;
+  }
+
+  if (!trimmedPhone) {
+    errors.phone = 'Please enter a phone number';
+  } else if (!/^[+\d\s()-]{6,30}$/.test(trimmedPhone)) {
+    errors.phone = 'Enter a valid phone number (6-30 digits)';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export interface FolderStats {
+  totalItems: number;
+  lastUpdatedLabel: string;
+}
+
+export function computeFolderStats(
+  folder: CloudFolder,
+  allFiles: CloudFile[],
+  allFolders: CloudFolder[]
+): FolderStats {
+  const targetLocked = Boolean(folder.isLocked);
+  const childFiles = allFiles.filter(
+    (f) => !f.isTrashed && Boolean(f.isLocked) === targetLocked && f.folderId === folder.id
+  );
+  const childFolders = allFolders.filter(
+    (f) => !f.isTrashed && Boolean(f.isLocked) === targetLocked && f.parentId === folder.id
+  );
+  const totalItems = childFiles.length + childFolders.length;
+
+  let latest = folder.updatedAtMs || folder.createdAtMs || 0;
+  for (const f of childFiles) {
+    if (f.updatedAtMs > latest) latest = f.updatedAtMs;
+  }
+  for (const sf of childFolders) {
+    if (sf.updatedAtMs > latest) latest = sf.updatedAtMs;
+  }
+
+  return {
+    totalItems,
+    lastUpdatedLabel: formatShortDate(latest),
+  };
+}
+
+export function collectFolderSubtree(
+  rootFolderId: string,
+  allFolders: CloudFolder[],
+  allFiles: CloudFile[]
+): { folderIds: string[]; files: CloudFile[] } {
+  const folderIdSet = new Set<string>([rootFolderId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const folder of allFolders) {
+      if (!folderIdSet.has(folder.id) && folder.parentId && folderIdSet.has(folder.parentId)) {
+        folderIdSet.add(folder.id);
+        added = true;
+      }
+    }
+  }
+  const descendantFiles = allFiles.filter((file) => folderIdSet.has(file.folderId));
+  return {
+    folderIds: Array.from(folderIdSet),
+    files: descendantFiles,
+  };
+}
+
+export interface FilterParams {
+  section: NavSection;
+  activeFolderId: string;
+  searchQuery: string;
+  galleryFilter: GalleryMediaFilter;
+  sortBy?: FileSortOrder;
+  lockerUnlocked?: boolean;
+  folders: CloudFolder[];
+  files: CloudFile[];
+}
+
+export interface FilteredResult {
+  folders: CloudFolder[];
+  files: CloudFile[];
+}
+
+export function sortFilesList(files: CloudFile[], sortBy: FileSortOrder = 'newest'): CloudFile[] {
+  return [...files].sort((a, b) => {
+    switch (sortBy) {
+      case 'oldest':
+        return a.createdAtMs - b.createdAtMs || b.sizeBytes - a.sizeBytes;
+      case 'largest':
+        return b.sizeBytes - a.sizeBytes || b.createdAtMs - a.createdAtMs;
+      case 'smallest':
+        return a.sizeBytes - b.sizeBytes || b.createdAtMs - a.createdAtMs;
+      case 'newest':
+      default:
+        return b.createdAtMs - a.createdAtMs || b.updatedAtMs - a.updatedAtMs;
+    }
+  });
+}
+
+export function sortFoldersList(
+  folders: CloudFolder[],
+  allFiles: CloudFile[],
+  sortBy: FileSortOrder = 'newest',
+  lockedOnly = false
+): CloudFolder[] {
+  const folderSizeMap = new Map<string, number>();
+  if (sortBy === 'largest' || sortBy === 'smallest') {
+    for (const file of allFiles) {
+      if (!file.isTrashed && Boolean(file.isLocked) === lockedOnly && file.folderId) {
+        folderSizeMap.set(
+          file.folderId,
+          (folderSizeMap.get(file.folderId) || 0) + Math.max(0, file.sizeBytes || 0)
+        );
+      }
+    }
+  }
+
+  return [...folders].sort((a, b) => {
+    switch (sortBy) {
+      case 'oldest':
+        return a.createdAtMs - b.createdAtMs;
+      case 'largest': {
+        const diff = (folderSizeMap.get(b.id) || 0) - (folderSizeMap.get(a.id) || 0);
+        return diff !== 0 ? diff : b.createdAtMs - a.createdAtMs;
+      }
+      case 'smallest': {
+        const diff = (folderSizeMap.get(a.id) || 0) - (folderSizeMap.get(b.id) || 0);
+        return diff !== 0 ? diff : b.createdAtMs - a.createdAtMs;
+      }
+      case 'newest':
+      default:
+        return b.createdAtMs - a.createdAtMs || b.updatedAtMs - a.updatedAtMs;
+    }
+  });
+}
+
+export function filterAndSearchItems(params: FilterParams): FilteredResult {
+  const {
+    section,
+    activeFolderId,
+    searchQuery,
+    galleryFilter,
+    sortBy = 'newest',
+    lockerUnlocked = false,
+    folders,
+    files,
+  } = params;
+  const query = searchQuery.trim().toLowerCase();
+
+  // Private Vault (Locker): NEVER expose items unless the PIN lock has been verified in memory
+  if (section === 'locker') {
+    if (!lockerUnlocked) {
+      return { folders: [], files: [] };
+    }
+
+    const lockedFolders = folders.filter((f) => !f.isTrashed && Boolean(f.isLocked));
+    const lockedFiles = files.filter((f) => !f.isTrashed && Boolean(f.isLocked));
+    const lockedFolderIds = new Set(lockedFolders.map((f) => f.id));
+
+    if (query.length > 0) {
+      return {
+        folders: sortFoldersList(
+          lockedFolders.filter((f) => f.name.toLowerCase().includes(query)),
+          files,
+          sortBy,
+          true
+        ),
+        files: sortFilesList(
+          lockedFiles.filter(
+            (f) => f.name.toLowerCase().includes(query) || f.category.toLowerCase().includes(query)
+          ),
+          sortBy
+        ),
+      };
+    }
+
+    if (activeFolderId === '') {
+      return {
+        folders: sortFoldersList(
+          lockedFolders.filter((f) => !f.parentId || !lockedFolderIds.has(f.parentId)),
+          files,
+          sortBy,
+          true
+        ),
+        files: sortFilesList(
+          lockedFiles.filter((f) => !f.folderId || !lockedFolderIds.has(f.folderId)),
+          sortBy
+        ),
+      };
+    }
+
+    return {
+      folders: sortFoldersList(
+        lockedFolders.filter((f) => f.parentId === activeFolderId),
+        files,
+        sortBy,
+        true
+      ),
+      files: sortFilesList(
+        lockedFiles.filter((f) => f.folderId === activeFolderId),
+        sortBy
+      ),
+    };
+  }
+
+  // All non-locker sections strictly exclude locked items so private vault files never leak
+  if (query.length > 0) {
+    if (section === 'trash') {
+      return {
+        folders: sortFoldersList(
+          folders.filter((f) => f.isTrashed && !f.isLocked && f.name.toLowerCase().includes(query)),
+          files,
+          sortBy
+        ),
+        files: sortFilesList(
+          files.filter(
+            (f) =>
+              f.isTrashed &&
+              !f.isLocked &&
+              (f.name.toLowerCase().includes(query) || f.category.toLowerCase().includes(query))
+          ),
+          sortBy
+        ),
+      };
+    }
+
+    if (section === 'gallery') {
+      return {
+        folders: [],
+        files: sortFilesList(
+          files.filter(
+            (f) =>
+              !f.isTrashed &&
+              !f.isLocked &&
+              (f.category === 'image' || f.category === 'video') &&
+              (galleryFilter === 'all' || f.category === galleryFilter) &&
+              (f.name.toLowerCase().includes(query) || f.mimeType.toLowerCase().includes(query))
+          ),
+          sortBy
+        ),
+      };
+    }
+
+    if (section === 'favourite') {
+      return {
+        folders: sortFoldersList(
+          folders.filter(
+            (f) => !f.isTrashed && !f.isLocked && f.isFavorite && f.name.toLowerCase().includes(query)
+          ),
+          files,
+          sortBy
+        ),
+        files: sortFilesList(
+          files.filter(
+            (f) =>
+              !f.isTrashed &&
+              !f.isLocked &&
+              f.isFavorite &&
+              (f.name.toLowerCase().includes(query) || f.category.toLowerCase().includes(query))
+          ),
+          sortBy
+        ),
+      };
+    }
+
+    // In 'files', global search finds matching non-locked folders & files anywhere in active storage
+    return {
+      folders: sortFoldersList(
+        folders.filter((f) => !f.isTrashed && !f.isLocked && f.name.toLowerCase().includes(query)),
+        files,
+        sortBy
+      ),
+      files: sortFilesList(
+        files.filter(
+          (f) =>
+            !f.isTrashed &&
+            !f.isLocked &&
+            (f.name.toLowerCase().includes(query) || f.category.toLowerCase().includes(query))
+        ),
+        sortBy
+      ),
+    };
+  }
+
+  switch (section) {
+    case 'gallery':
+      return {
+        folders: [],
+        files: sortFilesList(
+          files.filter(
+            (f) =>
+              !f.isTrashed &&
+              !f.isLocked &&
+              (f.category === 'image' || f.category === 'video') &&
+              (galleryFilter === 'all' || f.category === galleryFilter)
+          ),
+          sortBy
+        ),
+      };
+
+    case 'trash':
+      return {
+        folders: sortFoldersList(
+          folders.filter((f) => f.isTrashed && !f.isLocked),
+          files,
+          sortBy
+        ),
+        files: sortFilesList(
+          files.filter((f) => f.isTrashed && !f.isLocked),
+          sortBy
+        ),
+      };
+
+    case 'favourite':
+      return {
+        folders: sortFoldersList(
+          folders.filter((f) => !f.isTrashed && !f.isLocked && f.isFavorite),
+          files,
+          sortBy
+        ),
+        files: sortFilesList(
+          files.filter((f) => !f.isTrashed && !f.isLocked && f.isFavorite),
+          sortBy
+        ),
+      };
+
+    case 'files':
+    default:
+      return {
+        folders: sortFoldersList(
+          folders.filter((f) => !f.isTrashed && !f.isLocked && f.parentId === activeFolderId),
+          files,
+          sortBy
+        ),
+        files:
+          activeFolderId === ''
+            ? []
+            : sortFilesList(
+                files.filter((f) => !f.isTrashed && !f.isLocked && f.folderId === activeFolderId),
+                sortBy
+              ),
+      };
+  }
+}
+
+export function buildStorageUrl(file: CloudFile, download = false): string {
+  if (file.previewUrl && (!file.storageKey || file.previewUrl.startsWith('/assets/'))) {
+    return file.previewUrl;
+  }
+  const base = `/api/storage/${encodeURIComponent(file.ownerId)}/${encodeURIComponent(file.storageKey)}`;
+  if (!download) {
+    if (
+      file.storageKey &&
+      (file.storageKey.startsWith('tg--') || !file.storageKey.includes('.')) &&
+      file.mimeType &&
+      file.mimeType !== 'application/octet-stream'
+    ) {
+      return `${base}?mime=${encodeURIComponent(file.mimeType)}`;
+    }
+    return base;
+  }
+  return `${base}?download=1&name=${encodeURIComponent(file.name)}`;
+}
+
+export function buildGalleryThumbnailUrl(file: CloudFile): string {
+  if (file.previewUrl && (!file.storageKey || file.previewUrl.startsWith('/assets/'))) {
+    return file.previewUrl;
+  }
+  return buildStorageUrl(file, false);
+}
+
+export const MAX_UPLOAD_FILE_BYTES = 50 * 1024 * 1024; // 50 MB per file
+export const UPLOAD_CHUNK_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB per chunk
+
+export interface UploadChunkRange {
+  index: number;
+  start: number;
+  end: number;
+}
+
+export function computeUploadChunks(
+  totalSize: number,
+  chunkSizeBytes = UPLOAD_CHUNK_SIZE_BYTES
+): UploadChunkRange[] {
+  if (!Number.isFinite(totalSize) || totalSize <= 0 || chunkSizeBytes <= 0) {
+    return [];
+  }
+  const chunks: UploadChunkRange[] = [];
+  let index = 0;
+  for (let start = 0; start < totalSize; start += chunkSizeBytes) {
+    const end = Math.min(totalSize, start + chunkSizeBytes);
+    chunks.push({ index, start, end });
+    index += 1;
+  }
+  return chunks;
+}
+
+export interface UploadServerPayload {
+  storageKey: string;
+  sizeBytes: number;
+  mimeType: string;
+  originalName: string;
+  storageProvider?: 'telegram' | 'local';
+  telegramMessageId?: number;
+  warning?: string;
+}
+
+export type UploadResponseRetryHint = 'none' | 'warmup' | 'auth' | 'spa_fallback';
+
+export type ParsedUploadServerResponse =
+  | { ok: true; data: UploadServerPayload }
+  | { ok: false; retryable: UploadResponseRetryHint; message: string };
+
+export type ParsedJsonApiResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; retryable: UploadResponseRetryHint; message: string };
+
+function classifyNonJsonHtmlResponse(responseText: string): {
+  retryable: UploadResponseRetryHint;
+  message: string;
+} {
+  const sample = (responseText || '').slice(0, 2500).toLowerCase();
+
+  if (sample.includes('<title>starting server') || sample.includes('warmup')) {
+    return {
+      retryable: 'warmup',
+      message: 'Upload server is waking up. Please try again in a moment.',
+    };
+  }
+
+  if (
+    sample.includes('<title>cookie check') ||
+    sample.includes('applet-auth-bridge') ||
+    sample.includes('__aistudio_auth_token')
+  ) {
+    return {
+      retryable: 'auth',
+      message: 'Preview session expired. Please refresh the page and try uploading again.',
+    };
+  }
+
+  if (
+    sample.includes('<!doctype html') ||
+    sample.includes('<html') ||
+    sample.includes('<div id="root"') ||
+    sample.includes('<title>flash cloud</title>')
+  ) {
+    return {
+      retryable: 'spa_fallback',
+      message:
+        'Upload request hit the web page instead of the upload API. Refresh the page and try again.',
+    };
+  }
+
+  return {
+    retryable: 'none',
+    message: 'Upload server returned an unexpected response. Please refresh the page and try again.',
+  };
+}
+
+export function parseJsonApiResponse<T>(
+  status: number,
+  contentType: string,
+  responseText: string,
+  validator?: (obj: unknown) => obj is T
+): ParsedJsonApiResult<T> {
+  const trimmed = (responseText || '').trim();
+  const normalizedCt = (contentType || '').toLowerCase();
+
+  if (status >= 200 && status < 300) {
+    if (trimmed) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          'error' in parsed &&
+          typeof (parsed as { error?: unknown }).error === 'string'
+        ) {
+          return {
+            ok: false,
+            retryable: 'none',
+            message: (parsed as { error: string }).error,
+          };
+        }
+        if (!validator || validator(parsed)) {
+          return { ok: true, data: parsed as T };
+        }
+      } catch {
+        // Non-JSON 2xx response; classify below
+      }
+    }
+
+    if (normalizedCt.includes('text/html') || trimmed.startsWith('<')) {
+      return {
+        ok: false,
+        ...classifyNonJsonHtmlResponse(trimmed),
+      };
+    }
+
+    return {
+      ok: false,
+      retryable: trimmed ? 'none' : 'warmup',
+      message: trimmed
+        ? 'Upload server returned an unexpected response. Please refresh the page and try again.'
+        : 'Upload server returned an empty response. Please try again.',
+    };
+  }
+
+  if (trimmed) {
+    try {
+      const errObj = JSON.parse(trimmed) as { error?: unknown } | null;
+      if (errObj && typeof errObj === 'object' && typeof errObj.error === 'string' && errObj.error) {
+        return {
+          ok: false,
+          retryable: 'none',
+          message: errObj.error,
+        };
+      }
+    } catch {
+      // Non-JSON error body
+    }
+  }
+
+  if (status === 413) {
+    return {
+      ok: false,
+      retryable: 'none',
+      message: 'Upload request exceeded proxy chunk limit. Please try again.',
+    };
+  }
+
+  if (status === 405) {
+    return {
+      ok: false,
+      retryable: 'auth',
+      message: 'Upload request was redirected. Please refresh the page and try again.',
+    };
+  }
+
+  if (status === 502 || status === 503 || status === 504) {
+    return {
+      ok: false,
+      retryable: 'warmup',
+      message: `Upload server is temporarily unavailable (${status}). Please try again.`,
+    };
+  }
+
+  return {
+    ok: false,
+    retryable: 'none',
+    message: `Upload failed (${status})`,
+  };
+}
+
+export function parseUploadServerResponse(
+  status: number,
+  contentType: string,
+  responseText: string
+): ParsedUploadServerResponse {
+  const res = parseJsonApiResponse<Partial<UploadServerPayload>>(
+    status,
+    contentType,
+    responseText,
+    (obj): obj is Partial<UploadServerPayload> =>
+      Boolean(
+        obj &&
+          typeof obj === 'object' &&
+          typeof (obj as Partial<UploadServerPayload>).storageKey === 'string' &&
+          (obj as Partial<UploadServerPayload>).storageKey!.trim().length > 0
+      )
+  );
+
+  if (!res.ok) {
+    return res;
+  }
+
+  const parsed = res.data;
+  return {
+    ok: true,
+    data: {
+      storageKey: parsed.storageKey!,
+      sizeBytes: Number(parsed.sizeBytes) || 0,
+      mimeType:
+        typeof parsed.mimeType === 'string' && parsed.mimeType
+          ? parsed.mimeType
+          : 'application/octet-stream',
+      originalName: typeof parsed.originalName === 'string' ? parsed.originalName : 'file',
+      storageProvider:
+        parsed.storageProvider === 'telegram' || parsed.storageProvider === 'local'
+          ? parsed.storageProvider
+          : undefined,
+      telegramMessageId:
+        typeof parsed.telegramMessageId === 'number' ? parsed.telegramMessageId : undefined,
+      warning: typeof parsed.warning === 'string' ? parsed.warning : undefined,
+    },
+  };
+}
+
+export interface RecentItemRef {
+  kind: 'folder' | 'file';
+  id: string;
+  openedAtMs: number;
+}
+
+export type ResolvedRecentItem =
+  | { kind: 'folder'; item: CloudFolder }
+  | { kind: 'file'; item: CloudFile };
+
+export function recordRecentItem(
+  list: RecentItemRef[],
+  kind: 'folder' | 'file',
+  id: string,
+  maxStored = 12,
+  nowMs = Date.now()
+): RecentItemRef[] {
+  const cleanId = id.trim();
+  if (!cleanId) return list;
+  const filtered = list.filter((entry) => !(entry.kind === kind && entry.id === cleanId));
+  return [{ kind, id: cleanId, openedAtMs: nowMs }, ...filtered].slice(0, Math.max(1, maxStored));
+}
+
+export function resolveRecentItems(
+  refs: RecentItemRef[],
+  folders: CloudFolder[],
+  files: CloudFile[],
+  maxDisplay = 4
+): ResolvedRecentItem[] {
+  const folderMap = new Map<string, CloudFolder>();
+  for (const folder of folders) {
+    if (!folder.isTrashed && !folder.isLocked) {
+      folderMap.set(folder.id, folder);
+    }
+  }
+  const fileMap = new Map<string, CloudFile>();
+  for (const file of files) {
+    if (!file.isTrashed && !file.isLocked) {
+      fileMap.set(file.id, file);
+    }
+  }
+
+  const resolved: ResolvedRecentItem[] = [];
+  const seen = new Set<string>();
+
+  for (const ref of refs) {
+    if (resolved.length >= maxDisplay) break;
+    const dedupeKey = `${ref.kind}:${ref.id}`;
+    if (seen.has(dedupeKey)) continue;
+
+    if (ref.kind === 'folder') {
+      const folder = folderMap.get(ref.id);
+      if (folder) {
+        seen.add(dedupeKey);
+        resolved.push({ kind: 'folder', item: folder });
+      }
+    } else {
+      const file = fileMap.get(ref.id);
+      if (file) {
+        seen.add(dedupeKey);
+        resolved.push({ kind: 'file', item: file });
+      }
+    }
+  }
+
+  return resolved;
+}
+
+export function validateLockerPin(pin: string): string | null {
+  if (!pin || /\s/.test(pin)) {
+    return 'Locker PIN must be 6 characters with no spaces.';
+  }
+  if (Array.from(pin).length !== SCHEMA_LIMITS.LOCKER_PIN_LENGTH) {
+    return `Locker PIN must be exactly ${SCHEMA_LIMITS.LOCKER_PIN_LENGTH} characters.`;
+  }
+  return null;
+}
+
+export function generateLockerSalt(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function hashLockerPin(pin: string, salt: string): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await globalThis.crypto.subtle.importKey(
+    'raw',
+    enc.encode(pin),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derived = await globalThis.crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode(salt),
+      iterations: 100_000,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  const hex = Array.from(new Uint8Array(derived))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `pbkdf2$${hex}`;
+}
+
+export async function verifyLockerPin(
+  pin: string,
+  salt: string,
+  expectedHash: string
+): Promise<boolean> {
+  if (!pin || !salt || !expectedHash) return false;
+  const computed = await hashLockerPin(pin, salt);
+  if (computed.length !== expectedHash.length) return false;
+  let diff = 0;
+  for (let i = 0; i < computed.length; i += 1) {
+    diff |= computed.charCodeAt(i) ^ expectedHash.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function isDeveloperAdminEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === DEVELOPER_ADMIN_EMAIL;
+}
+
+export function isDeveloperPortalUnlockPin(
+  pin: string,
+  email?: string | null,
+  emailVerified = true
+): boolean {
+  return (
+    pin === DEVELOPER_PORTAL_PIN &&
+    Boolean(emailVerified) &&
+    isDeveloperAdminEmail(email)
+  );
+}
+
+export function computeAdminUserSummaries(
+  users: UserProfile[],
+  folders: CloudFolder[],
+  files: CloudFile[]
+): AdminUserSummary[] {
+  const folderMap = new Map<string, CloudFolder[]>();
+  for (const folder of folders) {
+    const list = folderMap.get(folder.ownerId);
+    if (list) {
+      list.push(folder);
+    } else {
+      folderMap.set(folder.ownerId, [folder]);
+    }
+  }
+
+  const fileMap = new Map<string, CloudFile[]>();
+  for (const file of files) {
+    const list = fileMap.get(file.ownerId);
+    if (list) {
+      list.push(file);
+    } else {
+      fileMap.set(file.ownerId, [file]);
+    }
+  }
+
+  return users.map((user) => {
+    const userFolders = folderMap.get(user.uid) ?? [];
+    const userFiles = fileMap.get(user.uid) ?? [];
+
+    let totalBytes = 0;
+    let standardBytes = 0;
+    let lockerBytes = 0;
+    let trashBytes = 0;
+    let lockedFiles = 0;
+    let trashedCount = 0;
+
+    for (const file of userFiles) {
+      const bytes = Number.isFinite(file.sizeBytes) && file.sizeBytes > 0 ? file.sizeBytes : 0;
+      totalBytes += bytes;
+      if (file.isTrashed) {
+        trashBytes += bytes;
+        trashedCount += 1;
+      } else if (file.isLocked) {
+        lockerBytes += bytes;
+        lockedFiles += 1;
+      } else {
+        standardBytes += bytes;
+      }
+    }
+
+    let lockedFolders = 0;
+    for (const folder of userFolders) {
+      if (folder.isTrashed) {
+        trashedCount += 1;
+      } else if (folder.isLocked) {
+        lockedFolders += 1;
+      }
+    }
+
+    return {
+      user,
+      totalBytes,
+      standardBytes,
+      lockerBytes,
+      trashBytes,
+      totalFiles: userFiles.length,
+      totalFolders: userFolders.length,
+      lockedFiles,
+      lockedFolders,
+      trashedCount,
+      storageLabel: formatFileSize(totalBytes),
+    };
+  });
+}
+
+export function filterAdminDirectory(
+  summaries: AdminUserSummary[],
+  options: {
+    searchQuery: string;
+    statusFilter: AdminUserFilter;
+    sortBy: AdminUserSort;
+  }
+): AdminUserSummary[] {
+  const needle = options.searchQuery.trim().toLowerCase();
+
+  const filtered = summaries.filter((entry) => {
+    const isBanned = Boolean(entry.user.isBanned);
+    if (options.statusFilter === 'active' && isBanned) return false;
+    if (options.statusFilter === 'banned' && !isBanned) return false;
+
+    if (!needle) return true;
+    const haystack = [
+      entry.user.username,
+      entry.user.email,
+      entry.user.phone,
+      entry.user.uid,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+
+  return [...filtered].sort((a, b) => {
+    if (options.sortBy === 'username_asc') {
+      return a.user.username.localeCompare(b.user.username);
+    }
+    if (options.sortBy === 'newest') {
+      return (b.user.createdAtMs || 0) - (a.user.createdAtMs || 0);
+    }
+    if (b.totalBytes !== a.totalBytes) {
+      return b.totalBytes - a.totalBytes;
+    }
+    return a.user.username.localeCompare(b.user.username);
+  });
+}
+
+export function filterAdminUserItems(options: {
+  ownerId: string;
+  scope: AdminScopeFilter;
+  activeFolderId: string;
+  searchQuery: string;
+  folders: CloudFolder[];
+  files: CloudFile[];
+}): { folders: CloudFolder[]; files: CloudFile[] } {
+  const userFolders = options.folders.filter((f) => f.ownerId === options.ownerId);
+  const userFiles = options.files.filter((f) => f.ownerId === options.ownerId);
+  const needle = options.searchQuery.trim().toLowerCase();
+
+  const matchesScopeFolder = (folder: CloudFolder): boolean => {
+    if (options.scope === 'trash') return Boolean(folder.isTrashed);
+    if (folder.isTrashed) return false;
+    if (options.scope === 'drive') return !folder.isLocked;
+    if (options.scope === 'locker') return Boolean(folder.isLocked);
+    return true;
+  };
+
+  const matchesScopeFile = (file: CloudFile): boolean => {
+    if (options.scope === 'trash') return Boolean(file.isTrashed);
+    if (file.isTrashed) return false;
+    if (options.scope === 'drive') return !file.isLocked;
+    if (options.scope === 'locker') return Boolean(file.isLocked);
+    return true;
+  };
+
+  const scopedFolders = userFolders.filter(matchesScopeFolder);
+  const scopedFiles = userFiles.filter(matchesScopeFile);
+
+  if (needle) {
+    return {
+      folders: scopedFolders
+        .filter((f) => f.name.toLowerCase().includes(needle))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+      files: scopedFiles
+        .filter((f) => f.name.toLowerCase().includes(needle))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+    };
+  }
+
+  const scopedFolderIds = new Set(scopedFolders.map((f) => f.id));
+
+  if (options.activeFolderId) {
+    return {
+      folders: scopedFolders
+        .filter((f) => f.parentId === options.activeFolderId)
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+      files: scopedFiles
+        .filter((f) => f.folderId === options.activeFolderId)
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+    };
+  }
+
+  return {
+    folders: scopedFolders
+      .filter((f) => !f.parentId || !scopedFolderIds.has(f.parentId))
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+    files: scopedFiles
+      .filter((f) => !f.folderId || !scopedFolderIds.has(f.folderId))
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+  };
+}
+
+export interface PlatformStorageBreakdown {
+  totalBytes: number;
+  driveBytes: number;
+  lockerBytes: number;
+  trashBytes: number;
+  byCategory: Record<FileCategory, { count: number; bytes: number }>;
+}
+
+export function computePlatformStorageBreakdown(files: CloudFile[]): PlatformStorageBreakdown {
+  const byCategory: PlatformStorageBreakdown['byCategory'] = {
+    image: { count: 0, bytes: 0 },
+    video: { count: 0, bytes: 0 },
+    audio: { count: 0, bytes: 0 },
+    document: { count: 0, bytes: 0 },
+    other: { count: 0, bytes: 0 },
+  };
+
+  let totalBytes = 0;
+  let driveBytes = 0;
+  let lockerBytes = 0;
+  let trashBytes = 0;
+
+  for (const file of files) {
+    const bytes = Number.isFinite(file.sizeBytes) && file.sizeBytes > 0 ? file.sizeBytes : 0;
+    totalBytes += bytes;
+    if (file.isTrashed) {
+      trashBytes += bytes;
+    } else if (file.isLocked) {
+      lockerBytes += bytes;
+    } else {
+      driveBytes += bytes;
+    }
+    const cat = byCategory[file.category] ? file.category : 'other';
+    byCategory[cat].count += 1;
+    byCategory[cat].bytes += bytes;
+  }
+
+  return {
+    totalBytes,
+    driveBytes,
+    lockerBytes,
+    trashBytes,
+    byCategory,
+  };
+}
+
+function escapeCsvCell(value: string | number | boolean): string {
+  const str = String(value ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildAdminUsersCsv(summaries: AdminUserSummary[]): string {
+  const header = [
+    'UID',
+    'Username',
+    'Email',
+    'Phone',
+    'Status',
+    'Files',
+    'Folders',
+    'Locked Items',
+    'Storage Used',
+    'Storage Bytes',
+  ];
+  const rows = summaries.map((entry) => [
+    entry.user.uid,
+    entry.user.username,
+    entry.user.email,
+    entry.user.phone || '',
+    entry.user.isBanned ? 'Banned' : 'Active',
+    entry.totalFiles,
+    entry.totalFolders,
+    entry.lockedFiles + entry.lockedFolders,
+    entry.storageLabel,
+    entry.totalBytes,
+  ]);
+  return [header, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+}
+
+
+

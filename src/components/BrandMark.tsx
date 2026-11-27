@@ -1,0 +1,131 @@
+import React, { useId } from 'react';
+
+export function FlashCloudLogoIcon({ className = 'w-7 h-7' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 40 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <path
+        d="M11.5 26C7.35786 26 4 22.6421 4 18.5C4 14.7907 6.69334 11.7115 10.2289 11.1066C11.4408 6.99395 15.2422 4 19.75 4C25.2448 4 29.7 8.45517 29.7 13.95C29.7 14.1223 29.6956 14.2935 29.687 14.4637C32.7285 15.1613 35 17.8825 35 21.135C35 24.9264 31.9264 26 28.135 26H11.5Z"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+        fill="rgba(255,255,255,0.16)"
+      />
+      <path
+        d="M21 10.5L15.5 18H20L18.5 24.5L24.5 16.5H19.8L21 10.5Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+export function CloudUploadMark({ className = 'w-9 h-9' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 48 40"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <path
+        d="M14 32H11.5C7.36 32 4 28.64 4 24.5C4 20.69 6.84 17.54 10.52 17.06C11.96 11.83 16.76 8 22.5 8C29.4 8 35 13.6 35 20.5C35 20.76 34.99 21.02 34.98 21.28C38.45 22.02 41 25.1 41 28.8C41 30.8 40.1 32 37.2 32H31"
+        stroke="currentColor"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M24 35V20M24 20L18.5 25.5M24 20L29.5 25.5"
+        stroke="currentColor"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function SidebarTopWave() {
+  const gradId = useId().replace(/:/g, '');
+  return (
+    <svg
+      viewBox="0 0 240 86"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      preserveAspectRatio="none"
+      className="absolute inset-0 w-full h-full pointer-events-none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="240" y2="80" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#6D38E8" />
+          <stop offset="55%" stopColor="#5B27C9" />
+          <stop offset="100%" stopColor="#7C4DFF" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M0 0H240V64C198 78 158 58 112 64C66 70 34 86 0 74V0Z"
+        fill={`url(#${gradId})`}
+      />
+      <path
+        d="M0 58C42 74 88 50 138 56C188 62 214 70 240 54V74C202 86 156 68 112 72C68 76 32 88 0 78V58Z"
+        fill="#A78BFA"
+        fillOpacity="0.35"
+      />
+    </svg>
+  );
+}
+
+export function SidebarBottomWave() {
+  return (
+    <svg
+      viewBox="0 0 240 70"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      preserveAspectRatio="none"
+      className="absolute bottom-0 left-0 w-full h-16 pointer-events-none"
+      aria-hidden="true"
+    >
+      <path
+        d="M0 44C45 24 85 52 135 46C185 40 212 18 240 28V70H0V44Z"
+        fill="#A78BFA"
+        fillOpacity="0.28"
+      />
+      <path
+        d="M0 54C55 38 110 62 165 46C205 34 224 14 240 16V70H0V54Z"
+        fill="#7C3AED"
+        fillOpacity="0.45"
+      />
+    </svg>
+  );
+}
+
+export function CornerUploadWave() {
+  return (
+    <svg
+      viewBox="0 0 260 170"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      preserveAspectRatio="none"
+      className="w-full h-full pointer-events-none"
+      aria-hidden="true"
+    >
+      <path
+        d="M20 170C75 135 125 142 175 110C215 84 235 42 260 12V170H20Z"
+        fill="#DDD6FE"
+        fillOpacity="0.55"
+      />
+      <path
+        d="M72 170C125 148 165 138 205 104C235 78 248 56 260 36V170H72Z"
+        fill="#C4B5FD"
+        fillOpacity="0.65"
+      />
+    </svg>
+  );
+}

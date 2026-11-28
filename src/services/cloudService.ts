@@ -1,8 +1,8 @@
 import type { RealtimeChannel, User } from '@supabase/supabase-js';
 import {
-  SUPABASE_STORAGE_BUCKET,
+  getSupabaseClient,
+  getSupabaseStorageBucket,
   requireSupabaseClient,
-  supabase,
 } from '../lib/supabase';
 import type { CloudFile, CloudFolder, UserProfile } from '../types/cloud';
 import {
@@ -189,7 +189,8 @@ function mapFileRow(row: Partial<DbFileRow>, fallbackOwner = ''): CloudFile {
 }
 
 async function hydrateSignedUrls(files: CloudFile[]): Promise<CloudFile[]> {
-  if (!supabase || files.length === 0) return files;
+  const client = getSupabaseClient();
+  if (!client || files.length === 0) return files;
 
   const now = Date.now();
   const pendingByPath = new Map<string, number[]>();
@@ -222,8 +223,8 @@ async function hydrateSignedUrls(files: CloudFile[]): Promise<CloudFile[]> {
   const BATCH_SIZE = 50;
   for (let i = 0; i < paths.length; i += BATCH_SIZE) {
     const chunk = paths.slice(i, i + BATCH_SIZE);
-    const { data, error } = await supabase.storage
-      .from(SUPABASE_STORAGE_BUCKET)
+    const { data, error } = await client.storage
+      .from(getSupabaseStorageBucket())
       .createSignedUrls(chunk, 3600);
     if (error || !Array.isArray(data)) {
       continue;
@@ -464,7 +465,7 @@ export function subscribeUserProfile(
   onData: (profile: UserProfile | null) => void,
   onError?: (err: Error) => void
 ): () => void {
-  const client = supabase;
+  const client = getSupabaseClient();
   if (!client) {
     onData(null);
     return () => {};
@@ -510,7 +511,7 @@ export function subscribeFolders(
   onData: (folders: CloudFolder[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  const client = supabase;
+  const client = getSupabaseClient();
   if (!client) {
     onData([]);
     return () => {};
@@ -556,7 +557,7 @@ export function subscribeFiles(
   onData: (files: CloudFile[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  const client = supabase;
+  const client = getSupabaseClient();
   if (!client) {
     onData([]);
     return () => {};
@@ -664,7 +665,7 @@ export async function uploadBinaryFile(
 
   try {
     const { error } = await client.storage
-      .from(SUPABASE_STORAGE_BUCKET)
+      .from(getSupabaseStorageBucket())
       .upload(objectPath, file, {
         contentType: mimeType,
         cacheControl: '3600',
@@ -831,7 +832,7 @@ export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<v
     const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
     signedUrlCache.delete(objectPath);
     await client.storage
-      .from(SUPABASE_STORAGE_BUCKET)
+      .from(getSupabaseStorageBucket())
       .remove([objectPath])
       .catch(() => {});
   }
@@ -879,7 +880,7 @@ export async function permanentlyDeleteFolderFromCloud(
 
   if (storagePaths.length > 0) {
     await client.storage
-      .from(SUPABASE_STORAGE_BUCKET)
+      .from(getSupabaseStorageBucket())
       .remove(storagePaths)
       .catch(() => {});
   }
@@ -994,7 +995,7 @@ export function subscribeAllUsersForAdmin(
   onData: (users: UserProfile[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  const client = supabase;
+  const client = getSupabaseClient();
   if (!client) {
     onData([]);
     return () => {};
@@ -1034,7 +1035,7 @@ export function subscribeAllFoldersForAdmin(
   onData: (folders: CloudFolder[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  const client = supabase;
+  const client = getSupabaseClient();
   if (!client) {
     onData([]);
     return () => {};
@@ -1074,7 +1075,7 @@ export function subscribeAllFilesForAdmin(
   onData: (files: CloudFile[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  const client = supabase;
+  const client = getSupabaseClient();
   if (!client) {
     onData([]);
     return () => {};

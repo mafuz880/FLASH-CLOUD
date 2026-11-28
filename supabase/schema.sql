@@ -227,48 +227,54 @@ on conflict (id) do update
 set public = false,
     file_size_limit = 52428800;
 
-drop policy if exists "flashcloud_storage_select" on storage.objects;
-create policy "flashcloud_storage_select" on storage.objects
-for select to authenticated
-using (
-  bucket_id = 'flashcloud-files'
-  and (
-    auth.uid()::text = (storage.foldername(name))[1]
-    or public.is_developer_admin()
+do $$
+begin
+  drop policy if exists "flashcloud_storage_select" on storage.objects;
+  create policy "flashcloud_storage_select" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'flashcloud-files'
+    and (
+      auth.uid()::text = (storage.foldername(name))[1]
+      or public.is_developer_admin()
+    )
+  );
+
+  drop policy if exists "flashcloud_storage_insert" on storage.objects;
+  create policy "flashcloud_storage_insert" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'flashcloud-files'
+    and auth.uid()::text = (storage.foldername(name))[1]
+    and not public.is_caller_banned()
+  );
+
+  drop policy if exists "flashcloud_storage_update" on storage.objects;
+  create policy "flashcloud_storage_update" on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'flashcloud-files'
+    and auth.uid()::text = (storage.foldername(name))[1]
+    and not public.is_caller_banned()
   )
-);
+  with check (
+    bucket_id = 'flashcloud-files'
+    and auth.uid()::text = (storage.foldername(name))[1]
+    and not public.is_caller_banned()
+  );
 
-drop policy if exists "flashcloud_storage_insert" on storage.objects;
-create policy "flashcloud_storage_insert" on storage.objects
-for insert to authenticated
-with check (
-  bucket_id = 'flashcloud-files'
-  and auth.uid()::text = (storage.foldername(name))[1]
-  and not public.is_caller_banned()
-);
-
-drop policy if exists "flashcloud_storage_update" on storage.objects;
-create policy "flashcloud_storage_update" on storage.objects
-for update to authenticated
-using (
-  bucket_id = 'flashcloud-files'
-  and auth.uid()::text = (storage.foldername(name))[1]
-  and not public.is_caller_banned()
-)
-with check (
-  bucket_id = 'flashcloud-files'
-  and auth.uid()::text = (storage.foldername(name))[1]
-  and not public.is_caller_banned()
-);
-
-drop policy if exists "flashcloud_storage_delete" on storage.objects;
-create policy "flashcloud_storage_delete" on storage.objects
-for delete to authenticated
-using (
-  bucket_id = 'flashcloud-files'
-  and auth.uid()::text = (storage.foldername(name))[1]
-  and not public.is_caller_banned()
-);
+  drop policy if exists "flashcloud_storage_delete" on storage.objects;
+  create policy "flashcloud_storage_delete" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'flashcloud-files'
+    and auth.uid()::text = (storage.foldername(name))[1]
+    and not public.is_caller_banned()
+  );
+exception
+  when insufficient_privilege then
+    raise notice 'Skipped storage.objects policy creation due to table ownership; configure Storage policies in Supabase Storage UI if needed.';
+end $$;
 
 -- 5. Enable Realtime Sync for Live Workspace & Ban Enforcement
 do $$
@@ -293,4 +299,8 @@ begin
   ) then
     alter publication supabase_realtime add table public.files;
   end if;
+exception
+  when others then
+    raise notice 'Realtime publication notice: %', sqlerrm;
 end $$;
+

@@ -1321,29 +1321,182 @@ export interface SupabaseClientConfigShape {
   url: string;
   anonKey: string;
   storageBucket: string;
+  hasUrl: boolean;
+  hasKey: boolean;
   configured: boolean;
 }
 
 export interface SupabaseClientEnvOverrides {
+  url?: string;
+  anonKey?: string;
+  storageBucket?: string;
   VITE_SUPABASE_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
+  VITE_SUPABASE_PUBLISHABLE_KEY?: string;
+  VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY?: string;
   VITE_SUPABASE_STORAGE_BUCKET?: string;
+  NEXT_PUBLIC_SUPABASE_URL?: string;
+  NEXT_PUBLIC_SUPABASE_ANON_KEY?: string;
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?: string;
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY?: string;
+  NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET?: string;
+  PUBLIC_SUPABASE_URL?: string;
+  PUBLIC_SUPABASE_ANON_KEY?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_ANON_KEY?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_STORAGE_BUCKET?: string;
+}
+
+export function cleanEnvValue(raw?: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let trimmed = raw.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function normalizeSupabaseUrl(raw?: unknown): string {
+  let cleaned = cleanEnvValue(raw).replace(/\/+$/, '');
+  if (!cleaned) return '';
+  if (!/^https?:\/\//i.test(cleaned) && /^[a-z0-9-]+\.supabase\.[a-z]{2,}$/i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
+  }
+  return cleaned;
+}
+
+function pickFirstEnvValue(candidates: unknown[]): string {
+  for (const candidate of candidates) {
+    const cleaned = cleanEnvValue(candidate);
+    if (cleaned) return cleaned;
+  }
+  return '';
 }
 
 export function resolveSupabaseClientConfig(
   env: SupabaseClientEnvOverrides = {}
 ): SupabaseClientConfigShape {
-  const url = (env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const anonKey = (env.VITE_SUPABASE_ANON_KEY || '').trim();
-  const storageBucket = (env.VITE_SUPABASE_STORAGE_BUCKET || '').trim() || 'flashcloud-files';
-  const hasValidUrl = /^https?:\/\/[^/\s]+/i.test(url);
+  const rawUrl = pickFirstEnvValue([
+    env.VITE_SUPABASE_URL,
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    env.PUBLIC_SUPABASE_URL,
+    env.SUPABASE_URL,
+    env.url,
+  ]);
+  const url = normalizeSupabaseUrl(rawUrl);
+  const anonKey = pickFirstEnvValue([
+    env.VITE_SUPABASE_ANON_KEY,
+    env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+    env.PUBLIC_SUPABASE_ANON_KEY,
+    env.SUPABASE_ANON_KEY,
+    env.SUPABASE_PUBLISHABLE_KEY,
+    env.anonKey,
+  ]);
+  const storageBucket =
+    pickFirstEnvValue([
+      env.VITE_SUPABASE_STORAGE_BUCKET,
+      env.NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET,
+      env.SUPABASE_STORAGE_BUCKET,
+      env.storageBucket,
+    ]) || 'flashcloud-files';
+
+  const hasUrl = /^https?:\/\/[^/\s]+/i.test(url);
+  const hasKey = anonKey.length > 0;
 
   return {
-    url,
+    url: hasUrl ? url : '',
     anonKey,
     storageBucket,
-    configured: Boolean(hasValidUrl && anonKey.length > 0),
+    hasUrl,
+    hasKey,
+    configured: Boolean(hasUrl && hasKey),
   };
+}
+
+export function buildMissingSupabaseMessage(status?: {
+  hasUrl?: boolean;
+  hasKey?: boolean;
+}): string {
+  const hasUrl = Boolean(status?.hasUrl);
+  const hasKey = Boolean(status?.hasKey);
+
+  if (!hasUrl && !hasKey) {
+    return 'Supabase URL and Anon/Publishable Key are missing in this live build. If you already added them in Vercel, trigger a fresh Redeploy for Production.';
+  }
+  if (!hasUrl) {
+    return 'Supabase Project URL (VITE_SUPABASE_URL) is missing or invalid in this live build.';
+  }
+  if (!hasKey) {
+    return 'Supabase Anon/Publishable Key (VITE_SUPABASE_ANON_KEY) is missing in this live build.';
+  }
+  return 'Supabase is ready.';
+}
+
+export function extractSupabaseProjectRef(supabaseUrl: string): string {
+  const cleaned = cleanEnvValue(supabaseUrl);
+  if (!cleaned) return '';
+  try {
+    const parsed = new URL(cleaned);
+    const match = parsed.hostname.match(/^([a-z0-9-]+)\.supabase\.[a-z]{2,}$/i);
+    return match ? match[1] : '';
+  } catch {
+    return '';
+  }
+}
+
+export interface SupabaseDashboardLinks {
+  projectRef: string;
+  sqlEditorUrl: string;
+  authProvidersUrl: string;
+  urlConfigUrl: string;
+  googleCallbackUrl: string;
+}
+
+export function buildSupabaseDashboardLinks(supabaseUrl: string): SupabaseDashboardLinks {
+  const projectRef = extractSupabaseProjectRef(supabaseUrl);
+  const baseDashboard = projectRef
+    ? `https://supabase.com/dashboard/project/${projectRef}`
+    : 'https://supabase.com/dashboard';
+
+  return {
+    projectRef,
+    sqlEditorUrl: projectRef ? `${baseDashboard}/sql/new` : baseDashboard,
+    authProvidersUrl: projectRef ? `${baseDashboard}/auth/providers` : baseDashboard,
+    urlConfigUrl: projectRef ? `${baseDashboard}/auth/url-configuration` : baseDashboard,
+    googleCallbackUrl: projectRef ? `https://${projectRef}.supabase.co/auth/v1/callback` : '',
+  };
+}
+
+export type SupabaseTableProbeStatus = 'ready' | 'missing' | 'error';
+
+export function classifySupabaseTableProbe(
+  status: number,
+  bodyText = ''
+): SupabaseTableProbeStatus {
+  const lower = (bodyText || '').toLowerCase();
+  const isMissingSchemaText =
+    lower.includes('pgrst205') ||
+    lower.includes('42p01') ||
+    lower.includes('could not find the table') ||
+    lower.includes('schema cache') ||
+    lower.includes('does not exist');
+
+  if (status === 404 || isMissingSchemaText) {
+    return 'missing';
+  }
+  if ((status >= 200 && status < 300) || status === 401 || status === 403 || status === 406) {
+    return 'ready';
+  }
+  return 'error';
 }
 
 export interface FormattedSupabaseAuthError {
@@ -1355,7 +1508,7 @@ export interface FormattedSupabaseAuthError {
 
 export function formatSupabaseAuthError(
   error: unknown,
-  context: { origin?: string } = {}
+  context: { origin?: string; hasUrl?: boolean; hasKey?: boolean } = {}
 ): FormattedSupabaseAuthError {
   const rawMessage =
     error instanceof Error
@@ -1365,6 +1518,29 @@ export function formatSupabaseAuthError(
       : String(error ?? '');
   const lower = rawMessage.toLowerCase();
   const origin = (context.origin || '').trim();
+
+  if (lower.includes('supabase keys missing') || lower.includes('not configured yet')) {
+    return {
+      code: 'supabase/missing-config',
+      message: buildMissingSupabaseMessage({ hasUrl: context.hasUrl, hasKey: context.hasKey }),
+      setupHint:
+        'In Vercel Project Settings -> Environment Variables, make sure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are checked for Production, then click Redeploy on the latest deployment.',
+    };
+  }
+
+  if (
+    lower.includes('pgrst205') ||
+    lower.includes('could not find the table') ||
+    lower.includes('does not exist') ||
+    lower.includes('schema cache')
+  ) {
+    return {
+      code: 'supabase/schema-missing',
+      message: 'Your Supabase database tables are not created yet.',
+      setupHint:
+        'Open the Setup Guide & Live Check below, copy the SQL script, and click Run inside your Supabase SQL Editor.',
+    };
+  }
 
   if (lower.includes('provider is not enabled') || lower.includes('unsupported provider')) {
     return {
@@ -1407,7 +1583,3 @@ export function formatSupabaseAuthError(
     message: rawMessage || 'Google Sign-In with Supabase failed.',
   };
 }
-
-
-
-

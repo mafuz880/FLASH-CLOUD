@@ -914,9 +914,57 @@ test('buildStorageUrl uses Supabase signedUrl when present and resolves Supabase
   assert.equal(redirectErr.code, 'supabase/redirect-url-not-allowed');
   assert.equal(redirectErr.currentOrigin, 'https://flashcloud-lake.vercel.app');
   assert.ok(redirectErr.setupHint);
+
+  // Handles Vercel Supabase integration aliases, quoted values, and publishable keys
+  const vercelAlias = resolveSupabaseClientConfig({
+    NEXT_PUBLIC_SUPABASE_URL: '"demo-project.supabase.co/"',
+    VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY: "'sb_publishable_demo_key_123'",
+  });
+  assert.equal(vercelAlias.configured, true);
+  assert.equal(vercelAlias.hasUrl, true);
+  assert.equal(vercelAlias.hasKey, true);
+  assert.equal(vercelAlias.url, 'https://demo-project.supabase.co');
+  assert.equal(vercelAlias.anonKey, 'sb_publishable_demo_key_123');
+
+  const unprefixed = resolveSupabaseClientConfig({
+    SUPABASE_URL: 'https://abc123.supabase.co',
+    SUPABASE_ANON_KEY: 'eyJ_anon_token',
+    SUPABASE_STORAGE_BUCKET: 'custom-bucket',
+  });
+  assert.equal(unprefixed.configured, true);
+  assert.equal(unprefixed.storageBucket, 'custom-bucket');
+
+  const partialErr = formatSupabaseAuthError('Supabase keys missing.', {
+    hasUrl: true,
+    hasKey: false,
+  });
+  assert.equal(partialErr.code, 'supabase/missing-config');
+  assert.match(partialErr.message, /Anon\/Publishable Key/i);
+  assert.ok(partialErr.setupHint);
+
+  const {
+    extractSupabaseProjectRef,
+    buildSupabaseDashboardLinks,
+    classifySupabaseTableProbe,
+  } = await import('./cloudLogic.ts');
+  assert.equal(extractSupabaseProjectRef('https://ioxuyyynzrmbepoylcew.supabase.co'), 'ioxuyyynzrmbepoylcew');
+  const links = buildSupabaseDashboardLinks('https://ioxuyyynzrmbepoylcew.supabase.co');
+  assert.equal(links.sqlEditorUrl, 'https://supabase.com/dashboard/project/ioxuyyynzrmbepoylcew/sql/new');
+  assert.equal(links.googleCallbackUrl, 'https://ioxuyyynzrmbepoylcew.supabase.co/auth/v1/callback');
+
+  assert.equal(
+    classifySupabaseTableProbe(404, '{"code":"PGRST205","message":"Could not find the table"}'),
+    'missing'
+  );
+  assert.equal(classifySupabaseTableProbe(200, '[]'), 'ready');
+  assert.equal(classifySupabaseTableProbe(401, '{"message":"JWT expired"}'), 'ready');
+  assert.equal(classifySupabaseTableProbe(503, 'upstream error'), 'error');
+
+  const schemaErr = formatSupabaseAuthError({
+    message: "Could not find the table 'public.user_profiles' in the schema cache",
+  });
+  assert.equal(schemaErr.code, 'supabase/schema-missing');
+  assert.ok(schemaErr.setupHint);
 });
-
-
-
 
 

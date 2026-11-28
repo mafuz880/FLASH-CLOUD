@@ -17,6 +17,7 @@ import { FileCard } from './components/FileCard';
 import { FilterDropdown } from './components/FilterDropdown';
 import { FolderCard } from './components/FolderCard';
 import { LoginScreen } from './components/LoginScreen';
+import { SupabaseSetupModal } from './components/SupabaseSetupModal';
 import {
   ConfirmModal,
   HelplineModal,
@@ -29,10 +30,14 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import {
-  isSupabaseConfigured,
+  type LiveSupabaseHealthReport,
+  ensureSupabaseConfigured,
+  getSupabaseClient,
+  getSupabaseConfigStatus,
+  isSupabaseReady,
+  runLiveSupabaseHealthCheck,
   setCachedGmailAccessToken,
   startGoogleOAuthLogin,
-  supabase,
 } from './lib/supabase';
 import {
   AccountNotFoundError,
@@ -319,9 +324,7 @@ function createSandboxAdminSeed(): {
 
 export default function App() {
   const [autostartActive, setAutostartActive] = useState<boolean>(() => isAutostartMode());
-  const [authReady, setAuthReady] = useState<boolean>(
-    () => isAutostartMode() || !isSupabaseConfigured
-  );
+  const [authReady, setAuthReady] = useState<boolean>(() => isAutostartMode());
   const [authUid, setAuthUid] = useState<string | null>(null);
   const [authMeta, setAuthMeta] = useState<{
     email: string;
@@ -448,6 +451,11 @@ export default function App() {
     onConfirm: () => Promise<void>;
   } | null>(null);
 
+  const [supabaseStatus, setSupabaseStatus] = useState(() => getSupabaseConfigStatus());
+  const [supabaseHealth, setSupabaseHealth] = useState<LiveSupabaseHealthReport | null>(null);
+  const [setupGuideOpen, setSetupGuideOpen] = useState(false);
+  const [externalOAuthUrl, setExternalOAuthUrl] = useState<string | null>(null);
+
   // Keep pending login inputs across OAuth redirect
   const pendingCredentialsRef = useRef<{
     mode: 'login' | 'signup';
@@ -505,143 +513,177 @@ export default function App() {
       }
     }
 
-    if (!isSupabaseConfigured || !supabase) {
-      setAuthReady(true);
-      return;
-    }
+    let cancelled = false;
+    let unsubscribeAuth: (() => void) | null = null;
 
-    const client = supabase;
-
-    const consumePendingDraft = (): {
-      mode: 'login' | 'signup';
-      username: string;
-      phone: string;
-    } | null => {
-      if (pendingCredentialsRef.current) {
-        const draft = pendingCredentialsRef.current;
-        pendingCredentialsRef.current = null;
-        return draft;
+    const bootAuth = async () => {
+      let client = getSupabaseClient();
+      if (!client) {
+        const resolved = await ensureSupabaseConfigured();
+        if (cancelled) return;
+        setSupabaseStatus(resolved);
+        client = getSupabaseClient();
       }
-      try {
-        const raw = sessionStorage.getItem(OAUTH_PENDING_DRAFT_KEY);
-        if (!raw) return null;
-        sessionStorage.removeItem(OAUTH_PENDING_DRAFT_KEY);
-        const parsed = JSON.parse(raw) as {
-          mode?: string;
-          username?: string;
-          phone?: string;
-          savedAt?: number;
-        };
-        if (parsed.savedAt && Date.now() - parsed.savedAt > 10 * 60 * 1000) {
+
+      if (!client) {
+        setAuthReady(true);
+        return;
+      }
+
+      void runLiveSupabaseHealthCheck().then((report) => {
+        if (!cancelled) {
+          setSupabaseHealth(report);
+        }
+      });
+
+      const consumePendingDraft = (): {
+        mode: 'login' | 'signup';
+        username: string;
+        phone: string;
+      } | null => {
+        if (pendingCredentialsRef.current) {
+          const draft = pendingCredentialsRef.current;
+          pendingCredentialsRef.current = null;
+          return draft;
+        }
+        try {
+          const raw = sessionStorage.getItem(OAUTH_PENDING_DRAFT_KEY);
+          if (!raw) return null;
+          sessionStorage.removeItem(OAUTH_PENDING_DRAFT_KEY);
+          const parsed = JSON.parse(raw) as {
+            mode?: string;
+            username?: string;
+            phone?: string;
+            savedAt?: number;
+          };
+          if (parsed.savedAt && Date.now() - parsed.savedAt > 10 * 60 * 1000) {
+            return null;
+          }
+          return {
+            mode: parsed.mode === 'signup' ? 'signup' : 'login',
+            username: typeof parsed.username === 'string' ? parsed.username : '',
+            phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+          };
+        } catch {
           return null;
         }
-        return {
-          mode: parsed.mode === 'signup' ? 'signup' : 'login',
-          username: typeof parsed.username === 'string' ? parsed.username : '',
-          phone: typeof parsed.phone === 'string' ? parsed.phone : '',
-        };
-      } catch {
-        return null;
-      }
-    };
+      };
 
-    const syncSession = async (
-      session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session']
-    ) => {
-      const user = session?.user ?? null;
-      if (!user) {
-        handledAuthUserRef.current = null;
-        setCachedGmailAccessToken(null);
-        setAuthUid(null);
-        setAuthMeta({ email: '', emailVerified: false, photoUrl: '' });
-        setProfile(null);
-        setFolders([]);
-        setFiles([]);
-        setLockerUnlocked(false);
-        setLockerPinModalOpen(false);
-        setDeveloperPortalOpen(false);
-        setAdminUsers([]);
-        setAdminFolders([]);
-        setAdminFiles([]);
-        setPendingLockerMove(null);
-        setIsSigningIn(false);
-        setAuthReady(true);
-        return;
-      }
-
-      if (session?.provider_token) {
-        setCachedGmailAccessToken(session.provider_token);
-      }
-
-      const pending = consumePendingDraft();
-      if (!pending && handledAuthUserRef.current === user.id) {
-        setIsSigningIn(false);
-        setAuthReady(true);
-        return;
-      }
-
-      const metaObj = (user.user_metadata || {}) as Record<string, unknown>;
-      const verified = Boolean(
-        user.email_confirmed_at ||
-          metaObj.email_verified === true ||
-          user.app_metadata?.provider === 'google'
-      );
-      const photoUrl =
-        (typeof metaObj.avatar_url === 'string' && metaObj.avatar_url) ||
-        (typeof metaObj.picture === 'string' && metaObj.picture) ||
-        '';
-
-      try {
-        const hydrated = await upsertUserProfile(
-          user,
-          pending?.username ?? '',
-          pending?.phone ?? '',
-          pending?.mode ?? 'session'
-        );
-        handledAuthUserRef.current = user.id;
-        setAuthMeta({
-          email: user.email || hydrated.email || '',
-          emailVerified: verified,
-          photoUrl,
-        });
-        setAuthUid(user.id);
-        setProfile(hydrated);
-      } catch (err) {
-        handledAuthUserRef.current = null;
-        if (err instanceof AccountNotFoundError && !pending) {
-          await client.auth.signOut().catch(() => {});
+      const syncSession = async (
+        session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session']
+      ) => {
+        if (cancelled) return;
+        const user = session?.user ?? null;
+        if (!user) {
+          handledAuthUserRef.current = null;
+          setCachedGmailAccessToken(null);
           setAuthUid(null);
+          setAuthMeta({ email: '', emailVerified: false, photoUrl: '' });
           setProfile(null);
-        } else if (err instanceof UsernameTakenError || err instanceof AccountNotFoundError) {
-          setAuthError(err.message);
-          setAuthErrorDetail(null);
-          await client.auth.signOut().catch(() => {});
-          setAuthUid(null);
-          setProfile(null);
-        } else {
-          console.error('Failed to hydrate user profile:', err);
-          setAuthError(err instanceof Error ? err.message : 'Unable to verify account.');
-          setAuthErrorDetail(null);
-          await client.auth.signOut().catch(() => {});
-          setAuthUid(null);
-          setProfile(null);
+          setFolders([]);
+          setFiles([]);
+          setLockerUnlocked(false);
+          setLockerPinModalOpen(false);
+          setDeveloperPortalOpen(false);
+          setAdminUsers([]);
+          setAdminFolders([]);
+          setAdminFiles([]);
+          setPendingLockerMove(null);
+          setIsSigningIn(false);
+          setAuthReady(true);
+          return;
         }
-      } finally {
-        setIsSigningIn(false);
-        setAuthReady(true);
-      }
+
+        if (session?.provider_token) {
+          setCachedGmailAccessToken(session.provider_token);
+        }
+
+        const pending = consumePendingDraft();
+        if (!pending && handledAuthUserRef.current === user.id) {
+          setIsSigningIn(false);
+          setAuthReady(true);
+          return;
+        }
+
+        const metaObj = (user.user_metadata || {}) as Record<string, unknown>;
+        const verified = Boolean(
+          user.email_confirmed_at ||
+            metaObj.email_verified === true ||
+            user.app_metadata?.provider === 'google'
+        );
+        const photoUrl =
+          (typeof metaObj.avatar_url === 'string' && metaObj.avatar_url) ||
+          (typeof metaObj.picture === 'string' && metaObj.picture) ||
+          '';
+
+        try {
+          const hydrated = await upsertUserProfile(
+            user,
+            pending?.username ?? '',
+            pending?.phone ?? '',
+            pending?.mode ?? 'session'
+          );
+          if (cancelled) return;
+          handledAuthUserRef.current = user.id;
+          setAuthMeta({
+            email: user.email || hydrated.email || '',
+            emailVerified: verified,
+            photoUrl,
+          });
+          setAuthUid(user.id);
+          setProfile(hydrated);
+        } catch (err) {
+          if (cancelled) return;
+          handledAuthUserRef.current = null;
+          if (err instanceof AccountNotFoundError && !pending) {
+            await client.auth.signOut().catch(() => {});
+            setAuthUid(null);
+            setProfile(null);
+          } else if (err instanceof UsernameTakenError || err instanceof AccountNotFoundError) {
+            setAuthError(err.message);
+            setAuthErrorDetail(null);
+            await client.auth.signOut().catch(() => {});
+            setAuthUid(null);
+            setProfile(null);
+          } else {
+            console.error('Failed to hydrate user profile:', err);
+            const formatted = formatSupabaseAuthError(err, {
+              origin: typeof window !== 'undefined' ? window.location.origin : '',
+              hasUrl: getSupabaseConfigStatus().hasUrl,
+              hasKey: getSupabaseConfigStatus().hasKey,
+            });
+            setAuthError(formatted.message);
+            setAuthErrorDetail(formatted);
+            await client.auth.signOut().catch(() => {});
+            setAuthUid(null);
+            setProfile(null);
+          }
+        } finally {
+          if (!cancelled) {
+            setIsSigningIn(false);
+            setAuthReady(true);
+          }
+        }
+      };
+
+      const { data } = await client.auth.getSession();
+      if (cancelled) return;
+      await syncSession(data.session);
+
+      if (cancelled) return;
+      const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
+        void syncSession(session);
+      });
+      unsubscribeAuth = () => {
+        authListener.subscription.unsubscribe();
+      };
     };
 
-    void client.auth.getSession().then(({ data }) => {
-      void syncSession(data.session);
-    });
-
-    const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
-      void syncSession(session);
-    });
+    void bootAuth();
 
     return () => {
-      authListener.subscription.unsubscribe();
+      cancelled = true;
+      unsubscribeAuth?.();
     };
   }, [autostartActive]);
 
@@ -787,14 +829,23 @@ export default function App() {
   ) => {
     setAuthError(null);
     setAuthErrorDetail(null);
+    setExternalOAuthUrl(null);
 
-    if (!isSupabaseConfigured) {
-      const missingErr = formatSupabaseAuthError(
-        'Supabase keys missing. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.'
-      );
-      setAuthError(missingErr.message);
-      setAuthErrorDetail(missingErr);
-      return;
+    if (!isSupabaseReady()) {
+      const latestStatus = await ensureSupabaseConfigured();
+      setSupabaseStatus(latestStatus);
+      if (!latestStatus.configured) {
+        const missingErr = formatSupabaseAuthError(
+          'Supabase keys missing. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+          {
+            hasUrl: latestStatus.hasUrl,
+            hasKey: latestStatus.hasKey,
+          }
+        );
+        setAuthError(missingErr.message);
+        setAuthErrorDetail(missingErr);
+        return;
+      }
     }
 
     setIsSigningIn(true);
@@ -809,7 +860,11 @@ export default function App() {
     }
 
     try {
-      await startGoogleOAuthLogin();
+      const oauthRes = await startGoogleOAuthLogin();
+      if (oauthRes.externalOAuthUrl) {
+        setExternalOAuthUrl(oauthRes.externalOAuthUrl);
+        setIsSigningIn(false);
+      }
     } catch (error) {
       pendingCredentialsRef.current = null;
       try {
@@ -817,8 +872,11 @@ export default function App() {
       } catch {
         // Ignore
       }
+      const latestStatus = getSupabaseConfigStatus();
       const formatted = formatSupabaseAuthError(error, {
         origin: typeof window !== 'undefined' ? window.location.origin : '',
+        hasUrl: latestStatus.hasUrl,
+        hasKey: latestStatus.hasKey,
       });
       setAuthError(formatted.message);
       setAuthErrorDetail(formatted);
@@ -843,8 +901,9 @@ export default function App() {
       return;
     }
     try {
-      if (supabase) {
-        await supabase.auth.signOut();
+      const client = getSupabaseClient();
+      if (client) {
+        await client.auth.signOut();
       }
       setActiveFolderId('');
       setActiveSection('files');
@@ -1500,13 +1559,30 @@ export default function App() {
           onGoogleLogin={handleGoogleLogin}
           authError={authError}
           authErrorDetail={authErrorDetail}
-          supabaseConfigured={isSupabaseConfigured}
+          externalOAuthUrl={externalOAuthUrl}
+          supabaseConfigured={supabaseStatus.configured}
+          supabaseStatus={supabaseStatus}
+          schemaMissing={Boolean(
+            supabaseHealth && supabaseHealth.config.configured && !supabaseHealth.allTablesReady
+          )}
           onClearAuthError={() => {
             setAuthError(null);
             setAuthErrorDetail(null);
+            setExternalOAuthUrl(null);
           }}
           isSigningIn={isSigningIn}
           onOpenHelpline={() => setHelplineOpen(true)}
+          onOpenSetupGuide={() => setSetupGuideOpen(true)}
+        />
+        <SupabaseSetupModal
+          open={setupGuideOpen}
+          onClose={() => setSetupGuideOpen(false)}
+          supabaseStatus={supabaseStatus}
+          initialHealthReport={supabaseHealth}
+          onHealthUpdate={(next) => {
+            setSupabaseHealth(next);
+            setSupabaseStatus(next.config);
+          }}
         />
         <HelplineModal
           open={helplineOpen}

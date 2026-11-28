@@ -14,6 +14,7 @@ import {
 import type { CloudFolder } from '../types/cloud';
 import { formatItemCount } from '../utils/cloudLogic';
 import { useCardContextMenu } from '../hooks/useCardContextMenu';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface FolderCardProps {
   folder: CloudFolder;
@@ -44,6 +45,7 @@ export function FolderCard({
   onRestore,
   onDeleteForever,
 }: FolderCardProps) {
+  const { t } = useLanguage();
   const {
     menuOpen,
     setMenuOpen,
@@ -65,7 +67,7 @@ export function FolderCard({
         {isLocked ? (
           <span
             className="p-1 sm:p-1.5 -m-0.5 rounded-full text-[#5423B8] bg-[#F5F1FF]"
-            title="Stored in Private Locker"
+            title={t.storedInPrivateLocker}
           >
             <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </span>
@@ -125,7 +127,7 @@ export function FolderCard({
                   className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
-                  <span>Open Folder</span>
+                  <span>{t.openFolder}</span>
                 </button>
               ) : !isTrashView ? (
                 <>
@@ -139,7 +141,7 @@ export function FolderCard({
                     className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                   >
                     <FolderOpen className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
-                    <span>Open Folder</span>
+                    <span>{t.openFolder}</span>
                   </button>
                   <button
                     type="button"
@@ -151,7 +153,7 @@ export function FolderCard({
                     className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                   >
                     <Edit3 className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
-                    <span>Rename</span>
+                    <span>{t.rename}</span>
                   </button>
                   {onTransferLocker && (
                     <button
@@ -168,7 +170,7 @@ export function FolderCard({
                       ) : (
                         <Lock className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
                       )}
-                      <span>{isLocked ? 'Move out of Locker' : 'Move to Locker'}</span>
+                      <span>{isLocked ? t.moveOutOfLocker : t.moveToLocker}</span>
                     </button>
                   )}
                   {!isLocked && (
@@ -182,7 +184,7 @@ export function FolderCard({
                       className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
                       <Star className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>{folder.isFavorite ? 'Unfavourite' : 'Add to Favourite'}</span>
+                      <span>{folder.isFavorite ? t.unfavourite : t.addToFavourite}</span>
                     </button>
                   )}
                   <div className="my-1 border-t border-[#F2EDFF]" />
@@ -197,7 +199,7 @@ export function FolderCard({
                       className="w-full px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
                       <Trash2 className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                      <span>Permanent Delete</span>
+                      <span>{t.permanentDelete}</span>
                     </button>
                   ) : (
                     <button
@@ -210,7 +212,7 @@ export function FolderCard({
                       className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
                       <Trash2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      <span>Delete</span>
+                      <span>{t.delete}</span>
                     </button>
                   )}
                 </>
@@ -226,7 +228,7 @@ export function FolderCard({
                     className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-[#5423B8]" />
-                    <span>Recover</span>
+                    <span>{t.recover}</span>
                   </button>
                   <button
                     type="button"
@@ -238,7 +240,7 @@ export function FolderCard({
                     className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Permanent Delete</span>
+                    <span>{t.permanentDelete}</span>
                   </button>
                 </>
               )}
@@ -283,8 +285,8 @@ export function FolderCard({
         <div className="flex items-center justify-between gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full bg-[#F5F1FF] text-[8.5px] sm:text-[9.5px] lg:text-[10px]">
           <span className="flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap truncate">
             <Layers className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#5423B8] shrink-0" />
-            <span className="sm:hidden">ITEMS</span>
-            <span className="hidden sm:inline">TOTAL ITEM :</span>
+            <span className="sm:hidden">{t.itemsShort}</span>
+            <span className="hidden sm:inline">{t.totalItemsLabel}</span>
           </span>
           <span className="font-bold text-[#5423B8] tabular-nums shrink-0">
             {formatItemCount(totalItems)}
@@ -294,7 +296,7 @@ export function FolderCard({
         <div className="flex items-center justify-between gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full bg-[#F5F1FF] text-[8.5px] sm:text-[9.5px] lg:text-[10px]">
           <span className="flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap truncate">
             <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#5423B8] shrink-0" />
-            <span className="hidden sm:inline">UPDATED :</span>
+            <span className="hidden sm:inline">{t.updatedLabel}</span>
           </span>
           <span className="font-semibold text-[#5423B8] tabular-nums shrink-0">
             {lastUpdatedLabel}
@@ -311,7 +313,7 @@ export function FolderCard({
             className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-            <span>Recover</span>
+            <span>{t.recover}</span>
           </button>
           <button
             type="button"
@@ -319,7 +321,7 @@ export function FolderCard({
             className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
           >
             <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-            <span>Delete</span>
+            <span>{t.delete}</span>
           </button>
         </div>
       )}

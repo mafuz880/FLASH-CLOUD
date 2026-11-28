@@ -36,6 +36,7 @@ import {
   formatShortDate,
   validateLockerPin,
 } from '../utils/cloudLogic';
+import { localizeLockerPinError, useLanguage } from '../i18n/LanguageContext';
 
 interface UploadModalProps {
   open: boolean;
@@ -60,6 +61,7 @@ export function UploadModal({
   onUploadFiles,
   onCreateFolderInline,
 }: UploadModalProps) {
+  const { lang, t } = useLanguage();
   const inputRef = useRef<HTMLInputElement>(null);
   const completedRef = useRef<Set<number>>(new Set());
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -136,8 +138,11 @@ export function UploadModal({
       setSelectedFiles((prev) => [...prev, ...accepted]);
     }
     if (oversized.length > 0) {
+      const names = oversized.map((f) => f.name).join(', ');
       setErrorMsg(
-        `Cannot upload ${oversized.length} file${oversized.length > 1 ? 's' : ''} over 50 MB (${oversized.map((f) => f.name).join(', ')}). Files larger than 50 MB will not be uploaded.`
+        lang === 'bn'
+          ? `৫০ MB-এর বেশি হওয়ায় ${oversized.length}টি ফাইল আপলোড করা যাবে না (${names})।`
+          : `Cannot upload ${oversized.length} file${oversized.length > 1 ? 's' : ''} over 50 MB (${names}). Files larger than 50 MB will not be uploaded.`
       );
     } else {
       setErrorMsg(null);
@@ -153,13 +158,13 @@ export function UploadModal({
       setNewFolderName('');
       setShowInlineFolder(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not create folder');
+      setErrorMsg(err instanceof Error ? err.message : t.couldNotCreateFolder);
     }
   };
 
   const handleStartUpload = async () => {
     if (selectedFiles.length === 0) {
-      setErrorMsg('Please choose at least one file to upload.');
+      setErrorMsg(t.chooseOneFileError);
       return;
     }
     setUploading(true);
@@ -211,13 +216,13 @@ export function UploadModal({
           <div className="flex items-center gap-2.5">
             {isLockerMode ? <Lock className="w-5 h-5" /> : <CloudUpload className="w-5 h-5" />}
             <h2 id="upload-modal-title" className="text-base font-bold">
-              {isLockerMode ? 'Upload to Private Locker' : 'Upload to Flash Cloud'}
+              {isLockerMode ? t.uploadModalLockerTitle : t.uploadModalCloudTitle}
             </h2>
           </div>
           <button
             type="button"
             onClick={() => !uploading && onClose()}
-            aria-label="Close upload modal"
+            aria-label={t.close}
             className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -232,7 +237,7 @@ export function UploadModal({
                 htmlFor="upload-folder-select"
                 className="text-xs font-semibold text-[#1E1B4B]"
               >
-                {isLockerMode ? 'Locker Destination' : 'Destination Folder'}
+                {isLockerMode ? t.lockerDestinationLabel : t.destinationFolderLabel}
               </label>
               {(activeFolders.length > 0 || isLockerMode) && (
                 <button
@@ -241,7 +246,7 @@ export function UploadModal({
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#5423B8] hover:underline cursor-pointer"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
-                  <span>{showInlineFolder ? 'Choose Existing' : 'New Folder'}</span>
+                  <span>{showInlineFolder ? t.chooseExisting : t.newFolder}</span>
                 </button>
               )}
             </div>
@@ -252,7 +257,7 @@ export function UploadModal({
                   type="text"
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
-                  placeholder="Enter new folder name..."
+                  placeholder={t.newFolderPlaceholder}
                   maxLength={100}
                   className="flex-1 px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30"
                 />
@@ -262,7 +267,7 @@ export function UploadModal({
                     onClick={handleCreateFolder}
                     className="px-4 py-2 rounded-xl bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#43189C] cursor-pointer"
                   >
-                    Create
+                    {t.create}
                   </button>
                 )}
               </div>
@@ -273,7 +278,7 @@ export function UploadModal({
                 onChange={(e) => setTargetFolderId(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30"
               >
-                {isLockerMode && <option value="">Locker Vault (Root)</option>}
+                {isLockerMode && <option value="">{t.lockerVaultRoot}</option>}
                 {activeFolders.map((folder) => (
                   <option key={folder.id} value={folder.id}>
                     {folder.name}
@@ -314,19 +319,19 @@ export function UploadModal({
             />
             <CloudUpload className="w-10 h-10 text-[#5423B8] mx-auto mb-2" />
             <p className="text-sm font-semibold text-[#1E1B4B]">
-              Drop photos, videos, or documents here
+              {t.dropFilesPrompt}
             </p>
             <p className="text-xs text-slate-600 mt-1 mb-1">
-              Max 50 MB per file · Photos and videos appear in Gallery
+              {t.maxUploadSubtitle}
             </p>
             <p className="text-[11px] font-semibold text-amber-700 mb-4">
-              Files larger than 50 MB will not be uploaded.
+              {t.maxUploadWarning}
             </p>
             <label
               htmlFor="flash-cloud-file-input"
               className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold cursor-pointer shadow-sm transition-colors"
             >
-              Choose Files
+              {t.chooseFilesBtn}
             </label>
           </div>
 
@@ -348,7 +353,7 @@ export function UploadModal({
                         {formatFileSize(file.size)}
                         {uploading
                           ? pct >= 98 && pct < 100
-                            ? ' · Finalizing...'
+                            ? ` · ${t.finalizing}`
                             : ` · ${pct}%`
                           : ''}
                       </p>
@@ -400,7 +405,7 @@ export function UploadModal({
               onClick={onClose}
               className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
             >
-              Cancel
+              {t.cancel}
             </button>
             <button
               type="button"
@@ -411,11 +416,11 @@ export function UploadModal({
               {uploading ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Uploading...</span>
+                  <span>{t.uploadingLabel}</span>
                 </>
               ) : (
                 <span>
-                  Upload {selectedFiles.length > 0 ? `(${selectedFiles.length})` : ''}
+                  {t.uploadButton} {selectedFiles.length > 0 ? `(${selectedFiles.length})` : ''}
                 </span>
               )}
             </button>
@@ -441,6 +446,7 @@ export function PreviewModal({
   onToggleFavorite,
   onMoveToTrash,
 }: PreviewModalProps) {
+  const { t } = useLanguage();
   const inlineUrl = file ? buildStorageUrl(file, false) : '';
   const downloadUrl = file ? buildStorageUrl(file, true) : '';
   const [useFallbackSrc, setUseFallbackSrc] = useState(false);
@@ -518,7 +524,7 @@ export function PreviewModal({
               className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Download</span>
+              <span className="hidden sm:inline">{t.download}</span>
             </a>
             {!readOnly && !file.isTrashed && !file.isLocked && (
               <button
@@ -527,7 +533,7 @@ export function PreviewModal({
                   onMoveToTrash(file);
                   onClose();
                 }}
-                aria-label={`Delete ${file.name}`}
+                aria-label={`${t.delete} ${file.name}`}
                 className="p-2 rounded-full border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
@@ -536,7 +542,7 @@ export function PreviewModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close preview"
+              aria-label={t.close}
               className="p-2 rounded-full border border-[#E5DCFA] text-slate-600 hover:bg-[#F5F1FF] cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -565,7 +571,7 @@ export function PreviewModal({
                 <ImageOff className="w-12 h-12 text-[#5423B8] mx-auto mb-3" />
                 <p className="text-sm font-bold text-[#1E1B4B] mb-1 break-words">{file.name}</p>
                 <p className="text-xs text-slate-500 mb-4">
-                  Could not load the image preview right now.
+                  {t.previewUnavailableImg}
                 </p>
                 <button
                   type="button"
@@ -575,7 +581,7 @@ export function PreviewModal({
                   }}
                   className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#43189C] cursor-pointer"
                 >
-                  Retry Preview
+                  {t.retryPreview}
                 </button>
               </div>
             )
@@ -603,7 +609,7 @@ export function PreviewModal({
               <FileIcon className="w-12 h-12 text-[#5423B8] mx-auto mb-3" />
               <p className="text-sm font-bold text-[#1E1B4B] mb-1 break-words">{file.name}</p>
               <p className="text-xs text-slate-500 mb-5">
-                Preview is unavailable for this file format. Download to open on your device.
+                {t.previewUnavailableDoc}
               </p>
               <a
                 href={downloadUrl}
@@ -611,7 +617,7 @@ export function PreviewModal({
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#43189C]"
               >
                 <Download className="w-4 h-4" />
-                <span>Download File</span>
+                <span>{t.downloadFileBtn}</span>
               </a>
             </div>
           )}
@@ -642,6 +648,7 @@ export function NamePromptModal({
   onClose,
   onSubmit,
 }: NamePromptModalProps) {
+  const { t } = useLanguage();
   const [value, setValue] = useState(initialValue);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -742,14 +749,14 @@ export function NamePromptModal({
             onClick={onClose}
             className="px-4 py-2 rounded-full border border-[#DFD5FA] text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
           >
-            Cancel
+            {t.cancel}
           </button>
           <button
             type="submit"
             disabled={busy || !value.trim()}
             className="px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
           >
-            {busy ? 'Saving...' : submitLabel}
+            {busy ? t.saving : submitLabel}
           </button>
         </div>
       </form>
@@ -774,6 +781,7 @@ export function ConfirmModal({
   onClose,
   onConfirm,
 }: ConfirmModalProps) {
+  const { lang, t } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -823,7 +831,7 @@ export function ConfirmModal({
             onClick={onClose}
             className="px-4 py-2 rounded-full border border-[#DFD5FA] text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
           >
-            Cancel
+            {t.cancel}
           </button>
           <button
             type="button"
@@ -842,7 +850,7 @@ export function ConfirmModal({
             }}
             className="px-5 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
           >
-            {busy ? 'Deleting...' : confirmLabel}
+            {busy ? (lang === 'bn' ? 'মুছে ফেলা হচ্ছে...' : 'Deleting...') : confirmLabel}
           </button>
         </div>
       </div>
@@ -869,6 +877,7 @@ export function TransferFolderModal({
   onTransfer,
   onCreateFolderInline,
 }: TransferFolderModalProps) {
+  const { t } = useLanguage();
   const activeFolders = folders.filter((f) => !f.isTrashed && !f.isLocked);
   const [selectedFolderId, setSelectedFolderId] = useState('');
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -914,7 +923,7 @@ export function TransferFolderModal({
       setNewFolderName('');
       setShowNewFolder(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not create folder');
+      setErrorMsg(err instanceof Error ? err.message : t.couldNotCreateFolder);
     } finally {
       setBusy(false);
     }
@@ -931,9 +940,7 @@ export function TransferFolderModal({
       }
       if (!targetId || (!unlockFromLocker && targetId === file.folderId)) {
         setErrorMsg(
-          unlockFromLocker
-            ? 'Please choose or create an unlocked folder.'
-            : 'Please select a different destination folder.'
+          unlockFromLocker ? t.errChooseUnlockedFolder : t.errChooseDiffFolder
         );
         setBusy(false);
         return;
@@ -941,7 +948,7 @@ export function TransferFolderModal({
       await onTransfer(file, targetId);
       onClose();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not transfer file');
+      setErrorMsg(err instanceof Error ? err.message : t.errCouldNotTransfer);
     } finally {
       setBusy(false);
     }
@@ -962,14 +969,14 @@ export function TransferFolderModal({
           <div className="flex items-center gap-2.5">
             <FolderInput className="w-5 h-5" />
             <h2 id="transfer-folder-title" className="text-base font-bold">
-              {unlockFromLocker ? 'Move out of Locker' : 'Transfer to Folder'}
+              {unlockFromLocker ? t.moveOutOfLockerTitle : t.transferToFolderTitle}
             </h2>
           </div>
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
-            aria-label="Close transfer folder modal"
+            aria-label={t.close}
             className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -983,15 +990,15 @@ export function TransferFolderModal({
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {unlockFromLocker
-                ? 'Private Locker -> Select an unlocked folder'
-                : `Current folder: ${currentFolder ? currentFolder.name : 'Unassigned'}`}
+                ? t.transferLockerSubtitle
+                : `${t.currentFolderPrefix} ${currentFolder ? currentFolder.name : t.unassigned}`}
             </p>
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold text-[#1E1B4B]">
-                Choose Destination Folder
+                {t.chooseDestFolder}
               </span>
               <button
                 type="button"
@@ -999,7 +1006,7 @@ export function TransferFolderModal({
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#5423B8] hover:underline cursor-pointer"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
-                <span>{showNewFolder ? 'Hide New Folder' : 'New Folder'}</span>
+                <span>{showNewFolder ? t.hideNewFolder : t.newFolder}</span>
               </button>
             </div>
 
@@ -1009,7 +1016,7 @@ export function TransferFolderModal({
                   type="text"
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
-                  placeholder="Enter new folder name..."
+                  placeholder={t.newFolderPlaceholder}
                   maxLength={100}
                   className="flex-1 px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30"
                 />
@@ -1019,7 +1026,7 @@ export function TransferFolderModal({
                   onClick={handleCreateAndSelect}
                   className="px-3.5 py-2 rounded-xl bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#43189C] disabled:opacity-50 cursor-pointer"
                 >
-                  Create
+                  {t.create}
                 </button>
               </div>
             )}
@@ -1027,11 +1034,11 @@ export function TransferFolderModal({
             <div
               className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5"
               role="radiogroup"
-              aria-label="Destination folder"
+              aria-label={t.destinationFolderLabel}
             >
               {activeFolders.length === 0 ? (
                 <p className="text-xs text-slate-500 py-3 text-center">
-                  No unlocked folders yet. Create a new folder above to move this file out.
+                  {t.noUnlockedFolders}
                 </p>
               ) : (
                 activeFolders.map((folder) => {
@@ -1069,7 +1076,7 @@ export function TransferFolderModal({
                       </span>
                       {isCurrent ? (
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 shrink-0">
-                          Current
+                          {t.currentBadge}
                         </span>
                       ) : isSelected ? (
                         <CheckCircle2 className="w-4 h-4 text-[#5423B8] shrink-0" />
@@ -1098,7 +1105,7 @@ export function TransferFolderModal({
             onClick={onClose}
             className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer"
           >
-            Cancel
+            {t.cancel}
           </button>
           <button
             type="submit"
@@ -1112,10 +1119,10 @@ export function TransferFolderModal({
             {busy ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>{unlockFromLocker ? 'Moving...' : 'Transferring...'}</span>
+                <span>{unlockFromLocker ? t.movingBtn : t.transferringBtn}</span>
               </>
             ) : (
-              <span>{unlockFromLocker ? 'Move out' : 'Transfer'}</span>
+              <span>{unlockFromLocker ? t.moveOutBtn : t.transferBtn}</span>
             )}
           </button>
         </div>
@@ -1151,6 +1158,7 @@ export function LockerPinModal({
   onClose,
   onSubmitPin,
 }: LockerPinModalProps) {
+  const { lang, t } = useLanguage();
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [activeField, setActiveField] = useState<'pin' | 'confirm'>('pin');
@@ -1210,7 +1218,7 @@ export function LockerPinModal({
 
     const validationError = validateLockerPin(pin);
     if (validationError) {
-      setErrorMsg(validationError);
+      setErrorMsg(localizeLockerPinError(lang, validationError));
       return;
     }
 
@@ -1224,7 +1232,7 @@ export function LockerPinModal({
     }
 
     if (mode === 'setup' && pin !== confirmPin) {
-      setErrorMsg('PINs do not match. Please enter the same 6-character PIN twice.');
+      setErrorMsg(t.pinMismatchError);
       return;
     }
 
@@ -1237,9 +1245,9 @@ export function LockerPinModal({
         setFailedAttempts(nextAttempts);
         if (nextAttempts >= 5) {
           setLockedUntilMs(Date.now() + 30_000);
-          setErrorMsg('Too many incorrect PIN attempts. Please wait 30 seconds before trying again.');
+          setErrorMsg(t.tooManyAttemptsError);
         } else {
-          setErrorMsg('Incorrect PIN. Please enter your 6-character Locker PIN.');
+          setErrorMsg(t.incorrectPinError);
         }
         return;
       }
@@ -1249,11 +1257,11 @@ export function LockerPinModal({
       setConfirmPin('');
       setActiveField('pin');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to verify Locker PIN.');
+      setErrorMsg(err instanceof Error ? err.message : t.unableToVerifyPin);
     } finally {
       setBusy(false);
     }
-  }, [busy, confirmPin, failedAttempts, isCoolingDown, mode, onCheckDeveloperPin, onSubmitPin, pin]);
+  }, [busy, confirmPin, failedAttempts, isCoolingDown, lang, mode, onCheckDeveloperPin, onSubmitPin, pin, t.incorrectPinError, t.pinMismatchError, t.tooManyAttemptsError, t.unableToVerifyPin]);
 
   const handleAppendChar = React.useCallback(
     (rawChar: string) => {
@@ -1448,14 +1456,14 @@ export function LockerPinModal({
               <Lock className="w-5 h-5" />
             )}
             <h2 id="locker-pin-modal-title" className="text-base font-bold">
-              {mode === 'setup' ? 'Create Locker PIN' : 'Unlock Private Locker'}
+              {mode === 'setup' ? t.createLockerPinTitle : t.unlockPrivateLockerTitle}
             </h2>
           </div>
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
-            aria-label="Close locker PIN modal"
+            aria-label={t.close}
             className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
@@ -1465,19 +1473,17 @@ export function LockerPinModal({
         <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto">
           <p className="text-xs text-slate-600 leading-relaxed">
             {contextMessage ||
-              (mode === 'setup'
-                ? 'Set a 6-character secret PIN using the Flash Cloud keypad below.'
-                : 'Enter your 6-character Locker PIN using the built-in keypad.')}
+              (mode === 'setup' ? t.setupPinDesc : t.unlockPinDesc)}
           </p>
 
-          {renderPinBoxes(pin, 'pin', 'locker-pin-input', '6-Character PIN', charCount)}
+          {renderPinBoxes(pin, 'pin', 'locker-pin-input', t.sixCharPinLabel, charCount)}
 
           {mode === 'setup' &&
             renderPinBoxes(
               confirmPin,
               'confirm',
               'locker-pin-confirm',
-              'Confirm 6-Character PIN',
+              t.confirmPinLabel,
               confirmCount
             )}
 
@@ -1487,7 +1493,9 @@ export function LockerPinModal({
               role="alert"
             >
               {isCoolingDown
-                ? `Too many incorrect attempts. Try again in ${cooldownRemainingSec}s.`
+                ? lang === 'bn'
+                  ? `অনেকবার ভুল চেষ্টা হয়েছে। ${cooldownRemainingSec} সেকেন্ড পর আবার চেষ্টা করুন।`
+                  : `Too many incorrect attempts. Try again in ${cooldownRemainingSec}s.`
                 : errorMsg}
             </p>
           )}
@@ -1500,7 +1508,7 @@ export function LockerPinModal({
             <div className="flex items-center justify-between px-1 pb-0.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#5423B8] flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3" aria-hidden="true" />
-                <span>Flash Cloud Keypad</span>
+                <span>{t.keypadBrand}</span>
               </span>
               <button
                 type="button"
@@ -1509,7 +1517,7 @@ export function LockerPinModal({
                 className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 hover:text-[#5423B8] cursor-pointer disabled:opacity-40"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Clear</span>
+                <span>{t.clearBtn}</span>
               </button>
             </div>
 
@@ -1797,7 +1805,7 @@ export function LockerPinModal({
             onClick={onClose}
             className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
           >
-            Cancel
+            {t.cancel}
           </button>
           <button
             type="submit"
@@ -1807,10 +1815,10 @@ export function LockerPinModal({
             {busy ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>{mode === 'setup' ? 'Saving...' : 'Checking...'}</span>
+                <span>{mode === 'setup' ? t.saving : t.checkingBtn}</span>
               </>
             ) : (
-              <span>{mode === 'setup' ? 'Set PIN & Open' : 'Unlock Vault'}</span>
+              <span>{mode === 'setup' ? t.setPinAndOpenBtn : t.unlockVaultBtn}</span>
             )}
           </button>
         </div>
@@ -1839,6 +1847,7 @@ export function HelplineModal({
   userPhone,
   onSendEmail,
 }: HelplineModalProps) {
+  const { lang, t } = useLanguage();
   const [subject, setSubject] = useState('Flash Cloud Helpline Support');
   const [message, setMessage] = useState('');
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -1896,7 +1905,7 @@ export function HelplineModal({
 
   const handleRequestConfirm = () => {
     if (!trimmedMessage) {
-      setSendError('Please write your message before sending.');
+      setSendError(t.writeMessageError);
       return;
     }
     setSendError(null);
@@ -1922,7 +1931,7 @@ export function HelplineModal({
       setConfirming(false);
       setMessage('');
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Could not send email right now.');
+      setSendError(err instanceof Error ? err.message : t.sendEmailError);
       setConfirming(false);
     } finally {
       setSending(false);
@@ -1946,14 +1955,14 @@ export function HelplineModal({
           <div className="flex items-center gap-2.5">
             <LifeBuoy className="w-5 h-5" />
             <h2 id="helpline-modal-title" className="text-base font-bold">
-              Flash Cloud Helpline
+              {t.helplineTitle}
             </h2>
           </div>
           <button
             type="button"
             disabled={sending}
             onClick={onClose}
-            aria-label="Close helpline modal"
+            aria-label={t.close}
             className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
@@ -1964,18 +1973,27 @@ export function HelplineModal({
           {sentInfo ? (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center space-y-2.5">
               <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-              <h3 className="text-sm font-bold text-emerald-950">Email Sent Successfully</h3>
+              <h3 className="text-sm font-bold text-emerald-950">{t.emailSentTitle}</h3>
               <p className="text-xs text-emerald-800 leading-relaxed">
-                Your helpline message was sent directly from{' '}
-                <span className="font-semibold">{sentInfo.sentFrom}</span> to{' '}
-                <span className="font-semibold">{HELPLINE_EMAIL}</span>.
+                {lang === 'bn' ? (
+                  <>
+                    আপনার বার্তা সরাসরি <span className="font-semibold">{sentInfo.sentFrom}</span> থেকে{' '}
+                    <span className="font-semibold">{HELPLINE_EMAIL}</span>-এ পাঠানো হয়েছে।
+                  </>
+                ) : (
+                  <>
+                    Your helpline message was sent directly from{' '}
+                    <span className="font-semibold">{sentInfo.sentFrom}</span> to{' '}
+                    <span className="font-semibold">{HELPLINE_EMAIL}</span>.
+                  </>
+                )}
               </p>
               <button
                 type="button"
                 onClick={() => setSentInfo(null)}
                 className="mt-1 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
               >
-                Send Another Message
+                {t.sendAnotherMessage}
               </button>
             </div>
           ) : (
@@ -1988,7 +2006,7 @@ export function HelplineModal({
                     </div>
                     <div className="min-w-0">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Helpline Email (To)
+                        {t.helplineEmailToLabel}
                       </p>
                       <p className="text-sm font-bold text-[#5423B8] break-all select-all">
                         {HELPLINE_EMAIL}
@@ -2003,12 +2021,12 @@ export function HelplineModal({
                     {copiedEmail ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="text-emerald-700">Copied</span>
+                        <span className="text-emerald-700">{t.copied}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" />
-                        <span>Copy</span>
+                        <span>{t.copy}</span>
                       </>
                     )}
                   </button>
@@ -2016,14 +2034,14 @@ export function HelplineModal({
 
                 {canSendDirectly ? (
                   <div className="pt-2 border-t border-[#E9E0FC] flex items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-500 font-medium shrink-0">From (Your Gmail):</span>
+                    <span className="text-slate-500 font-medium shrink-0">{t.fromGmailLabel}</span>
                     <span className="font-semibold text-[#1E1B4B] truncate" title={userEmail}>
                       {userEmail}
                     </span>
                   </div>
                 ) : (
                   <p className="pt-2 border-t border-[#E9E0FC] text-[11px] text-slate-600 leading-relaxed">
-                    Sign in with your Gmail account to send directly from Flash Cloud, or open your email app below.
+                    {t.signInToSendDirect}
                   </p>
                 )}
               </div>
@@ -2034,15 +2052,24 @@ export function HelplineModal({
                   className="rounded-2xl border border-[#DFD5FA] bg-[#F7F4FF] p-4 space-y-3"
                 >
                   <p className="text-xs font-bold text-[#1E1B4B]">
-                    Confirm sending this email?
+                    {t.confirmSendTitle}
                   </p>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    Send from <span className="font-semibold text-[#1E1B4B]">{userEmail}</span> to{' '}
-                    <span className="font-semibold text-[#5423B8]">{HELPLINE_EMAIL}</span>?
+                    {lang === 'bn' ? (
+                      <>
+                        <span className="font-semibold text-[#1E1B4B]">{userEmail}</span> থেকে{' '}
+                        <span className="font-semibold text-[#5423B8]">{HELPLINE_EMAIL}</span>-এ পাঠাবেন?
+                      </>
+                    ) : (
+                      <>
+                        Send from <span className="font-semibold text-[#1E1B4B]">{userEmail}</span> to{' '}
+                        <span className="font-semibold text-[#5423B8]">{HELPLINE_EMAIL}</span>?
+                      </>
+                    )}
                   </p>
                   <div className="rounded-xl bg-white border border-[#E5DCFA] p-3 space-y-1 text-xs">
                     <p className="font-semibold text-[#1E1B4B] truncate">
-                      Subject: {trimmedSubject}
+                      {t.subjectLabel}: {trimmedSubject}
                     </p>
                     <p className="text-slate-600 whitespace-pre-wrap break-words max-h-28 overflow-y-auto">
                       {trimmedMessage}
@@ -2056,7 +2083,7 @@ export function HelplineModal({
                       htmlFor="helpline-subject"
                       className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
                     >
-                      Subject
+                      {t.subjectLabel}
                     </label>
                     <input
                       id="helpline-subject"
@@ -2065,7 +2092,7 @@ export function HelplineModal({
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
                       maxLength={120}
-                      placeholder="Write a short subject..."
+                      placeholder={t.subjectPlaceholder}
                       className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 disabled:opacity-60"
                     />
                   </div>
@@ -2075,7 +2102,7 @@ export function HelplineModal({
                       htmlFor="helpline-message"
                       className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
                     >
-                      Your Message
+                      {t.yourMessageLabel}
                     </label>
                     <textarea
                       id="helpline-message"
@@ -2087,7 +2114,7 @@ export function HelplineModal({
                         if (sendError) setSendError(null);
                       }}
                       maxLength={1000}
-                      placeholder="Describe your problem here..."
+                      placeholder={t.messagePlaceholder}
                       className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 resize-none disabled:opacity-60"
                     />
                   </div>
@@ -2113,7 +2140,7 @@ export function HelplineModal({
               onClick={onClose}
               className="px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold cursor-pointer"
             >
-              Done
+              {t.done}
             </button>
           ) : confirming && canSendDirectly ? (
             <>
@@ -2123,7 +2150,7 @@ export function HelplineModal({
                 onClick={() => setConfirming(false)}
                 className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
               >
-                Cancel
+                {t.cancel}
               </button>
               <button
                 type="button"
@@ -2135,12 +2162,12 @@ export function HelplineModal({
                 {sending ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Sending...</span>
+                    <span>{t.sendingBtn}</span>
                   </>
                 ) : (
                   <>
                     <Send className="w-3.5 h-3.5" />
-                    <span>Confirm & Send</span>
+                    <span>{t.confirmAndSendBtn}</span>
                   </>
                 )}
               </button>
@@ -2152,7 +2179,7 @@ export function HelplineModal({
                 onClick={onClose}
                 className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer"
               >
-                Close
+                {t.close}
               </button>
               {canSendDirectly ? (
                 <button
@@ -2162,7 +2189,7 @@ export function HelplineModal({
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Send Email</span>
+                  <span>{t.sendEmailBtn}</span>
                 </button>
               ) : (
                 <a
@@ -2170,7 +2197,7 @@ export function HelplineModal({
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm transition-colors"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Open Email App</span>
+                  <span>{t.openEmailAppBtn}</span>
                 </a>
               )}
             </>

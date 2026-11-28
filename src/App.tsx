@@ -30,6 +30,12 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import {
+  formatDeleteTitle,
+  formatLockerActionContext,
+  formatSearchResultsLabel,
+  useLanguage,
+} from './i18n/LanguageContext';
+import {
   type LiveSupabaseHealthReport,
   ensureSupabaseConfigured,
   getSupabaseClient,
@@ -323,6 +329,7 @@ function createSandboxAdminSeed(): {
 }
 
 export default function App() {
+  const { lang, t } = useLanguage();
   const [autostartActive, setAutostartActive] = useState<boolean>(() => isAutostartMode());
   const [authReady, setAuthReady] = useState<boolean>(() => isAutostartMode());
   const [authUid, setAuthUid] = useState<string | null>(null);
@@ -1546,7 +1553,7 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center bg-[#F6F3FF]">
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 rounded-full border-4 border-[#DDD6FE] border-t-[#5423B8] animate-spin" />
-          <p className="text-sm font-semibold text-[#5423B8]">Loading Flash Cloud...</p>
+          <p className="text-sm font-semibold text-[#5423B8]">{t.loadingApp}</p>
         </div>
       </div>
     );
@@ -1712,7 +1719,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back</span>
+                  <span>{t.back}</span>
                 </button>
               )}
 
@@ -1724,14 +1731,14 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
-                  <span>New Folder</span>
+                  <span>{t.newFolder}</span>
                 </button>
               )}
 
             {activeSection === 'locker' && lockerUnlocked && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
                 <Lock className="w-3 h-3" />
-                <span>Private Vault Unlocked</span>
+                <span>{t.privateVaultUnlocked}</span>
               </span>
             )}
 
@@ -1743,9 +1750,9 @@ export default function App() {
               >
                 {(
                   [
-                    { id: 'all', label: 'All Media' },
-                    { id: 'image', label: 'Photos' },
-                    { id: 'video', label: 'Videos' },
+                    { id: 'all', label: t.allMedia },
+                    { id: 'image', label: t.photos },
+                    { id: 'video', label: t.videos },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -1768,13 +1775,13 @@ export default function App() {
 
             {activeSection === 'trash' && (
               <p className="text-xs text-slate-500 font-medium">
-                Deleted files and folders are kept here until you recover or permanently delete them.
+                {t.trashInfoBar}
               </p>
             )}
 
             {searchQuery.trim() && (
               <p className="text-xs text-[#5423B8] font-semibold">
-                Showing results for &ldquo;{searchQuery.trim()}&rdquo;
+                {formatSearchResultsLabel(lang, searchQuery.trim())}
               </p>
             )}
           </div>
@@ -1788,7 +1795,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Lock className="w-3.5 h-3.5" />
-                <span>Lock Vault</span>
+                <span>{t.lockVault}</span>
               </button>
             )}
             {activeSection === 'trash' && totalTrashCount > 0 && (
@@ -1796,17 +1803,16 @@ export default function App() {
                 type="button"
                 onClick={() =>
                   setConfirmState({
-                    title: 'Empty Trash?',
-                    message:
-                      'All items in Trash will be permanently deleted and cannot be recovered.',
-                    confirmLabel: 'Empty Trash',
+                    title: t.emptyTrashConfirmTitle,
+                    message: t.emptyTrashConfirmMsg,
+                    confirmLabel: t.emptyTrash,
                     onConfirm: handleEmptyTrash,
                   })
                 }
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Empty Trash</span>
+                <span>{t.emptyTrash}</span>
               </button>
             )}
             <div className="hidden sm:block">
@@ -1898,18 +1904,18 @@ export default function App() {
                 <Lock className="w-7 h-7" />
               </div>
               <h2 className="text-base font-bold text-[#1E1B4B] mb-1.5">
-                Private Locker is Locked
+                {t.lockedTitle}
               </h2>
               <p className="text-xs text-slate-500 mb-5 leading-relaxed">
-                Enter your 6-character PIN to access your protected files and folders.
+                {t.lockedDesc}
               </p>
               <button
                 type="button"
                 onClick={() => setLockerPinModalOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap"
               >
                 <Lock className="w-3.5 h-3.5" />
-                <span>{hasLockerPin ? 'Unlock Locker' : 'Create Locker PIN'}</span>
+                <span>{hasLockerPin ? t.unlockLockerBtn : t.createLockerPinBtn}</span>
               </button>
             </div>
           ) : dataLoading ? (
@@ -1938,35 +1944,35 @@ export default function App() {
               </div>
               <h2 className="text-base font-bold text-[#1E1B4B] mb-1.5">
                 {searchQuery.trim()
-                  ? 'No matching files found'
+                  ? t.emptySearchTitle
                   : activeSection === 'gallery'
-                  ? 'No photos or videos yet'
+                  ? t.emptyGalleryTitle
                   : activeSection === 'trash'
-                  ? 'Trash is empty'
+                  ? t.emptyTrashTitle
                   : activeSection === 'favourite'
-                  ? 'No favourites yet'
+                  ? t.emptyFavTitle
                   : activeSection === 'locker'
                   ? activeFolderId
-                    ? 'This locked folder is empty'
-                    : 'Private Locker is empty'
+                    ? t.emptyLockerFolderTitle
+                    : t.emptyLockerRootTitle
                   : activeFolderId
-                  ? 'This folder is empty'
-                  : 'No folders yet'}
+                  ? t.emptyFolderTitle
+                  : t.emptyRootTitle}
               </h2>
               <p className="text-xs text-slate-500 mb-5 leading-relaxed">
                 {searchQuery.trim()
-                  ? 'Try another keyword or clear your search filter.'
+                  ? t.emptySearchDesc
                   : activeSection === 'gallery'
-                  ? 'Upload pictures or videos and they will appear here automatically.'
+                  ? t.emptyGalleryDesc
                   : activeSection === 'trash'
-                  ? 'Deleted folders and files will appear here for recovery or permanent deletion.'
+                  ? t.emptyTrashDesc
                   : activeSection === 'favourite'
-                  ? 'Click the star icon on any file, photo, video, or folder to keep it here.'
+                  ? t.emptyFavDesc
                   : activeSection === 'locker'
-                  ? 'Upload private files here, create a locked folder, or choose Move to Locker from any item menu.'
+                  ? t.emptyLockerDesc
                   : activeFolderId
-                  ? 'Upload files or create a subfolder inside this folder.'
-                  : 'Create a folder first or upload files to organize everything inside folders.'}
+                  ? t.emptyFolderDesc
+                  : t.emptyRootDesc}
               </p>
               {!searchQuery.trim() && activeSection !== 'trash' && activeSection !== 'favourite' && (
                 <div className="flex items-center justify-center gap-2.5 flex-wrap">
@@ -1974,19 +1980,19 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setNewFolderOpen(true)}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] text-xs font-semibold cursor-pointer whitespace-nowrap"
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
-                      <span>Create Folder</span>
+                      <span>{t.createFolderBtn}</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setUploadOpen(true)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Upload Files</span>
+                    <span>{t.uploadFilesBtn}</span>
                   </button>
                 </div>
               )}
@@ -2012,20 +2018,18 @@ export default function App() {
                     }
                     onMoveToTrash={(fld) =>
                       setConfirmState({
-                        title: `Delete "${fld.name}"?`,
-                        message:
-                          'Are you sure you want to move this folder to Trash? You can recover it later from Trash.',
-                        confirmLabel: 'Delete',
+                        title: formatDeleteTitle(lang, fld.name, false),
+                        message: t.moveFolderTrashMsg,
+                        confirmLabel: t.delete,
                         onConfirm: () => handleSetTrash('folder', fld.id, true),
                       })
                     }
                     onRestore={(fld) => void handleSetTrash('folder', fld.id, false)}
                     onDeleteForever={(fld) =>
                       setConfirmState({
-                        title: `Permanently delete "${fld.name}"?`,
-                        message:
-                          'This folder and any files inside it will be permanently removed and cannot be undone.',
-                        confirmLabel: 'Delete Forever',
+                        title: formatDeleteTitle(lang, fld.name, true),
+                        message: t.permDeleteFolderMsg,
+                        confirmLabel: t.deleteForever,
                         onConfirm: () => handleDeleteForever('folder', fld),
                       })
                     }
@@ -2050,20 +2054,18 @@ export default function App() {
                   }
                   onMoveToTrash={(f) =>
                     setConfirmState({
-                      title: `Delete "${f.name}"?`,
-                      message:
-                        'Are you sure you want to move this file to Trash? You can recover it later from Trash.',
-                      confirmLabel: 'Delete',
+                      title: formatDeleteTitle(lang, f.name, false),
+                      message: t.moveFileTrashMsg,
+                      confirmLabel: t.delete,
                       onConfirm: () => handleSetTrash('file', f.id, true),
                     })
                   }
                   onRestore={(f) => void handleSetTrash('file', f.id, false)}
                   onDeleteForever={(f) =>
                     setConfirmState({
-                      title: `Permanently delete "${f.name}"?`,
-                      message:
-                        'This file will be permanently removed from Flash Cloud storage and cannot be recovered.',
-                      confirmLabel: 'Delete Forever',
+                      title: formatDeleteTitle(lang, f.name, true),
+                      message: t.permDeleteFileMsg,
+                      confirmLabel: t.deleteForever,
                       onConfirm: () => handleDeleteForever('file', f),
                     })
                   }
@@ -2079,8 +2081,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setUploadOpen(true)}
-            aria-label="Cloud upload"
-            title="Upload files to Flash Cloud"
+            aria-label={t.uploadButton}
+            title={t.uploadToCloudTitle}
             className="pointer-events-auto absolute bottom-2.5 right-3 sm:bottom-3.5 sm:right-4 lg:bottom-4 lg:right-5 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-[#3B0CA3] hover:text-[#5423B8] hover:scale-110 active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8]"
           >
             <CloudUploadMark className="w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11" />
@@ -2109,10 +2111,9 @@ export default function App() {
         onToggleFavorite={(f) => void handleToggleFavorite('file', f.id, f.isFavorite)}
         onMoveToTrash={(f) =>
           setConfirmState({
-            title: `Delete "${f.name}"?`,
-            message:
-              'Are you sure you want to move this file to Trash? You can recover it later from Trash.',
-            confirmLabel: 'Delete',
+            title: formatDeleteTitle(lang, f.name, false),
+            message: t.moveFileTrashMsg,
+            confirmLabel: t.delete,
             onConfirm: () => handleSetTrash('file', f.id, true),
           })
         }
@@ -2122,12 +2123,12 @@ export default function App() {
         open={newFolderOpen}
         title={
           activeSection === 'locker' && lockerUnlocked
-            ? 'Create New Locked Folder'
-            : 'Create New Folder'
+            ? t.newLockedFolderTitle
+            : t.newFolderTitle
         }
-        label="Folder Name"
+        label={t.folderNameLabel}
         initialValue=""
-        submitLabel="Create Folder"
+        submitLabel={t.createFolderSubmit}
         maxLength={SCHEMA_LIMITS.FOLDER_NAME_MAX}
         onClose={() => setNewFolderOpen(false)}
         onSubmit={async (name) => {
@@ -2137,10 +2138,10 @@ export default function App() {
 
       <NamePromptModal
         open={Boolean(renameTarget)}
-        title={renameTarget?.kind === 'folder' ? 'Rename Folder' : 'Rename File'}
-        label="New Name"
+        title={renameTarget?.kind === 'folder' ? t.renameFolderTitle : t.renameFileTitle}
+        label={t.newNameLabel}
         initialValue={renameTarget?.name || ''}
-        submitLabel="Save Name"
+        submitLabel={t.saveNameSubmit}
         maxLength={
           renameTarget?.kind === 'folder'
             ? SCHEMA_LIMITS.FOLDER_NAME_MAX
@@ -2177,11 +2178,12 @@ export default function App() {
         mode={hasLockerPin ? 'unlock' : 'setup'}
         contextMessage={
           pendingLockerMove
-            ? !hasLockerPin
-              ? `Create a 6-character Locker PIN before moving "${pendingLockerMove.item.name}" to your private vault.`
-              : pendingLockerMove.action === 'lock'
-              ? `Enter your 6-character Locker PIN to transfer "${pendingLockerMove.item.name}" to Private Locker.`
-              : `Enter your 6-character Locker PIN to transfer "${pendingLockerMove.item.name}" out of Private Locker.`
+            ? formatLockerActionContext(
+                lang,
+                hasLockerPin,
+                pendingLockerMove.action,
+                pendingLockerMove.item.name
+              )
             : undefined
         }
         onCheckDeveloperPin={handleTryDeveloperPin}
@@ -2196,7 +2198,7 @@ export default function App() {
         open={Boolean(confirmState)}
         title={confirmState?.title || ''}
         message={confirmState?.message || ''}
-        confirmLabel={confirmState?.confirmLabel || 'Delete'}
+        confirmLabel={confirmState?.confirmLabel || t.delete}
         onClose={() => setConfirmState(null)}
         onConfirm={async () => {
           if (confirmState) {

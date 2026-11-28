@@ -18,6 +18,7 @@ import {
 import type { CloudFolder, FileSortOrder, NavSection } from '../types/cloud';
 import { FlashCloudLogoIcon, SidebarTopWave } from './BrandMark';
 import { FilterDropdown } from './FilterDropdown';
+import { LanguageToggle, useLanguage } from '../i18n/LanguageContext';
 
 interface TopBarProps {
   activeSection: NavSection;
@@ -35,17 +36,6 @@ interface TopBarProps {
   inspectMode?: boolean;
   onExitInspect?: () => void;
 }
-
-const SECTION_META: Record<
-  NavSection,
-  { label: string; icon: React.ComponentType<{ className?: string }> }
-> = {
-  gallery: { label: 'Gallery', icon: ImageIcon },
-  files: { label: 'Files', icon: Folder },
-  trash: { label: 'Trash', icon: Trash2 },
-  favourite: { label: 'Favourite', icon: Star },
-  locker: { label: 'Locker', icon: Lock },
-};
 
 function useIsSmallMobile(): boolean {
   const [isMobile, setIsMobile] = useState<boolean>(() =>
@@ -79,9 +69,21 @@ export function TopBar({
   inspectMode = false,
   onExitInspect,
 }: TopBarProps) {
+  const { t } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const isSmallMobile = useIsSmallMobile();
+
+  const sectionMeta: Record<
+    NavSection,
+    { label: string; icon: React.ComponentType<{ className?: string }> }
+  > = {
+    gallery: { label: t.navGallery, icon: ImageIcon },
+    files: { label: t.navFiles, icon: Folder },
+    trash: { label: t.navTrash, icon: Trash2 },
+    favourite: { label: t.navFavourite, icon: Star },
+    locker: { label: t.navLocker, icon: Lock },
+  };
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -95,11 +97,11 @@ export function TopBar({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [menuOpen]);
 
-  const meta = SECTION_META[activeSection];
+  const meta = sectionMeta[activeSection];
   const SectionIcon = meta.icon;
 
   const searchInputControl = (
-    <div className="relative flex-1 min-w-0 sm:flex-none sm:w-44 md:w-48 lg:w-72 shrink-0">
+    <div className="relative flex-1 min-w-0 sm:flex-none sm:w-44 md:w-48 lg:w-64 xl:w-72 shrink-0">
       <Search
         className="w-4 h-4 text-[#5423B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
         aria-hidden="true"
@@ -108,15 +110,15 @@ export function TopBar({
         type="search"
         value={searchQuery}
         onChange={(e) => onSearchChange(e.target.value)}
-        placeholder="Search files..."
-        aria-label="Search files"
+        placeholder={t.searchPlaceholder}
+        aria-label={t.searchPlaceholder}
         className="w-full pl-9 pr-8 py-2 sm:py-1.5 rounded-full bg-[#F7F4FF] border border-[#E5DCFA] text-[13px] text-[#1E1B4B] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#5423B8]/25 focus:border-[#5423B8] transition-colors"
       />
       {searchQuery && (
         <button
           type="button"
           onClick={() => onSearchChange('')}
-          aria-label="Clear search"
+          aria-label={t.clearSearch}
           className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#5423B8] cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
@@ -127,31 +129,33 @@ export function TopBar({
 
   return (
     <header className="w-full">
-      {/* Mobile Brand Header (< 768px): keeps Flash Cloud logo & name visible without opening drawer */}
-      <div className="md:hidden relative h-[60px] px-4 flex items-center justify-between text-white overflow-hidden select-none">
+      {/* Mobile Brand Header (< 768px) with EN / বাংলা Toggle */}
+      <div className="md:hidden relative h-[60px] px-3.5 flex items-center justify-between gap-2 text-white overflow-hidden select-none">
         <SidebarTopWave />
-        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-          <FlashCloudLogoIcon className="w-7 h-7 text-white shrink-0" />
+        <div className="relative z-10 flex items-center gap-2 min-w-0">
+          <FlashCloudLogoIcon className="w-6 h-6 text-white shrink-0" />
           <div className="h-5 w-px bg-white/40 shrink-0" aria-hidden="true" />
-          <span className="text-[15px] font-extrabold tracking-wide uppercase whitespace-nowrap truncate">
-            FLASH CLOUD
+          <span className="text-[14px] font-extrabold tracking-wide uppercase whitespace-nowrap truncate">
+            {t.brandName}
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenMobileSidebar}
-          aria-label="Open navigation menu"
-          className="relative z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 flex items-center justify-center text-white shrink-0 transition-all cursor-pointer"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
+        <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+          <LanguageToggle variant="onPurple" />
+          <button
+            type="button"
+            onClick={onOpenMobileSidebar}
+            aria-label={t.openMenu}
+            className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 flex items-center justify-center text-white shrink-0 transition-all cursor-pointer"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
-      {/* Main Navigation Pill + Search + Quick Add */}
+      {/* Main Navigation Pill + Search + Language Toggle + Quick Add */}
       <div className="pt-2.5 md:pt-4 pb-2.5 px-2.5 sm:px-4 lg:px-6 space-y-2.5 sm:space-y-0">
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          {/* Main Pill Header matching screenshot */}
+        <div className="flex items-center gap-2 sm:gap-2.5">
           <div className="flex-1 min-w-0 flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full bg-white border border-[#DFD5FA] shadow-[0_6px_24px_rgba(84,35,184,0.08)]">
             {/* Left: Section icon + title + chevron dropdown */}
             <div className="relative flex items-center gap-2 min-w-0 flex-1" ref={menuRef}>
@@ -178,7 +182,7 @@ export function TopBar({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute left-0 top-full mt-2 w-56 rounded-2xl bg-white border border-[#E5DCFA] shadow-[0_14px_36px_rgba(84,35,184,0.16)] py-2 z-40"
+                  className="absolute left-0 top-full mt-2 w-60 rounded-2xl bg-white border border-[#E5DCFA] shadow-[0_14px_36px_rgba(84,35,184,0.16)] py-2 z-40"
                 >
                   {(activeSection === 'files' || activeSection === 'locker') && activeFolder && (
                     <button
@@ -190,9 +194,9 @@ export function TopBar({
                       }}
                       className="w-full px-4 py-2.5 text-left text-sm font-semibold text-[#5423B8] hover:bg-[#F5F1FF] flex items-center gap-2.5 cursor-pointer"
                     >
-                      <Folder className="w-4 h-4" />
+                      <Folder className="w-4 h-4 shrink-0" />
                       <span>
-                        {activeSection === 'locker' ? 'Back to Locker Root' : 'Back to All Files'}
+                        {activeSection === 'locker' ? t.backToLockerRoot : t.backToAllFiles}
                       </span>
                     </button>
                   )}
@@ -207,14 +211,14 @@ export function TopBar({
                         }}
                         className="w-full px-4 py-2.5 text-left text-sm font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2.5 cursor-pointer"
                       >
-                        <FolderPlus className="w-4 h-4 text-[#5423B8]" />
-                        <span>Create New Folder</span>
+                        <FolderPlus className="w-4 h-4 text-[#5423B8] shrink-0" />
+                        <span>{t.createNewFolder}</span>
                       </button>
                       <div className="my-1.5 border-t border-[#EFEAFF]" />
                     </>
                   )}
                   {(['files', 'gallery', 'favourite', 'locker', 'trash'] as NavSection[]).map((sec) => {
-                    const SIcon = SECTION_META[sec].icon;
+                    const SIcon = sectionMeta[sec].icon;
                     return (
                       <button
                         key={sec}
@@ -230,8 +234,8 @@ export function TopBar({
                             : 'text-slate-700 hover:bg-[#F8F5FF]'
                         }`}
                       >
-                        <SIcon className="w-4 h-4 text-[#5423B8]" />
-                        <span>{SECTION_META[sec].label}</span>
+                        <SIcon className="w-4 h-4 text-[#5423B8] shrink-0" />
+                        <span>{sectionMeta[sec].label}</span>
                       </button>
                     );
                   })}
@@ -247,8 +251,8 @@ export function TopBar({
                         }}
                         className="w-full px-4 py-2.5 text-left text-sm font-medium text-[#5423B8] hover:bg-[#F5F1FF] flex items-center gap-2.5 cursor-pointer"
                       >
-                        <LifeBuoy className="w-4 h-4 text-[#5423B8]" />
-                        <span>Helpline</span>
+                        <LifeBuoy className="w-4 h-4 text-[#5423B8] shrink-0" />
+                        <span>{t.helpline}</span>
                       </button>
                     </>
                   )}
@@ -256,33 +260,35 @@ export function TopBar({
               )}
             </div>
 
-            {/* Search inside pill on 640px+ (tablet & desktop) */}
             {!isSmallMobile && searchInputControl}
           </div>
 
-          {/* Helpline button (hidden in read-only inspect mode) */}
+          {/* Desktop/Tablet Top-Corner Language Toggle */}
+          <div className="hidden md:block shrink-0">
+            <LanguageToggle variant="light" />
+          </div>
+
           {!inspectMode && (
             <button
               type="button"
               data-testid="topbar-helpline-button"
               onClick={onOpenHelpline}
-              aria-label="Helpline"
-              title="Helpline · mail.flashcloud@gmail.com"
-              className="h-11 px-3 sm:px-4 rounded-full bg-white hover:bg-[#F5F1FF] active:scale-95 text-[#5423B8] border border-[#DFD5FA] shadow-[0_4px_14px_rgba(84,35,184,0.08)] flex items-center justify-center gap-1.5 shrink-0 transition-all cursor-pointer text-xs font-semibold"
+              aria-label={t.helpline}
+              title={`${t.helpline} · mail.flashcloud@gmail.com`}
+              className="h-11 px-3 sm:px-4 rounded-full bg-white hover:bg-[#F5F1FF] active:scale-95 text-[#5423B8] border border-[#DFD5FA] shadow-[0_4px_14px_rgba(84,35,184,0.08)] flex items-center justify-center gap-1.5 shrink-0 transition-all cursor-pointer text-xs font-semibold whitespace-nowrap"
             >
               <LifeBuoy className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Helpline</span>
+              <span className="hidden sm:inline">{t.helpline}</span>
             </button>
           )}
 
-          {/* Top-right Circular Button: Quick Upload in Drive, Back to Admin in Inspect Mode */}
           {inspectMode ? (
             <button
               type="button"
               data-testid="inspect-back-topbar"
               onClick={() => onExitInspect?.()}
-              aria-label="Back from inspect"
-              title="Back to Developer Portal"
+              aria-label={t.backToDevPortal}
+              title={t.backToDevPortal}
               className="w-11 h-11 rounded-full bg-[#5423B8] hover:bg-[#43189C] active:scale-95 text-white shadow-[0_6px_18px_rgba(84,35,184,0.3)] flex items-center justify-center shrink-0 transition-all cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
@@ -291,8 +297,8 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenUpload}
-              aria-label="Add files"
-              title="Upload files to cloud"
+              aria-label={t.addFilesAria}
+              title={t.uploadToCloudTitle}
               className="w-11 h-11 rounded-full bg-[#5423B8] hover:bg-[#43189C] active:scale-95 text-white shadow-[0_6px_18px_rgba(84,35,184,0.3)] flex items-center justify-center shrink-0 transition-all cursor-pointer"
             >
               <Plus className="w-6 h-6 stroke-[2.5]" />
@@ -300,7 +306,6 @@ export function TopBar({
           )}
         </div>
 
-        {/* Dedicated Search + Filter row on mobile (< 640px) so Filter sits consistently across all tabs */}
         {isSmallMobile && (
           <div className="flex items-center gap-2">
             {searchInputControl}

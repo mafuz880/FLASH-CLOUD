@@ -1,0 +1,1014 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+
+export type AppLanguage = 'en' | 'bn';
+
+export const LANGUAGE_STORAGE_KEY = 'flash_cloud_lang_v1';
+
+interface Translations {
+  // Brand & common
+  brandName: string;
+  personalVault: string;
+  cancel: string;
+  close: string;
+  done: string;
+  create: string;
+  delete: string;
+  deleteForever: string;
+  recover: string;
+  download: string;
+  preview: string;
+  rename: string;
+  copied: string;
+  copy: string;
+  back: string;
+  saving: string;
+  loadingApp: string;
+  helpline: string;
+
+  // Login screen (balanced split view + trust assurances)
+  loginTab: string;
+  signupTab: string;
+  loginHeroHeadline: string;
+  loginHeroSubheadline: string;
+  loginStageGallery: string;
+  loginStagePhotosVideos: string;
+  loginStageMyFolders: string;
+  loginStageSubfoldersHint: string;
+  loginStageSampleItems: string;
+  loginStageCloudUpload: string;
+  loginStagePrivateVault: string;
+  loginStagePinLabel: string;
+  orbitFoldersTab: string;
+  orbitGalleryTab: string;
+  orbitLockerTab: string;
+  highlight1Title: string;
+  highlight1Desc: string;
+  highlight2Title: string;
+  highlight2Desc: string;
+  highlight3Title: string;
+  highlight3Desc: string;
+  welcomeBack: string;
+  welcomeBackSub: string;
+  createAccountTitle: string;
+  createAccountSub: string;
+  usernameLabel: string;
+  usernamePlaceholder: string;
+  usernameClaimGuarantee: string;
+  phoneLabel: string;
+  phonePlaceholder: string;
+  signInWithGmail: string;
+  createAccountWithGmail: string;
+  signingInGmail: string;
+  creatingAccountGmail: string;
+  newHerePrompt: string;
+  createAccountLink: string;
+  alreadyHaveAccountPrompt: string;
+  loginLink: string;
+  trustRow1Title: string;
+  trustRow2Title: string;
+  trustRow3Title: string;
+  privateVaultSynced: string;
+  switchToCreateAccountArrow: string;
+  iframeNotice: string;
+  openGmailNewTab: string;
+  previewWorkspaceDemo: string;
+  setupKeysMissingShort: string;
+  setupSqlMissingShort: string;
+  setupGuideButton: string;
+  copyUrlButton: string;
+
+  // Navigation & Sidebar
+  navGallery: string;
+  navFiles: string;
+  navTrash: string;
+  navFavourite: string;
+  navLocker: string;
+  recentLabel: string;
+  noRecentItems: string;
+  lockerOpenBadge: string;
+  lockerPinBadge: string;
+  uploadButton: string;
+  backToAdmin: string;
+  backToDevPortal: string;
+  signOut: string;
+  closeMenu: string;
+  openMenu: string;
+  emailShortLabel: string;
+  phoneShortLabel: string;
+  notProvided: string;
+  languageLabel: string;
+
+  // TopBar & Toolbar
+  searchPlaceholder: string;
+  clearSearch: string;
+  backToAllFiles: string;
+  backToLockerRoot: string;
+  createNewFolder: string;
+  newFolder: string;
+  privateVaultUnlocked: string;
+  lockVault: string;
+  emptyTrash: string;
+  trashInfoBar: string;
+  allMedia: string;
+  photos: string;
+  videos: string;
+  addFilesAria: string;
+  uploadToCloudTitle: string;
+
+  // Filter dropdown
+  filterPrefix: string;
+  sortHeader: string;
+  sortNewest: string;
+  sortNewestShort: string;
+  sortNewestHint: string;
+  sortOldest: string;
+  sortOldestShort: string;
+  sortOldestHint: string;
+  sortLargest: string;
+  sortLargestShort: string;
+  sortLargestHint: string;
+  sortSmallest: string;
+  sortSmallestShort: string;
+  sortSmallestHint: string;
+
+  // Cards
+  storedInPrivateLocker: string;
+  openFolder: string;
+  transferFolder: string;
+  moveOutOfLocker: string;
+  moveToLocker: string;
+  addToFavourite: string;
+  unfavourite: string;
+  permanentDelete: string;
+  itemsShort: string;
+  totalItemsLabel: string;
+  updatedLabel: string;
+
+  // Empty & Locked states
+  lockedTitle: string;
+  lockedDesc: string;
+  unlockLockerBtn: string;
+  createLockerPinBtn: string;
+  emptySearchTitle: string;
+  emptySearchDesc: string;
+  emptyGalleryTitle: string;
+  emptyGalleryDesc: string;
+  emptyTrashTitle: string;
+  emptyTrashDesc: string;
+  emptyFavTitle: string;
+  emptyFavDesc: string;
+  emptyLockerFolderTitle: string;
+  emptyLockerRootTitle: string;
+  emptyLockerDesc: string;
+  emptyFolderTitle: string;
+  emptyFolderDesc: string;
+  emptyRootTitle: string;
+  emptyRootDesc: string;
+  createFolderBtn: string;
+  uploadFilesBtn: string;
+
+  // Confirmations & Prompts
+  emptyTrashConfirmTitle: string;
+  emptyTrashConfirmMsg: string;
+  moveFolderTrashMsg: string;
+  moveFileTrashMsg: string;
+  permDeleteFolderMsg: string;
+  permDeleteFileMsg: string;
+  newLockedFolderTitle: string;
+  newFolderTitle: string;
+  folderNameLabel: string;
+  createFolderSubmit: string;
+  renameFolderTitle: string;
+  renameFileTitle: string;
+  newNameLabel: string;
+  saveNameSubmit: string;
+
+  // Upload Modal
+  uploadModalLockerTitle: string;
+  uploadModalCloudTitle: string;
+  lockerDestinationLabel: string;
+  destinationFolderLabel: string;
+  chooseExisting: string;
+  newFolderPlaceholder: string;
+  lockerVaultRoot: string;
+  dropFilesPrompt: string;
+  maxUploadSubtitle: string;
+  maxUploadWarning: string;
+  chooseFilesBtn: string;
+  finalizing: string;
+  uploadingLabel: string;
+  chooseOneFileError: string;
+  couldNotCreateFolder: string;
+  uploadFailed: string;
+
+  // Preview Modal
+  previewUnavailableImg: string;
+  retryPreview: string;
+  previewUnavailableDoc: string;
+  downloadFileBtn: string;
+
+  // Transfer Folder Modal
+  moveOutOfLockerTitle: string;
+  transferToFolderTitle: string;
+  transferLockerSubtitle: string;
+  currentFolderPrefix: string;
+  unassigned: string;
+  chooseDestFolder: string;
+  hideNewFolder: string;
+  noUnlockedFolders: string;
+  currentBadge: string;
+  movingBtn: string;
+  transferringBtn: string;
+  moveOutBtn: string;
+  transferBtn: string;
+  errChooseUnlockedFolder: string;
+  errChooseDiffFolder: string;
+  errCouldNotTransfer: string;
+
+  // Locker PIN Modal
+  createLockerPinTitle: string;
+  unlockPrivateLockerTitle: string;
+  setupPinDesc: string;
+  unlockPinDesc: string;
+  sixCharPinLabel: string;
+  confirmPinLabel: string;
+  keypadBrand: string;
+  clearBtn: string;
+  checkingBtn: string;
+  setPinAndOpenBtn: string;
+  unlockVaultBtn: string;
+  pinMismatchError: string;
+  tooManyAttemptsError: string;
+  incorrectPinError: string;
+  unableToVerifyPin: string;
+
+  // Helpline Modal
+  helplineTitle: string;
+  emailSentTitle: string;
+  sendAnotherMessage: string;
+  helplineEmailToLabel: string;
+  fromGmailLabel: string;
+  signInToSendDirect: string;
+  confirmSendTitle: string;
+  subjectLabel: string;
+  subjectPlaceholder: string;
+  yourMessageLabel: string;
+  messagePlaceholder: string;
+  sendingBtn: string;
+  confirmAndSendBtn: string;
+  sendEmailBtn: string;
+  openEmailAppBtn: string;
+  writeMessageError: string;
+  sendEmailError: string;
+  defaultHelplineSubject: string;
+
+  // Banned Screen
+  suspendedBadge: string;
+  accountSuspendedTitle: string;
+  accountSuspendedDesc: string;
+  suspendedOnLabel: string;
+  supportMailLabel: string;
+  contactHelplineBtn: string;
+  appealNotePrefix: string;
+}
+
+const EN: Translations = {
+  brandName: 'FLASH CLOUD',
+  personalVault: 'Personal Vault',
+  cancel: 'Cancel',
+  close: 'Close',
+  done: 'Done',
+  create: 'Create',
+  delete: 'Delete',
+  deleteForever: 'Delete Forever',
+  recover: 'Recover',
+  download: 'Download',
+  preview: 'Preview',
+  rename: 'Rename',
+  copied: 'Copied',
+  copy: 'Copy',
+  back: 'Back',
+  saving: 'Saving...',
+  loadingApp: 'Loading Flash Cloud...',
+  helpline: 'Helpline',
+
+  loginTab: 'Log In',
+  signupTab: 'Create Account',
+  loginHeroHeadline: 'Your personal cloud vault, built around folders.',
+  loginHeroSubheadline:
+    'Organize photos, videos, and documents inside clean folders with a PIN-protected Private Locker and safe Trash recovery.',
+  loginStageGallery: 'Gallery',
+  loginStagePhotosVideos: 'Photos & Videos',
+  loginStageMyFolders: 'Design Assets',
+  loginStageSubfoldersHint: 'Folders · Organized',
+  loginStageSampleItems: '14 items · Updated today',
+  loginStageCloudUpload: 'Private Locker',
+  loginStagePrivateVault: '6-char PIN vault',
+  loginStagePinLabel: 'PIN LOCKED',
+  orbitFoldersTab: 'Folders',
+  orbitGalleryTab: 'Gallery',
+  orbitLockerTab: 'Locker',
+  highlight1Title: '01. Google-Verified Sign-In',
+  highlight1Desc: 'Passwordless Gmail OAuth. Flash Cloud never asks for or stores your Google password.',
+  highlight2Title: '02. Private Locker PIN',
+  highlight2Desc: 'Keep sensitive folders and files isolated behind a 6-character vault PIN.',
+  highlight3Title: '03. Safe Trash & Helpline',
+  highlight3Desc: 'Deleted files move to Trash for recovery first, backed by direct Helpline support.',
+  welcomeBack: 'Welcome back',
+  welcomeBackSub: 'Sign in with the Gmail linked to your Flash Cloud vault.',
+  createAccountTitle: 'Create your vault account',
+  createAccountSub: 'Set a unique username and phone number, then verify once with Gmail.',
+  usernameLabel: 'Username',
+  usernamePlaceholder: 'Enter your username',
+  usernameClaimGuarantee: 'Your username stays reserved exclusively for your verified Gmail.',
+  phoneLabel: 'Phone Number',
+  phonePlaceholder: '+880 1711-000111',
+  signInWithGmail: 'Sign in with Gmail',
+  createAccountWithGmail: 'Continue with Gmail',
+  signingInGmail: 'Signing in...',
+  creatingAccountGmail: 'Creating account...',
+  newHerePrompt: 'New here?',
+  createAccountLink: 'Create an account',
+  alreadyHaveAccountPrompt: 'Already have an account?',
+  loginLink: 'Log in',
+  trustRow1Title: 'Passwordless Google verification — your Gmail password is never shared',
+  trustRow2Title: 'Owner-isolated files with an optional 6-character Private Locker PIN',
+  trustRow3Title: 'Recoverable Trash and direct Helpline support whenever you need it',
+  privateVaultSynced: 'Private vault synced with Gmail',
+  switchToCreateAccountArrow: 'Switch to Create Account →',
+  iframeNotice: 'Google Sign-In opens in a new tab outside this embedded preview.',
+  openGmailNewTab: 'Open Gmail Sign-In',
+  previewWorkspaceDemo: 'Open Demo',
+  setupKeysMissingShort: 'Supabase connection keys are missing in this deployment.',
+  setupSqlMissingShort: 'Database SQL tables are not created yet.',
+  setupGuideButton: 'Setup Guide & SQL',
+  copyUrlButton: 'Copy URL',
+
+  navGallery: 'Gallery',
+  navFiles: 'Files',
+  navTrash: 'Trash',
+  navFavourite: 'Favourite',
+  navLocker: 'Locker',
+  recentLabel: 'Recent',
+  noRecentItems: 'No recent items yet',
+  lockerOpenBadge: 'Open',
+  lockerPinBadge: 'PIN',
+  uploadButton: 'Upload',
+  backToAdmin: 'Back to Admin',
+  backToDevPortal: 'Back to Developer Portal',
+  signOut: 'Sign out',
+  closeMenu: 'Close menu',
+  openMenu: 'Open navigation menu',
+  emailShortLabel: 'mail:',
+  phoneShortLabel: 'PHONE:',
+  notProvided: 'Not provided',
+  languageLabel: 'Language',
+
+  searchPlaceholder: 'Search files...',
+  clearSearch: 'Clear search',
+  backToAllFiles: 'Back to All Files',
+  backToLockerRoot: 'Back to Locker Root',
+  createNewFolder: 'Create New Folder',
+  newFolder: 'New Folder',
+  privateVaultUnlocked: 'Private Vault Unlocked',
+  lockVault: 'Lock Vault',
+  emptyTrash: 'Empty Trash',
+  trashInfoBar: 'Deleted files and folders are kept here until you recover or permanently delete them.',
+  allMedia: 'All Media',
+  photos: 'Photos',
+  videos: 'Videos',
+  addFilesAria: 'Add files',
+  uploadToCloudTitle: 'Upload files to cloud',
+
+  filterPrefix: 'Filter:',
+  sortHeader: 'Sort & Filter Files',
+  sortNewest: 'Newest Uploaded',
+  sortNewestShort: 'Newest',
+  sortNewestHint: 'Recent uploads first',
+  sortOldest: 'Oldest Uploaded',
+  sortOldestShort: 'Oldest',
+  sortOldestHint: 'Earlier uploads first',
+  sortLargest: 'Largest Size',
+  sortLargestShort: 'Largest',
+  sortLargestHint: 'Heaviest files first',
+  sortSmallest: 'Smallest Size',
+  sortSmallestShort: 'Smallest',
+  sortSmallestHint: 'Lightest files first',
+
+  storedInPrivateLocker: 'Stored in Private Locker',
+  openFolder: 'Open Folder',
+  transferFolder: 'Transfer Folder',
+  moveOutOfLocker: 'Move out of Locker',
+  moveToLocker: 'Move to Locker',
+  addToFavourite: 'Add to Favourite',
+  unfavourite: 'Unfavourite',
+  permanentDelete: 'Permanent Delete',
+  itemsShort: 'ITEMS',
+  totalItemsLabel: 'TOTAL ITEM :',
+  updatedLabel: 'UPDATED :',
+
+  lockedTitle: 'Private Locker is Locked',
+  lockedDesc: 'Enter your 6-character PIN to access your protected files and folders.',
+  unlockLockerBtn: 'Unlock Locker',
+  createLockerPinBtn: 'Create Locker PIN',
+  emptySearchTitle: 'No matching files found',
+  emptySearchDesc: 'Try another keyword or clear your search filter.',
+  emptyGalleryTitle: 'No photos or videos yet',
+  emptyGalleryDesc: 'Upload pictures or videos and they will appear here automatically.',
+  emptyTrashTitle: 'Trash is empty',
+  emptyTrashDesc: 'Deleted folders and files will appear here for recovery or permanent deletion.',
+  emptyFavTitle: 'No favourites yet',
+  emptyFavDesc: 'Click the star icon on any file, photo, video, or folder to keep it here.',
+  emptyLockerFolderTitle: 'This locked folder is empty',
+  emptyLockerRootTitle: 'Private Locker is empty',
+  emptyLockerDesc: 'Upload private files here, create a locked folder, or choose Move to Locker from any item menu.',
+  emptyFolderTitle: 'This folder is empty',
+  emptyFolderDesc: 'Upload files or create a subfolder inside this folder.',
+  emptyRootTitle: 'No folders yet',
+  emptyRootDesc: 'Create a folder first or upload files to organize everything inside folders.',
+  createFolderBtn: 'Create Folder',
+  uploadFilesBtn: 'Upload Files',
+
+  emptyTrashConfirmTitle: 'Empty Trash?',
+  emptyTrashConfirmMsg: 'All items in Trash will be permanently deleted and cannot be recovered.',
+  moveFolderTrashMsg: 'Are you sure you want to move this folder to Trash? You can recover it later from Trash.',
+  moveFileTrashMsg: 'Are you sure you want to move this file to Trash? You can recover it later from Trash.',
+  permDeleteFolderMsg: 'This folder and any files inside it will be permanently removed and cannot be undone.',
+  permDeleteFileMsg: 'This file will be permanently removed from Flash Cloud storage and cannot be recovered.',
+  newLockedFolderTitle: 'Create New Locked Folder',
+  newFolderTitle: 'Create New Folder',
+  folderNameLabel: 'Folder Name',
+  createFolderSubmit: 'Create Folder',
+  renameFolderTitle: 'Rename Folder',
+  renameFileTitle: 'Rename File',
+  newNameLabel: 'New Name',
+  saveNameSubmit: 'Save Name',
+
+  uploadModalLockerTitle: 'Upload to Private Locker',
+  uploadModalCloudTitle: 'Upload to Flash Cloud',
+  lockerDestinationLabel: 'Locker Destination',
+  destinationFolderLabel: 'Destination Folder',
+  chooseExisting: 'Choose Existing',
+  newFolderPlaceholder: 'Enter new folder name...',
+  lockerVaultRoot: 'Locker Vault (Root)',
+  dropFilesPrompt: 'Drop photos, videos, or documents here',
+  maxUploadSubtitle: 'Max 50 MB per file · Photos and videos appear in Gallery',
+  maxUploadWarning: 'Files larger than 50 MB will not be uploaded.',
+  chooseFilesBtn: 'Choose Files',
+  finalizing: 'Finalizing...',
+  uploadingLabel: 'Uploading...',
+  chooseOneFileError: 'Please choose at least one file to upload.',
+  couldNotCreateFolder: 'Could not create folder',
+  uploadFailed: 'Upload failed',
+
+  previewUnavailableImg: 'Could not load the image preview right now.',
+  retryPreview: 'Retry Preview',
+  previewUnavailableDoc: 'Preview is unavailable for this file format. Download to open on your device.',
+  downloadFileBtn: 'Download File',
+
+  moveOutOfLockerTitle: 'Move out of Locker',
+  transferToFolderTitle: 'Transfer to Folder',
+  transferLockerSubtitle: 'Private Locker -> Select an unlocked folder',
+  currentFolderPrefix: 'Current folder:',
+  unassigned: 'Unassigned',
+  chooseDestFolder: 'Choose Destination Folder',
+  hideNewFolder: 'Hide New Folder',
+  noUnlockedFolders: 'No unlocked folders yet. Create a new folder above to move this file out.',
+  currentBadge: 'Current',
+  movingBtn: 'Moving...',
+  transferringBtn: 'Transferring...',
+  moveOutBtn: 'Move out',
+  transferBtn: 'Transfer',
+  errChooseUnlockedFolder: 'Please choose or create an unlocked folder.',
+  errChooseDiffFolder: 'Please select a different destination folder.',
+  errCouldNotTransfer: 'Could not transfer file',
+
+  createLockerPinTitle: 'Create Locker PIN',
+  unlockPrivateLockerTitle: 'Unlock Private Locker',
+  setupPinDesc: 'Set a 6-character secret PIN using the Flash Cloud keypad below.',
+  unlockPinDesc: 'Enter your 6-character Locker PIN using the built-in keypad.',
+  sixCharPinLabel: '6-Character PIN',
+  confirmPinLabel: 'Confirm 6-Character PIN',
+  keypadBrand: 'Flash Cloud Keypad',
+  clearBtn: 'Clear',
+  checkingBtn: 'Checking...',
+  setPinAndOpenBtn: 'Set PIN & Open',
+  unlockVaultBtn: 'Unlock Vault',
+  pinMismatchError: 'PINs do not match. Please enter the same 6-character PIN twice.',
+  tooManyAttemptsError: 'Too many incorrect PIN attempts. Please wait 30 seconds before trying again.',
+  incorrectPinError: 'Incorrect PIN. Please enter your 6-character Locker PIN.',
+  unableToVerifyPin: 'Unable to verify Locker PIN.',
+
+  helplineTitle: 'Flash Cloud Helpline',
+  emailSentTitle: 'Email Sent Successfully',
+  sendAnotherMessage: 'Send Another Message',
+  helplineEmailToLabel: 'Helpline Email (To)',
+  fromGmailLabel: 'From (Your Gmail):',
+  signInToSendDirect: 'Sign in with your Gmail account to send directly from Flash Cloud, or open your email app below.',
+  confirmSendTitle: 'Confirm sending this email?',
+  subjectLabel: 'Subject',
+  subjectPlaceholder: 'Write a short subject...',
+  yourMessageLabel: 'Your Message',
+  messagePlaceholder: 'Describe your problem here...',
+  sendingBtn: 'Sending...',
+  confirmAndSendBtn: 'Confirm & Send',
+  sendEmailBtn: 'Send Email',
+  openEmailAppBtn: 'Open Email App',
+  writeMessageError: 'Please write your message before sending.',
+  sendEmailError: 'Could not send email right now.',
+  defaultHelplineSubject: 'Flash Cloud Helpline Support',
+
+  suspendedBadge: 'Suspended',
+  accountSuspendedTitle: 'Account Suspended',
+  accountSuspendedDesc: 'Your Flash Cloud access has been suspended by the administrator. File uploads, downloads, and Drive access are disabled for this account.',
+  suspendedOnLabel: 'Suspended On',
+  supportMailLabel: 'Support Mail',
+  contactHelplineBtn: 'Contact Helpline',
+  appealNotePrefix: 'Appeal your suspension directly via',
+};
+
+const BN: Translations = {
+  brandName: 'FLASH CLOUD',
+  personalVault: 'ব্যক্তিগত ভল্ট',
+  cancel: 'বাতিল',
+  close: 'বন্ধ করুন',
+  done: 'সম্পন্ন',
+  create: 'তৈরি করুন',
+  delete: 'মুছুন',
+  deleteForever: 'স্থায়ীভাবে মুছুন',
+  recover: 'পুনরুদ্ধার',
+  download: 'ডাউনলোড',
+  preview: 'প্রিভিউ',
+  rename: 'নাম পরিবর্তন',
+  copied: 'কপি হয়েছে',
+  copy: 'কপি',
+  back: 'পেছনে',
+  saving: 'সংরক্ষণ হচ্ছে...',
+  loadingApp: 'ফ্ল্যাশ ক্লাউড লোড হচ্ছে...',
+  helpline: 'হেল্পলাইন',
+
+  loginTab: 'লগ ইন',
+  signupTab: 'নতুন অ্যাকাউন্ট',
+  loginHeroHeadline: 'ফোল্ডারভিত্তিক আপনার ব্যক্তিগত ক্লাউড ভল্ট।',
+  loginHeroSubheadline:
+    'ছবি, ভিডিও ও জরুরি ডকুমেন্ট সুন্দরভাবে ফোল্ডারে সাজিয়ে রাখুন—সাথে থাকছে ৬-অক্ষরের পিন লকার ও নিরাপদ ট্র্যাশ পুনরুদ্ধার সুবিধা।',
+  loginStageGallery: 'গ্যালারি',
+  loginStagePhotosVideos: 'ছবি ও ভিডিও',
+  loginStageMyFolders: 'আমার ফোল্ডার',
+  loginStageSubfoldersHint: 'ফোল্ডার · গোছানো',
+  loginStageSampleItems: '১৪টি ফাইল · আজ আপডেট',
+  loginStageCloudUpload: 'প্রাইভেট লকার',
+  loginStagePrivateVault: '৬-অক্ষরের পিন সুরক্ষা',
+  loginStagePinLabel: 'পিন সুরক্ষিত',
+  orbitFoldersTab: 'ফোল্ডার',
+  orbitGalleryTab: 'গ্যালারি',
+  orbitLockerTab: 'লকার',
+  highlight1Title: '০১. Google যাচাইকৃত লগইন',
+  highlight1Desc: 'পাসওয়ার্ড ছাড়াই Gmail দিয়ে নিরাপদ প্রবেশ; ফ্ল্যাশ ক্লাউড কখনো আপনার Google পাসওয়ার্ড রাখে না।',
+  highlight2Title: '০২. প্রাইভেট লকার পিন',
+  highlight2Desc: 'গুরুত্বপূর্ণ ফোল্ডার ও ফাইল ৬-অক্ষরের গোপন পিনের মাধ্যমে আলাদা সুরক্ষায় রাখুন।',
+  highlight3Title: '০৩. নিরাপদ ট্র্যাশ ও হেল্পলাইন',
+  highlight3Desc: 'ভুল করে মুছে ফেলা ফাইল ট্র্যাশ থেকে ফিরিয়ে আনুন, সাথে সরাসরি হেল্পলাইন সহায়তা।',
+  welcomeBack: 'স্বাগতম',
+  welcomeBackSub: 'আপনার ফ্ল্যাশ ক্লাউড অ্যাকাউন্টের সাথে যুক্ত Gmail দিয়ে প্রবেশ করুন।',
+  createAccountTitle: 'নতুন ভল্ট অ্যাকাউন্ট খুলুন',
+  createAccountSub: 'একটি ইউনিক ইউজারনেম ও ফোন নম্বর দিন, এরপর Gmail দিয়ে যাচাই সম্পন্ন করুন।',
+  usernameLabel: 'ইউজারনেম',
+  usernamePlaceholder: 'আপনার ইউজারনেম লিখুন',
+  usernameClaimGuarantee: 'যাচাইয়ের পর আপনার ইউজারনেম স্থায়ীভাবে শুধু আপনার Gmail-এর জন্য সংরক্ষিত থাকবে।',
+  phoneLabel: 'ফোন নম্বর',
+  phonePlaceholder: '+880 1711-000111',
+  signInWithGmail: 'Gmail দিয়ে লগ ইন করুন',
+  createAccountWithGmail: 'Gmail দিয়ে এগিয়ে যান',
+  signingInGmail: 'সাইন ইন হচ্ছে...',
+  creatingAccountGmail: 'অ্যাকাউন্ট তৈরি হচ্ছে...',
+  newHerePrompt: 'নতুন ব্যবহারকারী?',
+  createAccountLink: 'নতুন অ্যাকাউন্ট খুলুন',
+  alreadyHaveAccountPrompt: 'আগেই অ্যাকাউন্ট আছে?',
+  loginLink: 'লগ ইন করুন',
+  trustRow1Title: 'পাসওয়ার্ডবিহীন Google যাচাই — আপনার Gmail পাসওয়ার্ড কখনোই শেয়ার হয় না',
+  trustRow2Title: 'শুধু আপনার অ্যাকাউন্টে সীমাবদ্ধ ফাইল ও ৬-অক্ষরের প্রাইভেট লকার পিন',
+  trustRow3Title: 'মুছে ফেলা ফাইল ট্র্যাশ থেকে পুনরুদ্ধার ও সরাসরি হেল্পলাইন সহায়তা',
+  privateVaultSynced: 'আপনার Gmail-এর সাথে নিরাপদে সিঙ্ক করা',
+  switchToCreateAccountArrow: 'নতুন অ্যাকাউন্টে যান →',
+  iframeNotice: 'এমবেডেড প্রিভিউয়ের ভেতর Google লগইন খোলে না — নতুন ট্যাবে খুলুন।',
+  openGmailNewTab: 'নতুন ট্যাবে Gmail লগইন',
+  previewWorkspaceDemo: 'ডেমো দেখুন',
+  setupKeysMissingShort: 'এই সাইটে Supabase কী এখনো যুক্ত করা হয়নি।',
+  setupSqlMissingShort: 'ডাটাবেস SQL টেবিল এখনো তৈরি করা হয়নি।',
+  setupGuideButton: 'সেটআপ গাইড ও SQL',
+  copyUrlButton: 'URL কপি করুন',
+
+  navGallery: 'গ্যালারি',
+  navFiles: 'ফাইলস',
+  navTrash: 'ট্র্যাশ',
+  navFavourite: 'প্রিয়',
+  navLocker: 'লকার',
+  recentLabel: 'সাম্প্রতিক',
+  noRecentItems: 'এখনো কোনো সাম্প্রতিক ফাইল নেই',
+  lockerOpenBadge: 'খোলা',
+  lockerPinBadge: 'পিন',
+  uploadButton: 'আপলোড',
+  backToAdmin: 'অ্যাডমিনে ফিরুন',
+  backToDevPortal: 'ডেভেলপার পোর্টালে ফিরুন',
+  signOut: 'সাইন আউট',
+  closeMenu: 'মেনু বন্ধ করুন',
+  openMenu: 'নেভিগেশন মেনু খুলুন',
+  emailShortLabel: 'ইমেইল:',
+  phoneShortLabel: 'ফোন:',
+  notProvided: 'দেওয়া হয়নি',
+  languageLabel: 'ভাষা',
+
+  searchPlaceholder: 'ফাইল খুঁজুন...',
+  clearSearch: 'খোঁজা বাতিল করুন',
+  backToAllFiles: 'সব ফাইলে ফিরুন',
+  backToLockerRoot: 'লকারের মূল অংশে ফিরুন',
+  createNewFolder: 'নতুন ফোল্ডার তৈরি করুন',
+  newFolder: 'নতুন ফোল্ডার',
+  privateVaultUnlocked: 'প্রাইভেট ভল্ট খোলা আছে',
+  lockVault: 'ভল্ট লক করুন',
+  emptyTrash: 'ট্র্যাশ খালি করুন',
+  trashInfoBar: 'মুছে ফেলা ফাইল ও ফোল্ডার পুনরুদ্ধার বা স্থায়ীভাবে মুছে ফেলার আগ পর্যন্ত এখানে থাকে।',
+  allMedia: 'সব মিডিয়া',
+  photos: 'ছবি',
+  videos: 'ভিডিও',
+  addFilesAria: 'ফাইল যোগ করুন',
+  uploadToCloudTitle: 'ক্লাউডে ফাইল আপলোড করুন',
+
+  filterPrefix: 'ফিল্টার:',
+  sortHeader: 'ফাইল সাজান',
+  sortNewest: 'সর্বশেষ আপলোড',
+  sortNewestShort: 'নতুন',
+  sortNewestHint: 'সাম্প্রতিক আপলোড আগে',
+  sortOldest: 'পুরনো আপলোড',
+  sortOldestShort: 'পুরনো',
+  sortOldestHint: 'আগের আপলোড আগে',
+  sortLargest: 'সবচেয়ে বড় ফাইল',
+  sortLargestShort: 'বড়',
+  sortLargestHint: 'বড় আকারের ফাইল আগে',
+  sortSmallest: 'সবচেয়ে ছোট ফাইল',
+  sortSmallestShort: 'ছোট',
+  sortSmallestHint: 'ছোট আকারের ফাইল আগে',
+
+  storedInPrivateLocker: 'প্রাইভেট লকারে সংরক্ষিত',
+  openFolder: 'ফোল্ডার খুলুন',
+  transferFolder: 'ফোল্ডার পরিবর্তন',
+  moveOutOfLocker: 'লকার থেকে সরান',
+  moveToLocker: 'লকারে নিন',
+  addToFavourite: 'প্রিয়তে রাখুন',
+  unfavourite: 'প্রিয় থেকে সরান',
+  permanentDelete: 'স্থায়ীভাবে মুছুন',
+  itemsShort: 'আইটেম',
+  totalItemsLabel: 'মোট আইটেম :',
+  updatedLabel: 'আপডেট :',
+
+  lockedTitle: 'প্রাইভেট লকার লক করা আছে',
+  lockedDesc: 'আপনার সুরক্ষিত ফাইল ও ফোল্ডার দেখতে ৬-অক্ষরের পিন দিন।',
+  unlockLockerBtn: 'লকার আনলক করুন',
+  createLockerPinBtn: 'লকার পিন তৈরি করুন',
+  emptySearchTitle: 'মিল থাকা কোনো ফাইল পাওয়া যায়নি',
+  emptySearchDesc: 'অন্য কোনো শব্দ দিয়ে খুঁজুন অথবা সার্চ ফিল্টার মুছুন।',
+  emptyGalleryTitle: 'এখনো কোনো ছবি বা ভিডিও নেই',
+  emptyGalleryDesc: 'ছবি বা ভিডিও আপলোড করলে সেগুলো স্বয়ংক্রিয়ভাবে এখানে দেখা যাবে।',
+  emptyTrashTitle: 'ট্র্যাশ খালি',
+  emptyTrashDesc: 'মুছে ফেলা ফোল্ডার ও ফাইল পুনরুদ্ধার বা স্থায়ীভাবে মুছে ফেলার জন্য এখানে থাকবে।',
+  emptyFavTitle: 'এখনো কোনো প্রিয় আইটেম নেই',
+  emptyFavDesc: 'যেকোনো ফাইল, ছবি, ভিডিও বা ফোল্ডারের তারকা চিহ্নে ক্লিক করে এখানে সংরক্ষণ করুন।',
+  emptyLockerFolderTitle: 'এই লক করা ফোল্ডারটি খালি',
+  emptyLockerRootTitle: 'প্রাইভেট লকার খালি',
+  emptyLockerDesc: 'এখানে গোপন ফাইল আপলোড করুন, নতুন লক করা ফোল্ডার তৈরি করুন অথবা যেকোনো আইটেমের মেনু থেকে "লকারে নিন" বেছে নিন।',
+  emptyFolderTitle: 'এই ফোল্ডারটি খালি',
+  emptyFolderDesc: 'এই ফোল্ডারের ভেতরে ফাইল আপলোড করুন বা নতুন সাবফোল্ডার তৈরি করুন।',
+  emptyRootTitle: 'এখনো কোনো ফোল্ডার নেই',
+  emptyRootDesc: 'সব ফাইল সুন্দরভাবে সাজিয়ে রাখতে প্রথমে একটি ফোল্ডার তৈরি করুন বা ফাইল আপলোড করুন।',
+  createFolderBtn: 'ফোল্ডার তৈরি করুন',
+  uploadFilesBtn: 'ফাইল আপলোড করুন',
+
+  emptyTrashConfirmTitle: 'ট্র্যাশ খালি করবেন?',
+  emptyTrashConfirmMsg: 'ট্র্যাশের সব আইটেম স্থায়ীভাবে মুছে যাবে এবং আর ফিরিয়ে আনা যাবে না।',
+  moveFolderTrashMsg: 'আপনি কি এই ফোল্ডারটি ট্র্যাশে পাঠাতে চান? পরে ট্র্যাশ থেকে পুনরুদ্ধার করতে পারবেন।',
+  moveFileTrashMsg: 'আপনি কি এই ফাইলটি ট্র্যাশে পাঠাতে চান? পরে ট্র্যাশ থেকে পুনরুদ্ধার করতে পারবেন।',
+  permDeleteFolderMsg: 'এই ফোল্ডার ও এর ভেতরের সব ফাইল স্থায়ীভাবে মুছে যাবে এবং ফিরিয়ে আনা যাবে না।',
+  permDeleteFileMsg: 'এই ফাইলটি ফ্ল্যাশ ক্লাউড থেকে স্থায়ীভাবে মুছে যাবে এবং পুনরুদ্ধার করা যাবে না।',
+  newLockedFolderTitle: 'নতুন লক করা ফোল্ডার তৈরি করুন',
+  newFolderTitle: 'নতুন ফোল্ডার তৈরি করুন',
+  folderNameLabel: 'ফোল্ডারের নাম',
+  createFolderSubmit: 'ফোল্ডার তৈরি করুন',
+  renameFolderTitle: 'ফোল্ডারের নাম পরিবর্তন',
+  renameFileTitle: 'ফাইলের নাম পরিবর্তন',
+  newNameLabel: 'নতুন নাম',
+  saveNameSubmit: 'নাম সংরক্ষণ করুন',
+
+  uploadModalLockerTitle: 'প্রাইভেট লকারে আপলোড করুন',
+  uploadModalCloudTitle: 'ফ্ল্যাশ ক্লাউডে আপলোড করুন',
+  lockerDestinationLabel: 'লকারের ফোল্ডার',
+  destinationFolderLabel: 'গন্তব্য ফোল্ডার',
+  chooseExisting: 'আগের ফোল্ডার বাছাই',
+  newFolderPlaceholder: 'নতুন ফোল্ডারের নাম লিখুন...',
+  lockerVaultRoot: 'লকার ভল্ট (মূল)',
+  dropFilesPrompt: 'ছবি, ভিডিও বা ডকুমেন্ট এখানে ছাড়ুন',
+  maxUploadSubtitle: 'প্রতি ফাইল সর্বোচ্চ ৫০ MB · ছবি ও ভিডিও গ্যালারিতে দেখাবে',
+  maxUploadWarning: '৫০ MB-এর বেশি বড় ফাইল আপলোড করা হবে না।',
+  chooseFilesBtn: 'ফাইল বাছাই করুন',
+  finalizing: 'সম্পন্ন হচ্ছে...',
+  uploadingLabel: 'আপলোড হচ্ছে...',
+  chooseOneFileError: 'আপলোডের জন্য অন্তত একটি ফাইল বাছাই করুন।',
+  couldNotCreateFolder: 'ফোল্ডার তৈরি করা যায়নি',
+  uploadFailed: 'আপলোড ব্যর্থ হয়েছে',
+
+  previewUnavailableImg: 'এই মুহূর্তে ছবির প্রিভিউ লোড করা যায়নি।',
+  retryPreview: 'আবার চেষ্টা করুন',
+  previewUnavailableDoc: 'এই ফাইল ফরম্যাটের প্রিভিউ দেখানো যাচ্ছে না। দেখতে ফাইলটি ডাউনলোড করুন।',
+  downloadFileBtn: 'ফাইল ডাউনলোড করুন',
+
+  moveOutOfLockerTitle: 'লকার থেকে সরান',
+  transferToFolderTitle: 'ফোল্ডারে স্থানান্তর করুন',
+  transferLockerSubtitle: 'প্রাইভেট লকার -> একটি সাধারণ ফোল্ডার বাছাই করুন',
+  currentFolderPrefix: 'বর্তমান ফোল্ডার:',
+  unassigned: 'নির্ধারিত নয়',
+  chooseDestFolder: 'গন্তব্য ফোল্ডার বাছাই করুন',
+  hideNewFolder: 'নতুন ফোল্ডার লুকান',
+  noUnlockedFolders: 'এখনো কোনো সাধারণ ফোল্ডার নেই। ফাইলটি সরাতে উপরে নতুন ফোল্ডার তৈরি করুন।',
+  currentBadge: 'বর্তমান',
+  movingBtn: 'সরানো হচ্ছে...',
+  transferringBtn: 'স্থানান্তর হচ্ছে...',
+  moveOutBtn: 'সরিয়ে নিন',
+  transferBtn: 'স্থানান্তর করুন',
+  errChooseUnlockedFolder: 'অনুগ্রহ করে একটি সাধারণ ফোল্ডার বাছাই বা তৈরি করুন।',
+  errChooseDiffFolder: 'অনুগ্রহ করে ভিন্ন একটি গন্তব্য ফোল্ডার বাছাই করুন।',
+  errCouldNotTransfer: 'ফাইল স্থানান্তর করা যায়নি',
+
+  createLockerPinTitle: 'লকার পিন তৈরি করুন',
+  unlockPrivateLockerTitle: 'প্রাইভেট লকার আনলক করুন',
+  setupPinDesc: 'নিচের ফ্ল্যাশ ক্লাউড কিপ্যাড দিয়ে ৬-অক্ষরের গোপন পিন সেট করুন।',
+  unlockPinDesc: 'নিচের কিপ্যাড ব্যবহার করে আপনার ৬-অক্ষরের লকার পিন দিন।',
+  sixCharPinLabel: '৬-অক্ষরের পিন',
+  confirmPinLabel: 'পুনরায় ৬-অক্ষরের পিন দিন',
+  keypadBrand: 'ফ্ল্যাশ ক্লাউড কিপ্যাড',
+  clearBtn: 'মুছুন',
+  checkingBtn: 'যাচাই হচ্ছে...',
+  setPinAndOpenBtn: 'পিন সেট করে খুলুন',
+  unlockVaultBtn: 'ভল্ট আনলক করুন',
+  pinMismatchError: 'দুটি পিন মেলেনি। একই ৬-অক্ষরের পিন দুবার লিখুন।',
+  tooManyAttemptsError: 'অনেকবার ভুল পিন দেওয়া হয়েছে। অনুগ্রহ করে ৩০ সেকেন্ড পর আবার চেষ্টা করুন।',
+  incorrectPinError: 'ভুল পিন। আপনার ৬-অক্ষরের লকার পিনটি দিন।',
+  unableToVerifyPin: 'লকার পিন যাচাই করা যায়নি।',
+
+  helplineTitle: 'ফ্ল্যাশ ক্লাউড হেল্পলাইন',
+  emailSentTitle: 'ইমেইল সফলভাবে পাঠানো হয়েছে',
+  sendAnotherMessage: 'আরেকটি বার্তা পাঠান',
+  helplineEmailToLabel: 'হেল্পলাইন ইমেইল (প্রাপক)',
+  fromGmailLabel: 'প্রেরক (আপনার Gmail):',
+  signInToSendDirect: 'সরাসরি ফ্ল্যাশ ক্লাউড থেকে পাঠাতে আপনার Gmail দিয়ে সাইন ইন করুন, অথবা নিচ থেকে ইমেইল অ্যাপ খুলুন।',
+  confirmSendTitle: 'এই ইমেইলটি পাঠাতে নিশ্চিত করুন',
+  subjectLabel: 'বিষয়',
+  subjectPlaceholder: 'সংক্ষিপ্ত বিষয় লিখুন...',
+  yourMessageLabel: 'আপনার বার্তা',
+  messagePlaceholder: 'আপনার সমস্যাটি এখানে লিখুন...',
+  sendingBtn: 'পাঠানো হচ্ছে...',
+  confirmAndSendBtn: 'নিশ্চিত করে পাঠান',
+  sendEmailBtn: 'ইমেইল পাঠান',
+  openEmailAppBtn: 'ইমেইল অ্যাপ খুলুন',
+  writeMessageError: 'পাঠানোর আগে অনুগ্রহ করে আপনার বার্তাটি লিখুন।',
+  sendEmailError: 'এই মুহূর্তে ইমেইল পাঠানো যায়নি।',
+  defaultHelplineSubject: 'ফ্ল্যাশ ক্লাউড হেল্পলাইন সহায়তা',
+
+  suspendedBadge: 'স্থগিত',
+  accountSuspendedTitle: 'অ্যাকাউন্ট স্থগিত করা হয়েছে',
+  accountSuspendedDesc: 'অ্যাডমিনিস্ট্রেটর আপনার ফ্ল্যাশ ক্লাউড অ্যাক্সেস স্থগিত করেছেন। এই অ্যাকাউন্টের জন্য আপলোড, ডাউনলোড এবং ড্রাইভ অ্যাক্সেস বন্ধ রয়েছে।',
+  suspendedOnLabel: 'স্থগিতের তারিখ',
+  supportMailLabel: 'সহায়তা ইমেইল',
+  contactHelplineBtn: 'হেল্পলাইনে যোগাযোগ করুন',
+  appealNotePrefix: 'আপনার অ্যাকাউন্ট পুনরায় চালুর জন্য সরাসরি যোগাযোগ করুন:',
+};
+
+const DICTIONARY: Record<AppLanguage, Translations> = {
+  en: EN,
+  bn: BN,
+};
+
+interface LanguageContextValue {
+  lang: AppLanguage;
+  setLang: (next: AppLanguage) => void;
+  t: Translations;
+}
+
+const LanguageContext = createContext<LanguageContextValue>({
+  lang: 'en',
+  setLang: () => {},
+  t: EN,
+});
+
+function readStoredLanguage(): AppLanguage {
+  if (typeof window === 'undefined') return 'en';
+  try {
+    const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    return raw === 'bn' ? 'bn' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+export function LanguageProvider({ children }: { children: React.ReactNode }) {
+  const [lang, setLangState] = useState<AppLanguage>(readStoredLanguage);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+    }
+    try {
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
+    } catch {
+      // ignore storage errors
+    }
+  }, [lang]);
+
+  return (
+    <LanguageContext.Provider value={{ lang, setLang: setLangState, t: DICTIONARY[lang] }}>
+      {children}
+    </LanguageContext.Provider>
+  );
+}
+
+export function useLanguage(): LanguageContextValue {
+  return useContext(LanguageContext);
+}
+
+interface LanguageToggleProps {
+  variant?: 'light' | 'onPurple' | 'sidebar';
+  className?: string;
+}
+
+export function LanguageToggle({ variant = 'light', className = '' }: LanguageToggleProps) {
+  const { lang, setLang, t } = useLanguage();
+
+  if (variant === 'onPurple') {
+    return (
+      <div
+        role="group"
+        aria-label={t.languageLabel}
+        data-testid="language-toggle"
+        className={`inline-flex items-center p-0.5 rounded-full bg-white/15 border border-white/25 backdrop-blur-xs shrink-0 ${className}`}
+      >
+        <button
+          type="button"
+          onClick={() => setLang('en')}
+          aria-pressed={lang === 'en'}
+          data-testid="lang-btn-en"
+          className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            lang === 'en' ? 'bg-white text-[#5423B8] shadow-xs' : 'text-white/90 hover:text-white'
+          }`}
+        >
+          EN
+        </button>
+        <button
+          type="button"
+          onClick={() => setLang('bn')}
+          aria-pressed={lang === 'bn'}
+          data-testid="lang-btn-bn"
+          className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            lang === 'bn' ? 'bg-white text-[#5423B8] shadow-xs' : 'text-white/90 hover:text-white'
+          }`}
+        >
+          বাংলা
+        </button>
+      </div>
+    );
+  }
+
+  if (variant === 'sidebar') {
+    return (
+      <div
+        role="group"
+        aria-label={t.languageLabel}
+        data-testid="sidebar-language-toggle"
+        className={`grid grid-cols-2 gap-1 p-1 rounded-full bg-white border border-[#DFD5FA] shadow-xs ${className}`}
+      >
+        <button
+          type="button"
+          onClick={() => setLang('en')}
+          aria-pressed={lang === 'en'}
+          data-testid="sidebar-lang-en"
+          className={`py-1.5 px-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            lang === 'en'
+              ? 'bg-[#5423B8] text-white shadow-xs'
+              : 'text-[#4338CA] hover:bg-[#F5F1FF]'
+          }`}
+        >
+          English
+        </button>
+        <button
+          type="button"
+          onClick={() => setLang('bn')}
+          aria-pressed={lang === 'bn'}
+          data-testid="sidebar-lang-bn"
+          className={`py-1.5 px-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            lang === 'bn'
+              ? 'bg-[#5423B8] text-white shadow-xs'
+              : 'text-[#4338CA] hover:bg-[#F5F1FF]'
+          }`}
+        >
+          বাংলা
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="group"
+      aria-label={t.languageLabel}
+      data-testid="language-toggle"
+      className={`inline-flex items-center p-0.5 rounded-full bg-[#F3EEFE] border border-[#DFD5FA] shrink-0 ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => setLang('en')}
+        aria-pressed={lang === 'en'}
+        data-testid="lang-btn-en"
+        className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+          lang === 'en'
+            ? 'bg-[#5423B8] text-white shadow-xs'
+            : 'text-[#4338CA] hover:text-[#1E1B4B]'
+        }`}
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        onClick={() => setLang('bn')}
+        aria-pressed={lang === 'bn'}
+        data-testid="lang-btn-bn"
+        className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+          lang === 'bn'
+            ? 'bg-[#5423B8] text-white shadow-xs'
+            : 'text-[#4338CA] hover:text-[#1E1B4B]'
+        }`}
+      >
+        বাংলা
+      </button>
+    </div>
+  );
+}
+
+export function localizeValidationError(lang: AppLanguage, message?: string): string | undefined {
+  if (!message) return undefined;
+  if (lang === 'en') return message;
+  const lower = message.toLowerCase();
+  if (lower.includes('username')) {
+    return message.includes('60')
+      ? 'ইউজারনেম সর্বোচ্চ ৬০ অক্ষরের মধ্যে হতে হবে।'
+      : 'অনুগ্রহ করে একটি ইউজারনেম লিখুন।';
+  }
+  if (lower.includes('phone')) {
+    return lower.includes('valid')
+      ? 'সঠিক ফোন নম্বর লিখুন (যেমন +880 1711-000111)।'
+      : 'অনুগ্রহ করে আপনার ফোন নম্বর লিখুন।';
+  }
+  return message;
+}
+
+export function localizeLockerPinError(lang: AppLanguage, message: string): string {
+  if (lang === 'en') return message;
+  const lower = message.toLowerCase();
+  if (lower.includes('space')) {
+    return 'লকার পিনে কোনো ফাঁকা জায়গা (স্পেস) ব্যবহার করা যাবে না।';
+  }
+  if (lower.includes('exact') || lower.includes('6')) {
+    return 'লকার পিন অবশ্যই ঠিক ৬ অক্ষরের হতে হবে।';
+  }
+  return message;
+}
+
+export function formatDeleteTitle(lang: AppLanguage, name: string, permanent = false): string {
+  if (lang === 'bn') {
+    return permanent ? `"${name}" স্থায়ীভাবে মুছবেন?` : `"${name}" মুছে ফেলবেন?`;
+  }
+  return permanent ? `Permanently delete "${name}"?` : `Delete "${name}"?`;
+}
+
+export function formatSearchResultsLabel(lang: AppLanguage, query: string): string {
+  return lang === 'bn' ? `"${query}"-এর ফলাফল` : `Showing results for "${query}"`;
+}
+
+export function formatLockerActionContext(
+  lang: AppLanguage,
+  hasPin: boolean,
+  action: 'lock' | 'unlock',
+  itemName: string
+): string {
+  if (lang === 'bn') {
+    if (!hasPin) {
+      return `"${itemName}" প্রাইভেট ভল্টে নেওয়ার আগে ৬-অক্ষরের একটি লকার পিন তৈরি করুন।`;
+    }
+    return action === 'lock'
+      ? `"${itemName}" প্রাইভেট লকারে নিতে আপনার ৬-অক্ষরের লকার পিন দিন।`
+      : `"${itemName}" প্রাইভেট লকার থেকে বের করতে আপনার ৬-অক্ষরের লকার পিন দিন।`;
+  }
+  if (!hasPin) {
+    return `Create a 6-character Locker PIN before moving "${itemName}" to your private vault.`;
+  }
+  return action === 'lock'
+    ? `Enter your 6-character Locker PIN to transfer "${itemName}" to Private Locker.`
+    : `Enter your 6-character Locker PIN to transfer "${itemName}" out of Private Locker.`;
+}

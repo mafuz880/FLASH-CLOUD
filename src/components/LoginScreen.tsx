@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Phone,
   User as UserIcon,
@@ -9,14 +9,15 @@ import {
   Image as ImageIcon,
   ArrowUpRight,
   Lock,
-  CheckCircle2,
   LifeBuoy,
   Copy,
   Check,
   Database,
+  RotateCcw,
 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { CloudUploadMark, FlashCloudLogoIcon } from './BrandMark';
+import { FlashCloudLogoIcon } from './BrandMark';
+import { LanguageToggle, localizeValidationError, useLanguage } from '../i18n/LanguageContext';
 import { validateLoginProfile, type FormattedSupabaseAuthError } from '../utils/cloudLogic';
 
 interface LoginScreenProps {
@@ -33,6 +34,9 @@ interface LoginScreenProps {
   onOpenSetupGuide?: () => void;
 }
 
+type OrbitNodeKey = 'folders' | 'gallery' | 'locker';
+
+const ORBIT_ORDER: OrbitNodeKey[] = ['folders', 'gallery', 'locker'];
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 export function LoginScreen({
@@ -48,6 +52,7 @@ export function LoginScreen({
   onOpenHelpline,
   onOpenSetupGuide,
 }: LoginScreenProps) {
+  const { lang, t } = useLanguage();
   const isSupabaseActive = supabaseStatus?.configured ?? supabaseConfigured;
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [username, setUsername] = useState('');
@@ -55,7 +60,29 @@ export function LoginScreen({
   const [focusedField, setFocusedField] = useState<'username' | 'phone' | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; phone?: string }>({});
   const [copiedOrigin, setCopiedOrigin] = useState(false);
+  const [activeOrbit, setActiveOrbit] = useState<OrbitNodeKey>('folders');
+  const orbitPauseUntilRef = useRef<number>(0);
   const shouldReduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (shouldReduceMotion) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() < orbitPauseUntilRef.current) return;
+      setActiveOrbit((prev) => {
+        const idx = ORBIT_ORDER.indexOf(prev);
+        return ORBIT_ORDER[(idx + 1) % ORBIT_ORDER.length];
+      });
+    }, 3600);
+    return () => window.clearInterval(timer);
+  }, [shouldReduceMotion]);
+
+  const selectOrbit = (next: OrbitNodeKey, pauseMs = 7500) => {
+    setActiveOrbit(next);
+    orbitPauseUntilRef.current = Date.now() + pauseMs;
+  };
+
+  const displayedUsernameError = localizeValidationError(lang, fieldErrors.username);
+  const displayedPhoneError = localizeValidationError(lang, fieldErrors.phone);
 
   const handleCopyCurrentOrigin = async () => {
     const origin =
@@ -96,14 +123,14 @@ export function LoginScreen({
   };
 
   return (
-    <div className="min-h-screen w-full bg-white text-[#1E1B4B] grid grid-cols-1 lg:grid-cols-[1.08fr_0.92fr] overflow-x-hidden">
-      {/* Left Showcase Column (Desktop 1024px+) */}
+    <div className="min-h-screen w-full bg-[#F6F2FF] text-[#1E1B4B] grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] overflow-x-hidden">
+      {/* Left Brand Showcase Column (Desktop 1024px+) */}
       <section
-        aria-label="Flash Cloud overview"
-        className="hidden lg:flex relative flex-col justify-between bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] text-white px-12 xl:px-16 py-10 overflow-hidden select-none"
+        aria-label="Flash Cloud showcase"
+        className="hidden lg:flex relative flex-col justify-between bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] text-white px-10 xl:px-14 py-9 overflow-hidden select-none"
       >
         <div
-          className="pointer-events-none absolute inset-0 opacity-[0.14]"
+          className="pointer-events-none absolute inset-0 opacity-[0.12]"
           style={{
             backgroundImage:
               'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.65) 1px, transparent 0)',
@@ -132,7 +159,7 @@ export function LoginScreen({
           aria-hidden="true"
         />
 
-        {/* Top Brand Header */}
+        {/* Top Brand Wordmark */}
         <motion.div
           initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -142,163 +169,379 @@ export function LoginScreen({
           <FlashCloudLogoIcon className="w-9 h-9 text-white shrink-0" />
           <div className="h-6 w-px bg-white/30" aria-hidden="true" />
           <span className="text-lg font-extrabold tracking-wide uppercase whitespace-nowrap">
-            FLASH CLOUD
+            {t.brandName}
           </span>
         </motion.div>
 
-        {/* Center Editorial Headline + Animated Cloud Vault Stage */}
-        <div className="relative z-10 my-auto py-8 max-w-xl">
+        {/* Hero Headline, Value Subheadline & 3-Layer Vault Preview Stage */}
+        <div className="relative z-10 my-auto py-6 max-w-xl">
           <motion.h1
             initial={shouldReduceMotion ? false : { opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.08, ease: EASE_OUT_EXPO }}
-            className="text-3xl xl:text-[40px] font-extrabold leading-[1.14] tracking-tight text-white [text-wrap:balance]"
+            className="text-3xl xl:text-[40px] font-extrabold leading-[1.16] tracking-tight text-white [text-wrap:balance]"
           >
-            Your personal cloud vault, built around folders.
+            {t.loginHeroHeadline}
           </motion.h1>
-
           <motion.p
             initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.14, ease: EASE_OUT_EXPO }}
-            className="mt-4 text-[15px] leading-relaxed text-purple-100/90 max-w-lg"
+            className="mt-3.5 text-sm xl:text-[15px] text-purple-100/90 leading-relaxed max-w-lg"
           >
-            Store photos, videos, and documents inside structured folders with instant gallery
-            previews, safe trash recovery, and one-account username protection.
+            {t.loginHeroSubheadline}
           </motion.p>
 
-          {/* Animated Vault Preview Stage */}
+          {/* Interactive Vault Orbital Controls & Stage */}
           <motion.div
-            initial={shouldReduceMotion ? false : { opacity: 0, y: 20 }}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.22, ease: EASE_OUT_EXPO }}
-            className="mt-10 relative h-[260px] w-full max-w-[500px]"
-            aria-hidden="true"
+            transition={{ duration: 0.55, delay: 0.18, ease: EASE_OUT_EXPO }}
+            className="mt-7"
           >
-            <motion.svg
-              viewBox="0 0 360 240"
-              fill="none"
-              className="absolute inset-0 w-full h-full pointer-events-none opacity-35"
-              animate={shouldReduceMotion ? undefined : { rotate: [0, 360] }}
-              transition={{ duration: 48, repeat: Infinity, ease: 'linear' }}
+            {/* Interactive 3-Node Orbital Selector */}
+            <div
+              role="tablist"
+              aria-label="Vault preview showcase"
+              data-testid="desktop-orbit-tabs"
+              className="inline-flex items-center gap-1 p-1 rounded-full bg-white/12 border border-white/20 backdrop-blur-sm"
             >
-              <circle
-                cx="180"
-                cy="120"
-                r="102"
-                stroke="rgba(255,255,255,0.35)"
-                strokeWidth="1"
-                strokeDasharray="5 7"
-              />
-            </motion.svg>
+              {(
+                [
+                  { id: 'folders', label: t.orbitFoldersTab, Icon: Folder },
+                  { id: 'gallery', label: t.orbitGalleryTab, Icon: ImageIcon },
+                  { id: 'locker', label: t.orbitLockerTab, Icon: Lock },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const isSelected = activeOrbit === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => selectOrbit(id)}
+                    onMouseEnter={() => selectOrbit(id)}
+                    className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      isSelected ? 'text-[#43189C]' : 'text-purple-100 hover:text-white'
+                    }`}
+                  >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="desktop-orbit-pill"
+                        transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+                        className="absolute inset-0 rounded-full bg-white shadow-sm"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                    <span className="relative z-10">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-            <motion.div
-              animate={
-                shouldReduceMotion
-                  ? undefined
-                  : { y: [0, -7, 0], rotate: [-2.5, -1.5, -2.5] }
-              }
-              transition={{ duration: 5.5, repeat: Infinity, ease: 'easeInOut' }}
-              className="absolute left-0 top-4 w-[210px] rounded-2xl bg-white/12 backdrop-blur-md border border-white/20 p-4 shadow-[0_18px_40px_rgba(24,7,68,0.28)]"
-            >
-              <div className="flex items-center justify-between text-purple-100">
-                <span className="text-xs font-semibold tracking-tight">Gallery Stream</span>
-                <ImageIcon className="w-4 h-4 text-purple-200" />
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-1.5">
-                <div className="h-11 rounded-lg bg-white/20" />
-                <div className="h-11 rounded-lg bg-white/30" />
-                <div className="h-11 rounded-lg bg-white/15" />
-              </div>
-              <div className="mt-2.5 flex items-center justify-between text-[11px] text-purple-100/80 tabular-nums">
-                <span>Photos & Videos</span>
-                <span>HD</span>
-              </div>
-            </motion.div>
-
-            <motion.div
-              animate={shouldReduceMotion ? undefined : { y: [0, -10, 0] }}
-              transition={{ duration: 4.8, repeat: Infinity, ease: 'easeInOut', delay: 0.4 }}
-              className="absolute left-28 top-12 z-20 w-[240px] rounded-2xl bg-white text-[#1E1B4B] p-5 shadow-[0_24px_54px_rgba(19,6,56,0.35)] border border-white/80"
-            >
-              <div className="flex items-center justify-between">
-                <div className="w-11 h-11 rounded-xl bg-[#F4EFFE] flex items-center justify-center text-[#5423B8]">
-                  <Folder className="w-6 h-6 fill-[#6D38E8] text-[#5423B8]" />
-                </div>
-                <span className="text-[11px] font-mono font-medium text-[#5423B8] tabular-nums">
-                  SYNCED
-                </span>
-              </div>
-              <div className="mt-4">
-                <div className="text-sm font-bold text-[#1E1B4B]">Design Assets</div>
-                <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 tabular-nums">
-                  <span>14 items</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Updated today</span>
-                </div>
-              </div>
-              <div className="mt-3.5 h-1.5 w-full rounded-full bg-[#EFE9FE] overflow-hidden">
-                <motion.div
-                  className="h-full rounded-full bg-gradient-to-r from-[#5423B8] to-[#7C4DFF]"
-                  initial={{ scaleX: 0.25, originX: 0 }}
-                  animate={
-                    shouldReduceMotion
-                      ? { scaleX: 0.82 }
-                      : { scaleX: [0.35, 0.85, 0.65, 0.85] }
-                  }
-                  transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+            {/* 3-Position Interactive Orbital Flow Stage */}
+            <div className="mt-5 relative h-[238px] w-full max-w-[520px]">
+              {/* Dual Opposing Orbital Rings (GPU Transform Only) */}
+              <motion.svg
+                viewBox="0 0 420 220"
+                fill="none"
+                className="absolute inset-0 w-full h-full pointer-events-none opacity-45"
+                animate={shouldReduceMotion ? undefined : { rotate: 360 }}
+                transition={{ duration: 42, repeat: Infinity, ease: 'linear' }}
+                aria-hidden="true"
+              >
+                <ellipse
+                  cx="210"
+                  cy="110"
+                  rx="168"
+                  ry="84"
+                  stroke="rgba(255,255,255,0.45)"
+                  strokeWidth="1.2"
+                  strokeDasharray="6 8"
                 />
-              </div>
-            </motion.div>
+              </motion.svg>
+              <motion.svg
+                viewBox="0 0 420 220"
+                fill="none"
+                className="absolute inset-0 w-full h-full pointer-events-none opacity-30"
+                animate={shouldReduceMotion ? undefined : { rotate: -360 }}
+                transition={{ duration: 58, repeat: Infinity, ease: 'linear' }}
+                aria-hidden="true"
+              >
+                <circle
+                  cx="210"
+                  cy="110"
+                  r="96"
+                  stroke="rgba(233,213,255,0.5)"
+                  strokeWidth="1"
+                  strokeDasharray="3 7"
+                />
+              </motion.svg>
 
-            <motion.div
-              animate={
-                shouldReduceMotion
-                  ? undefined
-                  : { y: [0, 7, 0], rotate: [2, 1, 2] }
-              }
-              transition={{ duration: 6.2, repeat: Infinity, ease: 'easeInOut', delay: 0.8 }}
-              className="absolute right-0 bottom-3 z-30 w-[205px] rounded-2xl bg-[#270B63]/90 backdrop-blur-md border border-white/20 p-4 text-white shadow-[0_18px_40px_rgba(14,4,44,0.35)]"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                  <CloudUploadMark className="w-5 h-5 text-white" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate">Direct Cloud Upload</div>
-                  <div className="text-[11px] text-purple-200/85 truncate flex items-center gap-1 mt-0.5">
-                    <Lock className="w-3 h-3 shrink-0" />
-                    <span>1-to-1 handle lock</span>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
+              {ORBIT_ORDER.map((nodeKey) => {
+                const activeIdx = ORBIT_ORDER.indexOf(activeOrbit);
+                const nodeIdx = ORBIT_ORDER.indexOf(nodeKey);
+                const slot = (nodeIdx - activeIdx + ORBIT_ORDER.length) % ORBIT_ORDER.length;
+                const isFront = slot === 0;
+
+                const orbitPose =
+                  slot === 0
+                    ? { x: 112, y: 12, scale: 1, rotate: 0, opacity: 1, zIndex: 30 }
+                    : slot === 1
+                    ? { x: 288, y: 46, scale: 0.82, rotate: 5, opacity: 0.88, zIndex: 20 }
+                    : { x: 0, y: 40, scale: 0.82, rotate: -5, opacity: 0.88, zIndex: 20 };
+
+                return (
+                  <motion.button
+                    key={nodeKey}
+                    type="button"
+                    onClick={() => selectOrbit(nodeKey)}
+                    aria-label={
+                      nodeKey === 'folders'
+                        ? t.loginStageMyFolders
+                        : nodeKey === 'gallery'
+                        ? t.loginStageGallery
+                        : t.loginStageCloudUpload
+                    }
+                    initial={false}
+                    animate={orbitPose}
+                    whileHover={
+                      shouldReduceMotion
+                        ? undefined
+                        : isFront
+                        ? { y: 8 }
+                        : { scale: 0.87, opacity: 1 }
+                    }
+                    transition={{ duration: 0.62, ease: EASE_OUT_EXPO }}
+                    style={{ zIndex: orbitPose.zIndex }}
+                    className={`absolute top-0 left-0 text-left w-[256px] rounded-2xl p-5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                      isFront
+                        ? 'bg-white text-[#1E1B4B] shadow-[0_26px_56px_rgba(17,4,52,0.38)] border border-white'
+                        : 'bg-[#2B0E6E]/80 text-white backdrop-blur-md border border-white/25 shadow-[0_16px_36px_rgba(17,4,52,0.28)]'
+                    }`}
+                  >
+                    {nodeKey === 'folders' && (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                              isFront
+                                ? 'bg-[#F4EFFE] text-[#5423B8]'
+                                : 'bg-white/15 text-white'
+                            }`}
+                          >
+                            <Folder
+                              className={`w-5 h-5 ${
+                                isFront ? 'fill-[#6D38E8] text-[#5423B8]' : 'text-white'
+                              }`}
+                            />
+                          </div>
+                          <span
+                            className={`text-[11px] font-mono font-semibold tabular-nums ${
+                              isFront ? 'text-[#5423B8]' : 'text-purple-200'
+                            }`}
+                          >
+                            SYNCED
+                          </span>
+                        </div>
+                        <div className="mt-3.5">
+                          <div className="text-sm font-bold">{t.loginStageMyFolders}</div>
+                          <div
+                            className={`mt-1 text-xs tabular-nums ${
+                              isFront ? 'text-slate-500' : 'text-purple-200/80'
+                            }`}
+                          >
+                            {t.loginStageSampleItems}
+                          </div>
+                        </div>
+                        <div
+                          className={`mt-3.5 h-1.5 w-full rounded-full overflow-hidden ${
+                            isFront ? 'bg-[#EFE9FE]' : 'bg-white/15'
+                          }`}
+                        >
+                          <motion.div
+                            className={`h-full rounded-full ${
+                              isFront
+                                ? 'bg-gradient-to-r from-[#5423B8] to-[#7C4DFF]'
+                                : 'bg-white/75'
+                            }`}
+                            initial={{ scaleX: 0.25, originX: 0 }}
+                            animate={
+                              shouldReduceMotion
+                                ? { scaleX: 0.85 }
+                                : isFront
+                                ? { scaleX: [0.22, 0.92, 0.7, 0.92] }
+                                : { scaleX: 0.55 }
+                            }
+                            transition={{
+                              duration: isFront ? 2.6 : 0.4,
+                              repeat: isFront && !shouldReduceMotion ? Infinity : 0,
+                              ease: 'easeInOut',
+                            }}
+                          />
+                        </div>
+                        <div
+                          className={`mt-3 pt-2.5 border-t flex items-center justify-between text-[11px] ${
+                            isFront
+                              ? 'border-slate-100 text-slate-500'
+                              : 'border-white/15 text-purple-200/80'
+                          }`}
+                        >
+                          <span>{t.loginStageSubfoldersHint}</span>
+                          <ShieldCheck
+                            className={`w-3.5 h-3.5 ${
+                              isFront ? 'text-[#5423B8]' : 'text-purple-200'
+                            }`}
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    {nodeKey === 'gallery' && (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                              isFront
+                                ? 'bg-[#F4EFFE] text-[#5423B8]'
+                                : 'bg-white/15 text-white'
+                            }`}
+                          >
+                            <ImageIcon className="w-5 h-5" />
+                          </div>
+                          <span
+                            className={`text-[11px] font-mono font-semibold ${
+                              isFront ? 'text-[#5423B8]' : 'text-purple-200'
+                            }`}
+                          >
+                            HD
+                          </span>
+                        </div>
+                        <div className="mt-3.5">
+                          <div className="text-sm font-bold">{t.loginStageGallery}</div>
+                          <div
+                            className={`mt-1 text-xs ${
+                              isFront ? 'text-slate-500' : 'text-purple-200/80'
+                            }`}
+                          >
+                            {t.loginStagePhotosVideos}
+                          </div>
+                        </div>
+                        <div className="mt-3.5 grid grid-cols-3 gap-1.5">
+                          {[0, 1, 2].map((tile) => (
+                            <motion.div
+                              key={tile}
+                              animate={
+                                shouldReduceMotion || !isFront
+                                  ? { scale: 1, opacity: 1 }
+                                  : { scale: [0.94, 1.03, 1], opacity: [0.75, 1, 0.85] }
+                              }
+                              transition={{
+                                duration: 2.2,
+                                delay: tile * 0.22,
+                                repeat: isFront && !shouldReduceMotion ? Infinity : 0,
+                                ease: 'easeInOut',
+                              }}
+                              className={`h-12 rounded-lg border ${
+                                isFront
+                                  ? tile === 0
+                                    ? 'bg-gradient-to-br from-[#6D38E8] to-[#9B72FF] border-[#DFD5FA]'
+                                    : tile === 1
+                                    ? 'bg-gradient-to-br from-[#8B5CF6] to-[#C4B5FD] border-[#DFD5FA]'
+                                    : 'bg-gradient-to-br from-[#5423B8] to-[#7C4DFF] border-[#DFD5FA]'
+                                  : 'bg-white/20 border-white/15'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </>
+                    )}
+
+                    {nodeKey === 'locker' && (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                              isFront
+                                ? 'bg-[#F4EFFE] text-[#5423B8]'
+                                : 'bg-white/15 text-white'
+                            }`}
+                          >
+                            <Lock className="w-5 h-5" />
+                          </div>
+                          <span
+                            className={`text-[10px] font-mono font-semibold tracking-wider ${
+                              isFront ? 'text-[#5423B8]' : 'text-purple-200'
+                            }`}
+                          >
+                            {t.loginStagePinLabel}
+                          </span>
+                        </div>
+                        <div className="mt-3.5">
+                          <div className="text-sm font-bold">{t.loginStageCloudUpload}</div>
+                          <div
+                            className={`mt-1 text-xs ${
+                              isFront ? 'text-slate-500' : 'text-purple-200/80'
+                            }`}
+                          >
+                            {t.loginStagePrivateVault}
+                          </div>
+                        </div>
+                        <div className="mt-4 flex items-center gap-2">
+                          {[0, 1, 2, 3, 4, 5].map((dot) => (
+                            <motion.span
+                              key={dot}
+                              animate={
+                                shouldReduceMotion || !isFront
+                                  ? { scale: 1, opacity: 1 }
+                                  : { scale: [1, 1.38, 1], opacity: [0.45, 1, 0.45] }
+                              }
+                              transition={{
+                                duration: 1.8,
+                                delay: dot * 0.14,
+                                repeat: isFront && !shouldReduceMotion ? Infinity : 0,
+                                ease: 'easeInOut',
+                              }}
+                              className={`w-2.5 h-2.5 rounded-full ${
+                                isFront ? 'bg-[#5423B8]' : 'bg-white/75'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </motion.button>
+                );
+              })}
+            </div>
           </motion.div>
         </div>
 
-        {/* Bottom Unboxed Capability Strip */}
+        {/* Bottom 3 Numbered Trust & Capability Highlights */}
         <motion.div
           initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.28, ease: EASE_OUT_EXPO }}
-          className="relative z-10 pt-6 border-t border-white/15 grid grid-cols-3 gap-6 text-xs"
+          transition={{ duration: 0.5, delay: 0.26, ease: EASE_OUT_EXPO }}
+          className="relative z-10 pt-5 border-t border-white/20 grid grid-cols-3 gap-5"
         >
-          <div>
-            <div className="font-semibold text-white">01. Folder-First Vault</div>
-            <p className="mt-1 text-purple-100/75 leading-relaxed">
-              Every uploaded file stays organized inside folders.
+          <div className="pr-3">
+            <h2 className="text-xs font-bold text-white tracking-tight">{t.highlight1Title}</h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85">
+              {t.highlight1Desc}
             </p>
           </div>
-          <div>
-            <div className="font-semibold text-white">02. Trash Recovery</div>
-            <p className="mt-1 text-purple-100/75 leading-relaxed">
-              Restore deleted files or permanently erase anytime.
+          <div className="border-l border-white/20 pl-4 pr-2">
+            <h2 className="text-xs font-bold text-white tracking-tight">{t.highlight2Title}</h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85">
+              {t.highlight2Desc}
             </p>
           </div>
-          <div>
-            <div className="font-semibold text-white">03. Unique Identity</div>
-            <p className="mt-1 text-purple-100/75 leading-relaxed">
-              Each username stays locked to a single account.
+          <div className="border-l border-white/20 pl-4">
+            <h2 className="text-xs font-bold text-white tracking-tight">{t.highlight3Title}</h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85">
+              {t.highlight3Desc}
             </p>
           </div>
         </motion.div>
@@ -307,7 +550,7 @@ export function LoginScreen({
           viewBox="0 0 600 72"
           fill="none"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute bottom-0 left-0 w-full h-14 opacity-25"
+          className="pointer-events-none absolute bottom-0 left-0 w-full h-14 opacity-15"
           aria-hidden="true"
         >
           <path
@@ -318,39 +561,260 @@ export function LoginScreen({
       </section>
 
       {/* Right Interactive Sign-In Column */}
-      <main className="relative flex flex-col justify-between min-h-screen bg-white md:bg-[#F7F4FF] lg:bg-white">
-        {/* Compact Brand Bar for Mobile / Tablet (< 1024px) */}
-        <div className="lg:hidden bg-gradient-to-r from-[#5423B8] via-[#6532D8] to-[#7C4DFF] px-5 sm:px-8 py-3.5 text-white flex items-center justify-between shrink-0">
+      <main className="relative flex flex-col justify-between min-h-screen bg-[#F6F2FF]">
+        {/* Compact Brand Bar for Mobile / Tablet (< 1024px) with EN / বাংলা Switch */}
+        <div className="lg:hidden bg-gradient-to-r from-[#5423B8] via-[#6532D8] to-[#7C4DFF] px-4 sm:px-8 py-3.5 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 shrink-0">
             <FlashCloudLogoIcon className="w-7 h-7 text-white shrink-0" />
             <div className="h-5 w-px bg-white/35 shrink-0" aria-hidden="true" />
             <span className="text-base font-extrabold tracking-wide uppercase whitespace-nowrap">
-              FLASH CLOUD
+              {t.brandName}
             </span>
           </div>
-          <span className="hidden sm:inline text-xs text-purple-100/90 whitespace-nowrap">
-            Private Vault
-          </span>
+          <LanguageToggle variant="onPurple" />
         </div>
 
-        {/* Centered Auth Form Container */}
-        <div className="flex-1 flex items-center justify-center px-5 py-8 sm:px-10 md:py-12 lg:px-14 xl:px-20">
-          <motion.div
-            initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
+        {/* Desktop Top-Right Language Switcher */}
+        <div className="hidden lg:flex items-center justify-end px-8 pt-6">
+          <LanguageToggle variant="light" />
+        </div>
+
+        {/* Centered Elevated Login Card + Compact Mobile/Tablet Animated Showcase */}
+        <div className="flex-1 flex flex-col items-center justify-center px-4 py-5 sm:px-8 md:py-8 lg:px-10 xl:px-14">
+          {/* Compact Animated Vault Showcase for Phones & Tablets (< 1024px) */}
+          <motion.section
+            aria-label="Mobile vault orbital showcase"
+            data-testid="mobile-orbital-showcase"
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.42, ease: EASE_OUT_EXPO }}
-            className="w-full max-w-[440px] md:bg-white md:rounded-3xl md:border md:border-[#E7DFFB] md:p-9 md:shadow-[0_20px_56px_rgba(84,35,184,0.1)] lg:max-w-[420px] lg:bg-transparent lg:rounded-none lg:border-0 lg:p-0 lg:shadow-none"
+            transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
+            className="lg:hidden relative w-full max-w-[448px] mb-4 rounded-3xl bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] p-4 sm:p-5 text-white overflow-hidden shadow-[0_14px_34px_rgba(84,35,184,0.22)]"
           >
-            {/* Segmented Switcher: Log In (Existing Account) vs Create Account */}
+            {/* Subtle Rotating Orbital Halo Behind Mobile Stage */}
+            <motion.svg
+              viewBox="0 0 260 160"
+              fill="none"
+              className="pointer-events-none absolute -right-10 -top-10 w-52 h-40 opacity-35"
+              animate={shouldReduceMotion ? undefined : { rotate: 360 }}
+              transition={{ duration: 36, repeat: Infinity, ease: 'linear' }}
+              aria-hidden="true"
+            >
+              <circle
+                cx="130"
+                cy="80"
+                r="62"
+                stroke="rgba(255,255,255,0.55)"
+                strokeWidth="1.2"
+                strokeDasharray="5 6"
+              />
+            </motion.svg>
+
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <h1 className="text-sm sm:text-base font-extrabold tracking-tight leading-snug [text-wrap:balance]">
+                {t.loginHeroHeadline}
+              </h1>
+            </div>
+
+            {/* Touch-Friendly 3-Tab Orbital Selector (>= 42px touch target) */}
             <div
+              role="tablist"
+              aria-label="Vault features"
+              className="relative z-10 mt-3 grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/12 border border-white/20"
+            >
+              {(
+                [
+                  { id: 'folders', label: t.orbitFoldersTab, Icon: Folder },
+                  { id: 'gallery', label: t.orbitGalleryTab, Icon: ImageIcon },
+                  { id: 'locker', label: t.orbitLockerTab, Icon: Lock },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const isSelected = activeOrbit === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => selectOrbit(id)}
+                    className={`relative min-h-[40px] px-2 py-1.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      isSelected ? 'text-[#43189C]' : 'text-purple-100 hover:text-white'
+                    }`}
+                  >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="mobile-orbit-indicator"
+                        transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
+                        className="absolute inset-0 rounded-lg bg-white shadow-sm"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                    <span className="relative z-10">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Animated Spotlight Card */}
+            <div className="relative z-10 mt-3 min-h-[78px]">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={`mobile-${activeOrbit}-${lang}`}
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 10, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={shouldReduceMotion ? undefined : { opacity: 0, y: -10, scale: 0.97 }}
+                  transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+                  className="rounded-2xl bg-white text-[#1E1B4B] px-3.5 py-3 shadow-md"
+                >
+                  {activeOrbit === 'folders' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-[#F4EFFE] text-[#5423B8] flex items-center justify-center shrink-0">
+                            <Folder className="w-4 h-4 fill-[#6D38E8] text-[#5423B8]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold truncate">{t.loginStageMyFolders}</div>
+                            <div className="text-[11px] text-slate-500 truncate tabular-nums">
+                              {t.loginStageSampleItems}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono font-semibold text-[#5423B8] shrink-0">
+                          SYNCED
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#EFE9FE] overflow-hidden">
+                        <motion.div
+                          className="h-full rounded-full bg-gradient-to-r from-[#5423B8] to-[#7C4DFF]"
+                          initial={{ scaleX: 0.2, originX: 0 }}
+                          animate={
+                            shouldReduceMotion
+                              ? { scaleX: 0.85 }
+                              : { scaleX: [0.25, 0.92, 0.72, 0.92] }
+                          }
+                          transition={{
+                            duration: 2.6,
+                            repeat: shouldReduceMotion ? 0 : Infinity,
+                            ease: 'easeInOut',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {activeOrbit === 'gallery' && (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <ImageIcon className="w-4 h-4 text-[#5423B8] shrink-0" />
+                          <span className="text-xs font-bold truncate">{t.loginStageGallery}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 truncate">
+                          {t.loginStagePhotosVideos} · HD
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {[0, 1, 2].map((tile) => (
+                          <motion.div
+                            key={tile}
+                            animate={
+                              shouldReduceMotion
+                                ? { scale: 1 }
+                                : { scale: [0.92, 1.05, 1], opacity: [0.75, 1, 0.85] }
+                            }
+                            transition={{
+                              duration: 2,
+                              delay: tile * 0.2,
+                              repeat: shouldReduceMotion ? 0 : Infinity,
+                              ease: 'easeInOut',
+                            }}
+                            className={`w-9 h-10 rounded-lg border border-[#DFD5FA] ${
+                              tile === 0
+                                ? 'bg-gradient-to-br from-[#6D38E8] to-[#9B72FF]'
+                                : tile === 1
+                                ? 'bg-gradient-to-br from-[#8B5CF6] to-[#C4B5FD]'
+                                : 'bg-gradient-to-br from-[#5423B8] to-[#7C4DFF]'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeOrbit === 'locker' && (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-[#F4EFFE] text-[#5423B8] flex items-center justify-center shrink-0">
+                          <Lock className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate">
+                            {t.loginStageCloudUpload}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {t.loginStagePrivateVault}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {[0, 1, 2, 3, 4, 5].map((dot) => (
+                          <motion.span
+                            key={dot}
+                            animate={
+                              shouldReduceMotion
+                                ? { scale: 1 }
+                                : { scale: [1, 1.38, 1], opacity: [0.45, 1, 0.45] }
+                            }
+                            transition={{
+                              duration: 1.7,
+                              delay: dot * 0.14,
+                              repeat: shouldReduceMotion ? 0 : Infinity,
+                              ease: 'easeInOut',
+                            }}
+                            className="w-2 h-2 rounded-full bg-[#5423B8]"
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </motion.section>
+
+          <motion.div
+            initial={shouldReduceMotion ? false : 'hidden'}
+            animate="visible"
+            variants={{
+              hidden: { opacity: 0, y: 18 },
+              visible: {
+                opacity: 1,
+                y: 0,
+                transition: {
+                  duration: 0.44,
+                  ease: EASE_OUT_EXPO,
+                  staggerChildren: 0.055,
+                  delayChildren: 0.04,
+                },
+              },
+            }}
+            className="w-full max-w-[448px] bg-white rounded-3xl border border-[#E5DCFA] p-6 sm:p-8 lg:p-9 shadow-[0_20px_54px_rgba(84,35,184,0.09)]"
+          >
+            {/* Segmented Switcher: Log In vs Create Account */}
+            <motion.div
+              variants={{
+                hidden: { opacity: 0, y: 10 },
+                visible: { opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE_OUT_EXPO } },
+              }}
               role="tablist"
               aria-label="Account access mode"
               className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F3EEFE] border border-[#E5DCFA]"
             >
               {(
                 [
-                  { id: 'login', label: 'Log In' },
-                  { id: 'signup', label: 'Create Account' },
+                  { id: 'login', label: t.loginTab },
+                  { id: 'signup', label: t.signupTab },
                 ] as const
               ).map((tab) => {
                 const isActive = authMode === tab.id;
@@ -370,7 +834,7 @@ export function LoginScreen({
                     {isActive && (
                       <motion.span
                         layoutId="auth-mode-indicator"
-                        transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+                        transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
                         className="absolute inset-0 rounded-lg bg-white shadow-[0_2px_8px_rgba(84,35,184,0.1)]"
                         aria-hidden="true"
                       />
@@ -379,79 +843,49 @@ export function LoginScreen({
                   </button>
                 );
               })}
-            </div>
+            </motion.div>
 
-            {/* Dynamic Heading based on Mode */}
+            {/* Heading & Clear Reassuring Subtitle */}
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
-                key={authMode}
+                key={`${authMode}-${lang}`}
                 initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={shouldReduceMotion ? undefined : { opacity: 0, y: -6 }}
-                transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                className="mt-7"
+                transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                className="mt-6"
               >
-                <h2 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-[#1E1B4B] [text-wrap:balance]">
-                  {authMode === 'login' ? 'Welcome back' : 'Create your Flash Cloud'}
+                <h2 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#1E1B4B] [text-wrap:balance]">
+                  {authMode === 'login' ? t.welcomeBack : t.createAccountTitle}
                 </h2>
-                <p className="mt-2 text-sm text-slate-500 leading-relaxed">
-                  {authMode === 'login'
-                    ? 'Sign in with the Gmail linked to your existing Flash Cloud account to restore your vault automatically.'
-                    : 'Reserve a unique username and phone number, then link your Gmail account.'}
+                <p className="mt-1.5 text-xs sm:text-[13px] text-slate-600 leading-relaxed">
+                  {authMode === 'login' ? t.welcomeBackSub : t.createAccountSub}
                 </p>
               </motion.div>
             </AnimatePresence>
 
-            <form onSubmit={handleSubmit} className="mt-7 space-y-5" noValidate>
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
+              {/* Signup Fields Only When Creating New Account */}
               <AnimatePresence mode="wait" initial={false}>
-                {authMode === 'login' ? (
-                  <motion.div
-                    key="login-panel"
-                    initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={shouldReduceMotion ? undefined : { opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-                    className="space-y-3 py-2 border-y border-slate-100"
-                  >
-                    <div className="flex items-start gap-2.5 text-xs text-slate-600">
-                      <CheckCircle2 className="w-4 h-4 text-[#5423B8] shrink-0 mt-0.5" />
-                      <span>
-                        No need to re-type your username or phone—your saved profile loads after
-                        Gmail verification.
-                      </span>
-                    </div>
-                    <div className="flex items-start gap-2.5 text-xs text-slate-600">
-                      <CheckCircle2 className="w-4 h-4 text-[#5423B8] shrink-0 mt-0.5" />
-                      <span>
-                        All your folders, gallery photos, videos, favourites, and trash sync
-                        instantly.
-                      </span>
-                    </div>
-                  </motion.div>
-                ) : (
+                {authMode === 'signup' && (
                   <motion.div
                     key="signup-panel"
                     initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={shouldReduceMotion ? undefined : { opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-                    className="space-y-5"
+                    transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                    className="space-y-4"
                   >
                     {/* Username Field */}
                     <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label
-                          htmlFor="login-username"
-                          className="block text-xs font-semibold text-[#1E1B4B]"
-                        >
-                          Username
-                        </label>
-                        <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                          {username.trim().length}/60
-                        </span>
-                      </div>
+                      <label
+                        htmlFor="login-username"
+                        className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
+                      >
+                        {t.usernameLabel}
+                      </label>
                       <div
-                        className={`relative rounded-xl transition-shadow duration-200 ${
+                        className={`relative rounded-xl transition-shadow duration-150 ${
                           focusedField === 'username'
                             ? 'shadow-[0_0_0_3px_rgba(84,35,184,0.14)]'
                             : ''
@@ -476,21 +910,18 @@ export function LoginScreen({
                               setFieldErrors((prev) => ({ ...prev, username: undefined }));
                             }
                           }}
-                          placeholder="Enter a unique display username"
+                          placeholder={t.usernamePlaceholder}
                           maxLength={60}
                           autoComplete="username"
-                          className={`w-full pl-10 pr-4 py-3 rounded-xl border bg-[#FAF8FF] text-sm text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:bg-white transition-colors duration-150 ${
-                            fieldErrors.username
+                          className={`w-full pl-10 pr-4 py-2.5 rounded-xl border bg-[#FAF8FF] text-sm text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:bg-white transition-colors duration-150 ${
+                            displayedUsernameError
                               ? 'border-red-400 focus:border-red-500'
                               : 'border-[#DFD5FA] focus:border-[#5423B8]'
                           }`}
                         />
                       </div>
-                      <p className="mt-1.5 text-[11px] text-slate-500">
-                        Each username is reserved for one account only.
-                      </p>
                       <AnimatePresence initial={false}>
-                        {fieldErrors.username && (
+                        {displayedUsernameError ? (
                           <motion.p
                             initial={shouldReduceMotion ? false : { opacity: 0, y: -4 }}
                             animate={{ opacity: 1, y: 0 }}
@@ -500,8 +931,13 @@ export function LoginScreen({
                             role="alert"
                           >
                             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span>{fieldErrors.username}</span>
+                            <span>{displayedUsernameError}</span>
                           </motion.p>
+                        ) : (
+                          <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                            <Lock className="w-3 h-3 text-[#5423B8] shrink-0" />
+                            <span>{t.usernameClaimGuarantee}</span>
+                          </p>
                         )}
                       </AnimatePresence>
                     </div>
@@ -512,10 +948,10 @@ export function LoginScreen({
                         htmlFor="login-phone"
                         className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
                       >
-                        Phone Number
+                        {t.phoneLabel}
                       </label>
                       <div
-                        className={`relative rounded-xl transition-shadow duration-200 ${
+                        className={`relative rounded-xl transition-shadow duration-150 ${
                           focusedField === 'phone' ? 'shadow-[0_0_0_3px_rgba(84,35,184,0.14)]' : ''
                         }`}
                       >
@@ -538,18 +974,18 @@ export function LoginScreen({
                               setFieldErrors((prev) => ({ ...prev, phone: undefined }));
                             }
                           }}
-                          placeholder="+880 1711-000111"
+                          placeholder={t.phonePlaceholder}
                           maxLength={30}
                           autoComplete="tel"
-                          className={`w-full pl-10 pr-4 py-3 rounded-xl border bg-[#FAF8FF] text-sm text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:bg-white transition-colors duration-150 tabular-nums ${
-                            fieldErrors.phone
+                          className={`w-full pl-10 pr-4 py-2.5 rounded-xl border bg-[#FAF8FF] text-sm text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:bg-white transition-colors duration-150 tabular-nums ${
+                            displayedPhoneError
                               ? 'border-red-400 focus:border-red-500'
                               : 'border-[#DFD5FA] focus:border-[#5423B8]'
                           }`}
                         />
                       </div>
                       <AnimatePresence initial={false}>
-                        {fieldErrors.phone && (
+                        {displayedPhoneError && (
                           <motion.p
                             initial={shouldReduceMotion ? false : { opacity: 0, y: -4 }}
                             animate={{ opacity: 1, y: 0 }}
@@ -559,7 +995,7 @@ export function LoginScreen({
                             role="alert"
                           >
                             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span>{fieldErrors.phone}</span>
+                            <span>{displayedPhoneError}</span>
                           </motion.p>
                         )}
                       </AnimatePresence>
@@ -568,70 +1004,42 @@ export function LoginScreen({
                 )}
               </AnimatePresence>
 
-              {/* Supabase Connection & SQL Setup Checklist */}
+              {/* Conditional Supabase Connection Alert (Shown only when keys or SQL missing) */}
               {(!isSupabaseActive || schemaMissing) && (
                 <div
                   data-testid="supabase-setup-banner"
-                  className="rounded-xl bg-[#FAF8FF] border border-[#DFD5FA] px-3.5 py-3 text-xs text-[#1E1B4B] space-y-2.5"
+                  className="rounded-xl bg-[#FAF8FF] border border-[#DFD5FA] px-3.5 py-3 text-xs text-[#1E1B4B] space-y-2"
                 >
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-start gap-2.5">
-                      <Database className="w-4 h-4 text-[#5423B8] shrink-0 mt-0.5" />
-                      <span className="font-semibold leading-relaxed">
-                        {!isSupabaseActive
-                          ? 'Connect your Supabase project to activate Gmail Sign-In'
-                          : 'Database SQL setup required before Gmail Sign-In'}
-                      </span>
+                  <div className="flex items-start gap-2.5">
+                    <Database className="w-4 h-4 text-[#5423B8] shrink-0 mt-0.5" />
+                    <span className="font-semibold leading-relaxed">
+                      {!isSupabaseActive ? t.setupKeysMissingShort : t.setupSqlMissingShort}
+                    </span>
+                  </div>
+                  {onOpenSetupGuide && (
+                    <div className="ml-6">
+                      <button
+                        type="button"
+                        data-testid="open-setup-guide-banner-button"
+                        onClick={onOpenSetupGuide}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <Database className="w-3.5 h-3.5" />
+                        <span>{t.setupGuideButton}</span>
+                      </button>
                     </div>
-                  </div>
-                  <div className="ml-6 pt-2 border-t border-[#E5DCFA] space-y-1.5 text-[11px] text-slate-600 leading-relaxed">
-                    <p>
-                      Live status:{' '}
-                      <span className="font-semibold text-[#1E1B4B]">
-                        URL {supabaseStatus?.hasUrl ? 'Ready' : 'Missing'}
-                      </span>{' '}
-                      ·{' '}
-                      <span className="font-semibold text-[#1E1B4B]">
-                        Public Key {supabaseStatus?.hasKey ? 'Ready' : 'Missing'}
-                      </span>
-                      {isSupabaseActive && schemaMissing && (
-                        <>
-                          {' '}
-                          ·{' '}
-                          <span className="font-semibold text-red-700">SQL Tables Needed</span>
-                        </>
-                      )}
-                    </p>
-                    <p>
-                      {!isSupabaseActive
-                        ? 'Ensure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are enabled for Production in Vercel, click Redeploy, and run the SQL schema.'
-                        : 'Your Vercel keys are connected, but the Flash Cloud tables are not created in Supabase yet.'}
-                    </p>
-                    {onOpenSetupGuide && (
-                      <div className="pt-1">
-                        <button
-                          type="button"
-                          data-testid="open-setup-guide-banner-button"
-                          onClick={onOpenSetupGuide}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
-                        >
-                          <Database className="w-3.5 h-3.5" />
-                          <span>Open Setup Guide & Copy SQL</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
               )}
 
-              {/* Auth / Duplicate Username / Account Not Found Error Banner */}
+              {/* Auth Error Banner */}
               <AnimatePresence initial={false}>
                 {authError && (
                   <motion.div
                     initial={shouldReduceMotion ? false : { opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={shouldReduceMotion ? undefined : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+                    transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
                     className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-xs font-medium text-red-700 space-y-2"
                     role="alert"
                   >
@@ -656,12 +1064,12 @@ export function LoginScreen({
                               {copiedOrigin ? (
                                 <>
                                   <Check className="w-3 h-3" />
-                                  <span>Copied</span>
+                                  <span>{t.copied}</span>
                                 </>
                               ) : (
                                 <>
                                   <Copy className="w-3 h-3" />
-                                  <span>Copy URL</span>
+                                  <span>{t.copyUrlButton}</span>
                                 </>
                               )}
                             </button>
@@ -675,23 +1083,20 @@ export function LoginScreen({
                         onClick={() => switchMode('signup')}
                         className="ml-6 text-xs font-semibold text-[#5423B8] hover:underline cursor-pointer"
                       >
-                        Switch to Create Account →
+                        {t.switchToCreateAccountArrow}
                       </button>
                     )}
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              {/* Embedded Preview Iframe Notice -> Direct New-Tab Google OAuth Link */}
+              {/* Embedded Preview Iframe Fallback -> New-Tab Gmail OAuth */}
               {externalOAuthUrl && (
                 <div
                   data-testid="iframe-oauth-banner"
                   className="rounded-xl bg-[#FAF8FF] border border-[#DFD5FA] px-3.5 py-3 text-xs text-[#1E1B4B] space-y-2.5"
                 >
-                  <p className="leading-relaxed">
-                    Google Sign-In cannot load inside an embedded preview frame. Open Google Login in a
-                    full tab (or test directly on your deployed Vercel domain).
-                  </p>
+                  <p className="leading-relaxed">{t.iframeNotice}</p>
                   <div className="flex items-center gap-2 flex-wrap">
                     <a
                       href={externalOAuthUrl}
@@ -699,20 +1104,20 @@ export function LoginScreen({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                     >
-                      <span>Open Gmail Login in New Tab</span>
+                      <span>{t.openGmailNewTab}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </a>
                     <a
                       href="?autostart=1"
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DFD5FA] bg-white hover:bg-[#EFE9FE] text-[#5423B8] text-xs font-semibold transition-colors whitespace-nowrap"
                     >
-                      <span>Preview Workspace Demo</span>
+                      <span>{t.previewWorkspaceDemo}</span>
                     </a>
                   </div>
                 </div>
               )}
 
-              {/* Primary Submit CTA */}
+              {/* Primary Gmail CTA */}
               <div className="pt-1">
                 <motion.button
                   type="submit"
@@ -720,7 +1125,7 @@ export function LoginScreen({
                   whileHover={shouldReduceMotion || isSigningIn ? undefined : { y: -1.5 }}
                   whileTap={shouldReduceMotion || isSigningIn ? undefined : { scale: 0.985 }}
                   transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                  className="group relative w-full flex items-center justify-between py-3.5 px-5 rounded-full bg-[#5423B8] hover:bg-[#44199C] disabled:opacity-60 text-white text-sm font-semibold shadow-[0_12px_28px_rgba(84,35,184,0.28)] transition-colors duration-150 cursor-pointer overflow-hidden whitespace-nowrap"
+                  className="group relative w-full flex items-center justify-between py-3.5 px-5 rounded-full bg-[#5423B8] hover:bg-[#44199C] disabled:opacity-60 text-white text-sm font-semibold shadow-[0_12px_28px_rgba(84,35,184,0.24)] transition-colors duration-150 cursor-pointer overflow-hidden whitespace-nowrap"
                 >
                   <span
                     className="flash-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full"
@@ -732,9 +1137,7 @@ export function LoginScreen({
                       <>
                         <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                         <span>
-                          {authMode === 'login'
-                            ? 'Logging in with Gmail...'
-                            : 'Creating account with Gmail...'}
+                          {authMode === 'login' ? t.signingInGmail : t.creatingAccountGmail}
                         </span>
                       </>
                     ) : (
@@ -760,7 +1163,7 @@ export function LoginScreen({
                           </svg>
                         </span>
                         <span>
-                          {authMode === 'login' ? 'Log in with Gmail' : 'Create Account with Gmail'}
+                          {authMode === 'login' ? t.signInWithGmail : t.createAccountWithGmail}
                         </span>
                       </>
                     )}
@@ -773,56 +1176,117 @@ export function LoginScreen({
               </div>
 
               {/* Clean Text Switch Prompt */}
-              <div className="text-center text-xs text-slate-500">
+              <div className="text-center text-xs text-slate-500 pt-0.5">
                 {authMode === 'login' ? (
                   <>
-                    New to Flash Cloud?{' '}
+                    {t.newHerePrompt}{' '}
                     <button
                       type="button"
                       onClick={() => switchMode('signup')}
                       className="font-semibold text-[#5423B8] hover:underline cursor-pointer"
                     >
-                      Create an account
+                      {t.createAccountLink}
                     </button>
                   </>
                 ) : (
                   <>
-                    Already have an account?{' '}
+                    {t.alreadyHaveAccountPrompt}{' '}
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
                       className="font-semibold text-[#5423B8] hover:underline cursor-pointer"
                     >
-                      Log in to existing account
+                      {t.loginLink}
                     </button>
                   </>
                 )}
               </div>
             </form>
 
-            {/* Footer Privacy, Setup Check & Helpline */}
-            <div className="mt-7 pt-5 border-t border-slate-100 flex items-center justify-between gap-2.5 flex-wrap text-xs text-slate-500">
-              <div className="flex items-center gap-2 min-w-0">
-                <ShieldCheck className="w-4 h-4 text-[#5423B8] shrink-0" />
-                <span>Private vault synced with your Gmail</span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {onOpenHelpline && (
-                  <button
-                    type="button"
-                    data-testid="login-helpline-button"
-                    onClick={onOpenHelpline}
-                    title="Helpline · mail.flashcloud@gmail.com"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] text-xs font-semibold cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-                  >
-                    <LifeBuoy className="w-3.5 h-3.5" />
-                    <span>Helpline</span>
-                  </button>
-                )}
-              </div>
-            </div>
+            {/* Clear Trust & Safety Assurances Inside Card (Staggered Reveal) */}
+            <motion.div
+              variants={{
+                hidden: { opacity: 0 },
+                visible: {
+                  opacity: 1,
+                  transition: { staggerChildren: 0.06, delayChildren: 0.08 },
+                },
+              }}
+              className="mt-6 pt-5 border-t border-slate-100 space-y-2.5 text-xs text-slate-600"
+            >
+              {[
+                { Icon: ShieldCheck, text: t.trustRow1Title },
+                { Icon: Lock, text: t.trustRow2Title },
+                { Icon: RotateCcw, text: t.trustRow3Title },
+              ].map(({ Icon, text }, idx) => (
+                <motion.div
+                  key={idx}
+                  variants={{
+                    hidden: { opacity: 0, x: -6 },
+                    visible: {
+                      opacity: 1,
+                      x: 0,
+                      transition: { duration: 0.28, ease: EASE_OUT_EXPO },
+                    },
+                  }}
+                  className="flex items-start gap-2.5"
+                >
+                  <Icon className="w-4 h-4 text-[#5423B8] shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{text}</span>
+                </motion.div>
+              ))}
+            </motion.div>
+
+            {/* Minimal Footer Privacy & Helpline */}
+            <motion.div
+              variants={{
+                hidden: { opacity: 0, y: 6 },
+                visible: { opacity: 1, y: 0, transition: { duration: 0.28, ease: EASE_OUT_EXPO } },
+              }}
+              className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2.5 flex-wrap text-xs text-slate-500"
+            >
+              <span className="font-medium">{t.privateVaultSynced}</span>
+              {onOpenHelpline && (
+                <motion.button
+                  type="button"
+                  data-testid="login-helpline-button"
+                  onClick={onOpenHelpline}
+                  whileTap={shouldReduceMotion ? undefined : { scale: 0.96 }}
+                  title="Helpline · mail.flashcloud@gmail.com"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] text-xs font-semibold cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+                >
+                  <LifeBuoy className="w-3.5 h-3.5" />
+                  <span>{t.helpline}</span>
+                </motion.button>
+              )}
+            </motion.div>
           </motion.div>
+
+          {/* Compact 3-Highlight Strip on Mobile / Tablet (< 1024px) */}
+          <div className="lg:hidden mt-6 w-full max-w-[448px] grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#E5DCFA]">
+            <div>
+              <h3 className="text-xs font-bold text-[#1E1B4B]">{t.highlight1Title}</h3>
+              <p className="mt-0.5 text-[11px] text-slate-600 leading-relaxed">
+                {t.highlight1Desc}
+              </p>
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-[#1E1B4B]">{t.highlight2Title}</h3>
+              <p className="mt-0.5 text-[11px] text-slate-600 leading-relaxed">
+                {t.highlight2Desc}
+              </p>
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-[#1E1B4B]">{t.highlight3Title}</h3>
+              <p className="mt-0.5 text-[11px] text-slate-600 leading-relaxed">
+                {t.highlight3Desc}
+              </p>
+            </div>
+          </div>
         </div>
+
+        {/* Keep bottom spacing balanced on desktop */}
+        <div className="hidden lg:block h-4" aria-hidden="true" />
       </main>
     </div>
   );

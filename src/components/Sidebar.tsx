@@ -23,6 +23,7 @@ import {
 import type { CloudFile, CloudFolder, NavSection, UserProfile } from '../types/cloud';
 import type { ResolvedRecentItem } from '../utils/cloudLogic';
 import { FlashCloudLogoIcon, SidebarBottomWave, SidebarTopWave } from './BrandMark';
+import { LanguageToggle, useLanguage } from '../i18n/LanguageContext';
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -43,13 +44,6 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'gallery', label: 'Gallery', icon: ImageIcon },
-  { id: 'files', label: 'Files', icon: Folder },
-  { id: 'trash', label: 'Trash', icon: Trash2 },
-  { id: 'favourite', label: 'Favourite', icon: Star },
-];
-
 export function Sidebar({
   activeSection,
   activeFolderId = '',
@@ -68,7 +62,19 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const { t } = useLanguage();
   const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const navItems: {
+    id: NavSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'gallery', label: t.navGallery, icon: ImageIcon },
+    { id: 'files', label: t.navFiles, icon: Folder },
+    { id: 'trash', label: t.navTrash, icon: Trash2 },
+    { id: 'favourite', label: t.navFavourite, icon: Star },
+  ];
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -95,7 +101,7 @@ export function Sidebar({
       aria-label="Primary Sidebar"
       className="w-[248px] md:w-[208px] lg:w-[248px] h-full flex flex-col justify-between bg-gradient-to-b from-[#F5F1FF] via-[#FAF8FF] to-[#F1EBFF] border-r border-[#EAE1FF] shadow-[4px_0_24px_rgba(84,35,184,0.06)] relative overflow-hidden select-none"
     >
-      {/* Top Section: Wavy Brand Header + Navigation + Recent Opened + Upload Pill */}
+      {/* Top Section: Wavy Brand Header + Navigation + Recent Opened + Locker + Actions */}
       <div className="flex-1 min-h-0 overflow-y-auto pb-2">
         <div className="relative h-[72px] lg:h-[76px] px-4 flex items-center justify-between text-white">
           <SidebarTopWave />
@@ -103,13 +109,13 @@ export function Sidebar({
             <FlashCloudLogoIcon className="w-6 h-6 lg:w-7 lg:h-7 text-white shrink-0" />
             <div className="h-5 w-px bg-white/40" aria-hidden="true" />
             <span className="text-[14px] lg:text-[15px] font-extrabold tracking-wide uppercase whitespace-nowrap">
-              FLASH CLOUD
+              {t.brandName}
             </span>
           </div>
           <button
             type="button"
             onClick={onCloseMobile}
-            aria-label="Close menu"
+            aria-label={t.closeMenu}
             className="relative z-10 md:hidden p-2 rounded-full hover:bg-white/20 text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -117,7 +123,7 @@ export function Sidebar({
         </div>
 
         <nav className="mt-4 px-0 space-y-1" aria-label="Cloud sections">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
             return (
@@ -152,19 +158,19 @@ export function Sidebar({
           })}
         </nav>
 
-        {/* Recently Opened (between Favourite & Upload, max 4 items) */}
+        {/* Recently Opened (between Favourite & Locker, max 4 items) */}
         <section
-          aria-label="Recent opened"
+          aria-label={t.recentLabel}
           className="mt-3 pt-3 border-t border-[#E6DDFC]/90"
         >
           <div className="px-5 lg:px-6 mb-1.5 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70">
             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-            <span>Recent</span>
+            <span>{t.recentLabel}</span>
           </div>
 
           {recentItems.length === 0 ? (
             <p className="px-5 lg:px-6 py-1 text-[11px] text-slate-400">
-              No recent items yet
+              {t.noRecentItems}
             </p>
           ) : (
             <ul className="space-y-0.5">
@@ -223,7 +229,7 @@ export function Sidebar({
           )}
         </section>
 
-        {/* Private Locker Button (strictly between Recent & Upload) */}
+        {/* Private Locker Button */}
         <div className="mt-3 pt-2.5 border-t border-[#E6DDFC]/90">
           <button
             type="button"
@@ -259,7 +265,7 @@ export function Sidebar({
                   }`}
                 />
               )}
-              <span>Locker</span>
+              <span>{t.navLocker}</span>
             </span>
             <span
               className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full ${
@@ -268,7 +274,7 @@ export function Sidebar({
                   : 'bg-[#EDE7FD] text-[#5423B8]'
               }`}
             >
-              {lockerUnlocked || inspectMode ? 'Open' : 'PIN'}
+              {lockerUnlocked || inspectMode ? t.lockerOpenBadge : t.lockerPinBadge}
             </span>
           </button>
         </div>
@@ -285,7 +291,7 @@ export function Sidebar({
               className="w-full flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] text-white text-[14px] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span>Back to Admin</span>
+              <span>{t.backToAdmin}</span>
             </button>
           ) : (
             <>
@@ -298,7 +304,7 @@ export function Sidebar({
                 className="w-full flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] text-white text-[14px] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-4 h-4 shrink-0" />
-                <span>Upload</span>
+                <span>{t.uploadButton}</span>
               </button>
 
               <button
@@ -308,14 +314,19 @@ export function Sidebar({
                   onOpenHelpline();
                   onCloseMobile();
                 }}
-                title="Helpline · mail.flashcloud@gmail.com"
+                title={`${t.helpline} · mail.flashcloud@gmail.com`}
                 className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-full border border-[#DFD5FA] bg-white/90 hover:bg-[#EFEAFF] text-[#5423B8] text-[13px] font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
               >
                 <LifeBuoy className="w-4 h-4 shrink-0" />
-                <span>Helpline</span>
+                <span>{t.helpline}</span>
               </button>
             </>
           )}
+
+          {/* Sidebar Language Switcher */}
+          <div className="pt-1">
+            <LanguageToggle variant="sidebar" />
+          </div>
         </div>
       </div>
 
@@ -323,13 +334,12 @@ export function Sidebar({
       <div className="relative z-10 px-4 pt-4 pb-6">
         <SidebarBottomWave />
         <div className="relative z-10">
-          {/* Exit button left of circular profile picture */}
           <div className="flex items-center justify-center gap-3 mb-3.5">
             <button
               type="button"
               onClick={inspectMode ? () => onExitInspect?.() : onSignOut}
-              aria-label={inspectMode ? 'Back to Developer Portal' : 'Sign out'}
-              title={inspectMode ? 'Back to Developer Portal' : 'Sign out'}
+              aria-label={inspectMode ? t.backToDevPortal : t.signOut}
+              title={inspectMode ? t.backToDevPortal : t.signOut}
               className="p-2 rounded-lg text-[#5423B8] hover:bg-[#E9E2FF] transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-5 h-5" />
@@ -352,26 +362,25 @@ export function Sidebar({
             </div>
           </div>
 
-          {/* Profile details: username, mail, PHONE */}
           <div className="space-y-1.5 text-[10.5px] text-[#1E1B4B]">
             <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8]">
               <UserIcon className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
               <span className="font-semibold truncate" title={profile.username}>
-                {profile.username || 'username'}
+                {profile.username || t.usernameLabel}
               </span>
             </div>
             <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8]">
               <Mail className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
               <span className="truncate" title={profile.email}>
-                <span className="text-slate-500 mr-0.5">mail:</span>
+                <span className="text-slate-500 mr-1">{t.emailShortLabel}</span>
                 <span className="font-medium">{profile.email}</span>
               </span>
             </div>
             <div className="flex items-center gap-2 pb-1">
               <Phone className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
               <span className="truncate tabular-nums" title={profile.phone}>
-                <span className="text-slate-500 mr-0.5">PHONE:</span>
-                <span className="font-medium">{profile.phone || 'Not provided'}</span>
+                <span className="text-slate-500 mr-1">{t.phoneShortLabel}</span>
+                <span className="font-medium">{profile.phone || t.notProvided}</span>
               </span>
             </div>
           </div>
@@ -382,12 +391,10 @@ export function Sidebar({
 
   return (
     <>
-      {/* Tablet & Desktop persistent sidebar (768px+) */}
       <div className="hidden md:block h-screen sticky top-0 shrink-0">
         {sidebarContent}
       </div>
 
-      {/* Mobile slide-over drawer (<768px) */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
           <div

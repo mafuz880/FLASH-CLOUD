@@ -807,17 +807,6 @@ export function LoginScreen({
                 <span>Private vault synced with your Gmail</span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {onOpenSetupGuide && (
-                  <button
-                    type="button"
-                    data-testid="login-setup-guide-button"
-                    onClick={onOpenSetupGuide}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-[#5423B8] text-xs font-semibold cursor-pointer transition-colors shrink-0 whitespace-nowrap"
-                  >
-                    <Database className="w-3.5 h-3.5" />
-                    <span>Setup Check</span>
-                  </button>
-                )}
                 {onOpenHelpline && (
                   <button
                     type="button"

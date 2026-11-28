@@ -1,5 +1,3 @@
-import { cleanEnvValue, resolveSupabaseClientConfig } from '../src/utils/cloudLogic.ts';
-
 interface ServerlessReq {
   method?: string;
 }
@@ -8,6 +6,27 @@ interface ServerlessRes {
   statusCode: number;
   setHeader(name: string, value: string): void;
   end(body?: string): void;
+}
+
+function cleanValue(raw?: string): string {
+  if (typeof raw !== 'string') return '';
+  let trimmed = raw.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function pickFirst(candidates: Array<string | undefined>): string {
+  for (const candidate of candidates) {
+    const cleaned = cleanValue(candidate);
+    if (cleaned) return cleaned;
+  }
+  return '';
 }
 
 export default function handler(req: ServerlessReq, res: ServerlessRes): void {
@@ -20,40 +39,45 @@ export default function handler(req: ServerlessReq, res: ServerlessRes): void {
     return;
   }
 
-  const config = resolveSupabaseClientConfig({
-    VITE_SUPABASE_URL: cleanEnvValue(process.env.VITE_SUPABASE_URL),
-    VITE_SUPABASE_ANON_KEY: cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY),
-    VITE_SUPABASE_PUBLISHABLE_KEY: cleanEnvValue(process.env.VITE_SUPABASE_PUBLISHABLE_KEY),
-    VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY: cleanEnvValue(
-      process.env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY
-    ),
-    VITE_SUPABASE_STORAGE_BUCKET: cleanEnvValue(process.env.VITE_SUPABASE_STORAGE_BUCKET),
-    NEXT_PUBLIC_SUPABASE_URL: cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL),
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: cleanEnvValue(
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-    ),
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: cleanEnvValue(
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY
-    ),
-    NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET: cleanEnvValue(
-      process.env.NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET
-    ),
-    PUBLIC_SUPABASE_URL: cleanEnvValue(process.env.PUBLIC_SUPABASE_URL),
-    PUBLIC_SUPABASE_ANON_KEY: cleanEnvValue(process.env.PUBLIC_SUPABASE_ANON_KEY),
-    SUPABASE_URL: cleanEnvValue(process.env.SUPABASE_URL),
-    SUPABASE_ANON_KEY: cleanEnvValue(process.env.SUPABASE_ANON_KEY),
-    SUPABASE_PUBLISHABLE_KEY: cleanEnvValue(process.env.SUPABASE_PUBLISHABLE_KEY),
-    SUPABASE_STORAGE_BUCKET: cleanEnvValue(process.env.SUPABASE_STORAGE_BUCKET),
-  });
+  let url = pickFirst([
+    process.env.VITE_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.PUBLIC_SUPABASE_URL,
+    process.env.SUPABASE_URL,
+  ]).replace(/\/+$/, '');
+
+  if (url && !/^https?:\/\//i.test(url) && /^[a-z0-9-]+\.supabase\.[a-z]{2,}$/i.test(url)) {
+    url = `https://${url}`;
+  }
+
+  const anonKey = pickFirst([
+    process.env.VITE_SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+    process.env.PUBLIC_SUPABASE_ANON_KEY,
+    process.env.SUPABASE_ANON_KEY,
+    process.env.SUPABASE_PUBLISHABLE_KEY,
+  ]);
+
+  const storageBucket =
+    pickFirst([
+      process.env.VITE_SUPABASE_STORAGE_BUCKET,
+      process.env.NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET,
+      process.env.SUPABASE_STORAGE_BUCKET,
+    ]) || 'flashcloud-files';
+
+  const hasValidUrl = /^https?:\/\/[^/\s]+/i.test(url);
 
   res.statusCode = 200;
   res.end(
     JSON.stringify({
-      url: config.url,
-      anonKey: config.anonKey,
-      storageBucket: config.storageBucket,
-      configured: config.configured,
+      url: hasValidUrl ? url : '',
+      anonKey,
+      storageBucket,
+      configured: Boolean(hasValidUrl && anonKey.length > 0),
     })
   );
 }

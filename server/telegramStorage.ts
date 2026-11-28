@@ -233,11 +233,24 @@ export function normalizeTelegramChannelRef(raw: string): NormalizedChannelRef {
   return { kind: 'invalid' };
 }
 
+function cleanTelegramEnvValue(raw?: string): string {
+  if (typeof raw !== 'string') return '';
+  let trimmed = raw.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 export function getTelegramConfigState(
   env: Record<string, string | undefined> = process.env
 ): TelegramConfigState {
-  const botToken = (env.TELEGRAM_BOT_TOKEN || '').trim();
-  const channelId = (env.TELEGRAM_CHANNEL_ID || '').trim();
+  const botToken = cleanTelegramEnvValue(env.TELEGRAM_BOT_TOKEN);
+  const channelId = cleanTelegramEnvValue(env.TELEGRAM_CHANNEL_ID);
 
   if (!botToken && !channelId) {
     return { status: 'unconfigured' };
@@ -552,6 +565,159 @@ export async function verifyTelegramConnection(): Promise<{
   }
 }
 
+export interface TelegramSyncResult {
+  synced: boolean;
+  status: 'synced' | 'unconfigured' | 'partial' | 'failed';
+  missingVar?: 'TELEGRAM_BOT_TOKEN' | 'TELEGRAM_CHANNEL_ID';
+  telegramMessageId?: number;
+  storageKey?: string;
+  warning?: string;
+}
+
+const SUPABASE_HOST_FALLBACK_RE = /^[a-z0-9-]+\.supabase\.(?:co|in|net)$/i;
+
+function resolveConfiguredSupabaseHostname(env: Record<string, string | undefined>): string | null {
+  const candidates = [
+    env.VITE_SUPABASE_URL,
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    env.PUBLIC_SUPABASE_URL,
+    env.SUPABASE_URL,
+  ];
+  for (const raw of candidates) {
+    const cleaned = cleanTelegramEnvValue(raw);
+    if (!cleaned) continue;
+    const withProtocol = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    try {
+      const parsed = new URL(withProtocol);
+      if (parsed.hostname) {
+        return parsed.hostname.toLowerCase();
+      }
+    } catch {
+      // ignore invalid env URL
+    }
+  }
+  return null;
+}
+
+function isDisallowedHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    !lower ||
+    lower === 'localhost' ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal') ||
+    lower.includes(':') ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(lower)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function validateSupabaseSignedUploadUrl(
+  rawUrl: string,
+  env: Record<string, string | undefined> = process.env
+): URL {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw new Error('Missing signed file URL for Telegram sync.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error('Invalid signed file URL for Telegram sync.');
+  }
+
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
+    throw new Error('Signed file URL must use standard HTTPS.');
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (isDisallowedHostname(host)) {
+    throw new Error('Signed file URL host is not allowed.');
+  }
+
+  const configuredHost = resolveConfiguredSupabaseHostname(env);
+  if (configuredHost) {
+    if (host !== configuredHost) {
+      throw new Error('Signed file URL does not match the configured Supabase project host.');
+    }
+  } else if (!SUPABASE_HOST_FALLBACK_RE.test(host)) {
+    throw new Error('Signed file URL must point to a valid Supabase Storage host.');
+  }
+
+  if (!parsed.pathname.startsWith('/storage/v1/object/sign/') || !parsed.searchParams.get('token')) {
+    throw new Error('Signed file URL must be a valid Supabase Storage signed object link.');
+  }
+
+  return parsed;
+}
+
+async function sendBlobToTelegramChannel(params: {
+  botToken: string;
+  chatId: string;
+  blob: Blob;
+  originalName: string;
+  ownerId: string;
+  uploader?: TelegramUploaderInfo;
+}): Promise<{ messageId: number; fileId: string }> {
+  const url = `${TELEGRAM_API_ORIGIN}/bot${encodeURIComponent(params.botToken)}/sendDocument`;
+  const safeBaseName = path.basename(params.originalName || 'file') || 'file';
+  const caption = formatTelegramCaption(params.ownerId, params.originalName, params.uploader);
+
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const form = new FormData();
+    form.append('chat_id', params.chatId);
+    form.append('document', params.blob, safeBaseName);
+    form.append('caption', caption);
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(60000),
+      });
+
+      const payload = (await res.json().catch(() => null)) as
+        | TelegramApiResponse<TelegramMessageResult>
+        | null;
+
+      if (res.ok && payload && payload.ok && payload.result) {
+        const fileId = extractFileIdFromMessage(payload.result);
+        if (!fileId) {
+          throw new Error('Telegram did not return a file reference.');
+        }
+        return {
+          messageId: payload.result.message_id,
+          fileId,
+        };
+      }
+
+      const detail = payload?.description || `Telegram upload failed (${res.status})`;
+      lastError = new Error(detail);
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+        throw lastError;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error('Telegram upload request failed');
+      if (
+        lastError.message.includes('Telegram did not return') ||
+        lastError.message.includes('chat not found') ||
+        lastError.message.includes('not enough rights')
+      ) {
+        throw lastError;
+      }
+    }
+
+    if (attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+    }
+  }
+
+  throw lastError || new Error('Telegram upload failed');
+}
+
 export async function uploadFileToTelegram(
   diskFilePath: string,
   originalName: string,
@@ -579,69 +745,111 @@ export async function uploadFileToTelegram(
   const blob = await fs.openAsBlob(diskFilePath, {
     type: mimeType || 'application/octet-stream',
   });
-  const url = `${TELEGRAM_API_ORIGIN}/bot${encodeURIComponent(state.config.botToken)}/sendDocument`;
+  const sent = await sendBlobToTelegramChannel({
+    botToken: state.config.botToken,
+    chatId,
+    blob,
+    originalName,
+    ownerId,
+    uploader,
+  });
 
-  let lastError: Error | null = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const form = new FormData();
-    form.append('chat_id', chatId);
-    form.append('document', blob, path.basename(originalName || 'file'));
-    form.append('caption', formatTelegramCaption(ownerId, originalName, uploader));
+  const storageKey = encodeTelegramStorageKey(sent.messageId, sent.fileId);
+  const directTelegramStream = stat.size <= TELEGRAM_GET_FILE_MAX_BYTES;
+  if (directTelegramStream) {
+    void resolveTelegramFilePath(state.config.botToken, sent.fileId).catch(() => {});
+  }
+  return {
+    storageKey,
+    messageId: sent.messageId,
+    fileId: sent.fileId,
+    directTelegramStream,
+  };
+}
 
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        body: form,
-        signal: AbortSignal.timeout(60000),
-      });
+export async function syncSignedUrlToTelegram(params: {
+  signedUrl: string;
+  fileName: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  ownerId?: string;
+  uploader?: TelegramUploaderInfo;
+}): Promise<TelegramSyncResult> {
+  const validatedUrl = validateSupabaseSignedUploadUrl(params.signedUrl);
 
-      const payload = (await res.json().catch(() => null)) as
-        | TelegramApiResponse<TelegramMessageResult>
-        | null;
-
-      if (res.ok && payload && payload.ok && payload.result) {
-        const fileId = extractFileIdFromMessage(payload.result);
-        if (!fileId) {
-          throw new Error('Telegram did not return a file reference.');
-        }
-
-        const storageKey = encodeTelegramStorageKey(payload.result.message_id, fileId);
-        const directTelegramStream = stat.size <= TELEGRAM_GET_FILE_MAX_BYTES;
-        if (directTelegramStream) {
-          // Pre-warm getFile path metadata in the background so first Telegram stream skips an extra RTT.
-          void resolveTelegramFilePath(state.config.botToken, fileId).catch(() => {});
-        }
-        return {
-          storageKey,
-          messageId: payload.result.message_id,
-          fileId,
-          directTelegramStream,
-        };
-      }
-
-      const detail = payload?.description || `Telegram upload failed (${res.status})`;
-      lastError = new Error(detail);
-      // Do not retry non-transient client/permission errors (except 429 rate-limit)
-      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
-        throw lastError;
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error('Telegram upload request failed');
-      if (
-        lastError.message.includes('Telegram did not return') ||
-        lastError.message.includes('chat not found') ||
-        lastError.message.includes('not enough rights')
-      ) {
-        throw lastError;
-      }
-    }
-
-    if (attempt < 2) {
-      await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
-    }
+  if (typeof params.sizeBytes === 'number' && params.sizeBytes > TELEGRAM_UPLOAD_MAX_BYTES) {
+    throw new Error('File exceeds the 50 MB Telegram Bot API upload limit.');
   }
 
-  throw lastError || new Error('Telegram upload failed');
+  const state = getTelegramConfigState();
+  if (state.status === 'unconfigured') {
+    return {
+      synced: false,
+      status: 'unconfigured',
+      warning:
+        'Saved to Flash Cloud storage, but TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are not set on the server.',
+    };
+  }
+  if (state.status === 'partial') {
+    return {
+      synced: false,
+      status: 'partial',
+      missingVar: state.missingVar,
+      warning: `Saved to Flash Cloud storage, but missing ${state.missingVar} on the server for Telegram sync.`,
+    };
+  }
+
+  try {
+    const chatId = await resolveEffectiveTelegramChatId(state.config);
+    const upstream = await fetch(validatedUrl.toString(), {
+      method: 'GET',
+      redirect: 'error',
+      signal: AbortSignal.timeout(45000),
+    });
+
+    if (!upstream.ok) {
+      throw new Error(`Could not download uploaded file from storage (${upstream.status}).`);
+    }
+
+    const declaredLength = Number(upstream.headers.get('content-length') || '0');
+    if (Number.isFinite(declaredLength) && declaredLength > TELEGRAM_UPLOAD_MAX_BYTES) {
+      throw new Error('File exceeds the 50 MB Telegram Bot API upload limit.');
+    }
+
+    const buffer = await upstream.arrayBuffer();
+    if (buffer.byteLength <= 0) {
+      throw new Error('Uploaded file payload is empty.');
+    }
+    if (buffer.byteLength > TELEGRAM_UPLOAD_MAX_BYTES) {
+      throw new Error('File exceeds the 50 MB Telegram Bot API upload limit.');
+    }
+
+    const blob = new Blob([buffer], {
+      type: params.mimeType || upstream.headers.get('content-type') || 'application/octet-stream',
+    });
+    const sent = await sendBlobToTelegramChannel({
+      botToken: state.config.botToken,
+      chatId,
+      blob,
+      originalName: params.fileName || 'file',
+      ownerId: params.ownerId || 'user',
+      uploader: params.uploader,
+    });
+
+    return {
+      synced: true,
+      status: 'synced',
+      telegramMessageId: sent.messageId,
+      storageKey: encodeTelegramStorageKey(sent.messageId, sent.fileId),
+    };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'Telegram sync failed.';
+    return {
+      synced: false,
+      status: 'failed',
+      warning: `Saved to Flash Cloud storage, but Telegram sync failed: ${reason}`,
+    };
+  }
 }
 
 async function resolveTelegramFilePath(botToken: string, fileId: string): Promise<string> {

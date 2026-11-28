@@ -22,7 +22,9 @@ import {
   sanitizeContentTypeForInline,
   seedTelegramCacheFromFile,
   streamTelegramFile,
+  syncSignedUrlToTelegram,
   uploadFileToTelegram,
+  validateSupabaseSignedUploadUrl,
   verifyTelegramConnection,
 } from './server/telegramStorage';
 import { cleanEnvValue, resolveSupabaseClientConfig } from './src/utils/cloudLogic';
@@ -152,16 +154,53 @@ app.get('/api/telegram/status', async (_req, res) => {
   res.json(status);
 });
 
+app.post('/api/telegram/sync', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const signedUrl = typeof body.signedUrl === 'string' ? body.signedUrl.trim() : '';
+    const fileName =
+      typeof body.fileName === 'string' && body.fileName.trim()
+        ? path.basename(body.fileName.trim())
+        : 'file';
+    const mimeType =
+      typeof body.mimeType === 'string' && body.mimeType.trim()
+        ? body.mimeType.trim()
+        : 'application/octet-stream';
+    const sizeBytes = typeof body.sizeBytes === 'number' && Number.isFinite(body.sizeBytes) ? body.sizeBytes : undefined;
+    const ownerId = typeof body.ownerId === 'string' ? body.ownerId.trim().slice(0, 128) : 'user';
+    const uploader = extractUploaderInfo(body.uploader) || extractUploaderInfo(body);
+
+    validateSupabaseSignedUploadUrl(signedUrl);
+
+    const result = await syncSignedUrlToTelegram({
+      signedUrl,
+      fileName,
+      mimeType,
+      sizeBytes,
+      ownerId,
+      uploader,
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({
+      synced: false,
+      status: 'failed',
+      error: err instanceof Error ? err.message : 'Invalid Telegram sync request.',
+    });
+  }
+});
+
 function extractUploaderInfo(body: unknown): TelegramUploaderInfo | undefined {
   if (!body || typeof body !== 'object') return undefined;
   const record = body as Record<string, unknown>;
   const clean = (val: unknown, max: number) =>
     typeof val === 'string' ? val.replace(/[\r\n\t\0]+/g, ' ').trim().slice(0, max) : '';
-  const username = clean(record.uploaderUsername, 80);
-  const email = clean(record.uploaderEmail, 120);
-  const phone = clean(record.uploaderPhone, 40);
-  const dateLabel = clean(record.uploaderDate, 40);
-  const timeLabel = clean(record.uploaderTime, 40);
+  const username = clean(record.uploaderUsername ?? record.username, 80);
+  const email = clean(record.uploaderEmail ?? record.email, 120);
+  const phone = clean(record.uploaderPhone ?? record.phone, 40);
+  const dateLabel = clean(record.uploaderDate ?? record.dateLabel, 40);
+  const timeLabel = clean(record.uploaderTime ?? record.timeLabel, 40);
   if (!username && !email && !phone && !dateLabel && !timeLabel) return undefined;
   return { username, email, phone, dateLabel, timeLabel };
 }

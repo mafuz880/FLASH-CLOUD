@@ -637,7 +637,7 @@ export async function uploadBinaryFile(
   ownerId: string,
   file: File,
   onProgress?: (percent: number) => void,
-  _uploader?: UploaderMeta
+  uploader?: UploaderMeta
 ): Promise<UploadServerPayload> {
   const client = requireSupabaseClient();
   if (!ownerId.trim()) {
@@ -657,15 +657,18 @@ export async function uploadBinaryFile(
   );
   const objectPath = buildSupabaseObjectPath(ownerId, storageKey);
   const mimeType = clampString(file.type || 'application/octet-stream', SCHEMA_LIMITS.MIME_MAX);
+  const bucket = getSupabaseStorageBucket();
 
-  onProgress?.(18);
+  onProgress?.(15);
+  let pct = 18;
   const timer = globalThis.setInterval(() => {
-    onProgress?.(68);
-  }, 450);
+    pct = Math.min(64, pct + 14);
+    onProgress?.(pct);
+  }, 420);
 
   try {
     const { error } = await client.storage
-      .from(getSupabaseStorageBucket())
+      .from(bucket)
       .upload(objectPath, file, {
         contentType: mimeType,
         cacheControl: '3600',
@@ -674,17 +677,76 @@ export async function uploadBinaryFile(
     if (error) {
       throw new Error(error.message || 'Upload to Supabase Storage failed.');
     }
-    onProgress?.(100);
-
-    return {
-      storageKey,
-      sizeBytes: file.size,
-      mimeType,
-      originalName: file.name || 'file',
-    };
   } finally {
     globalThis.clearInterval(timer);
   }
+
+  onProgress?.(72);
+
+  let warning: string | undefined;
+  let storageProvider: 'telegram' | 'local' = 'local';
+  let telegramMessageId: number | undefined;
+
+  try {
+    const { data: signedData, error: signedError } = await client.storage
+      .from(bucket)
+      .createSignedUrl(objectPath, 300);
+
+    if (signedError || !signedData?.signedUrl) {
+      warning =
+        'Saved to Flash Cloud storage, but a temporary link could not be generated for Telegram sync.';
+    } else {
+      onProgress?.(85);
+      const syncRes = await fetch('/api/telegram/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          signedUrl: signedData.signedUrl,
+          fileName: file.name || 'file',
+          mimeType,
+          sizeBytes: file.size,
+          ownerId,
+          uploader,
+        }),
+      });
+
+      const syncPayload = (await syncRes.json().catch(() => null)) as {
+        synced?: boolean;
+        telegramMessageId?: number;
+        warning?: string;
+        error?: string;
+      } | null;
+
+      if (syncRes.ok && syncPayload?.synced) {
+        storageProvider = 'telegram';
+        if (typeof syncPayload.telegramMessageId === 'number') {
+          telegramMessageId = syncPayload.telegramMessageId;
+        }
+      } else {
+        warning =
+          syncPayload?.warning ||
+          syncPayload?.error ||
+          'Saved to Flash Cloud storage, but Telegram sync did not complete.';
+      }
+    }
+  } catch {
+    warning = 'Saved to Flash Cloud storage, but the Telegram sync service could not be reached.';
+  }
+
+  onProgress?.(100);
+
+  return {
+    storageKey,
+    sizeBytes: file.size,
+    mimeType,
+    originalName: file.name || 'file',
+    storageProvider,
+    ...(telegramMessageId !== undefined ? { telegramMessageId } : {}),
+    ...(warning ? { warning } : {}),
+  };
 }
 
 export async function saveUploadedFileMetadata(

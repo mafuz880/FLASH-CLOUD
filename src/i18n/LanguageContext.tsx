@@ -1012,3 +1012,32 @@ export function formatLockerActionContext(
     ? `Enter your 6-character Locker PIN to transfer "${itemName}" to Private Locker.`
     : `Enter your 6-character Locker PIN to transfer "${itemName}" out of Private Locker.`;
 }
+
+export function localizeUploadNotice(lang: AppLanguage, notice: string): string {
+  if (lang === 'en') return notice;
+  const lower = notice.toLowerCase();
+  if (lower.includes('telegram_bot_token') && lower.includes('telegram_channel_id')) {
+    return 'ফাইলটি ফ্ল্যাশ ক্লাউড স্টোরেজে সংরক্ষিত হয়েছে, তবে টেলিগ্রাম সিঙ্কের জন্য সার্ভারে TELEGRAM_BOT_TOKEN এবং TELEGRAM_CHANNEL_ID সেট করা নেই।';
+  }
+  if (lower.includes('missing telegram_bot_token')) {
+    return 'ফাইলটি ফ্ল্যাশ ক্লাউড স্টোরেজে সংরক্ষিত হয়েছে, তবে টেলিগ্রাম সিঙ্কের জন্য সার্ভারে TELEGRAM_BOT_TOKEN অনুপস্থিত।';
+  }
+  if (lower.includes('missing telegram_channel_id')) {
+    return 'ফাইলটি ফ্ল্যাশ ক্লাউড স্টোরেজে সংরক্ষিত হয়েছে, তবে টেলিগ্রাম সিঙ্কের জন্য সার্ভারে TELEGRAM_CHANNEL_ID অনুপস্থিত।';
+  }
+  if (lower.includes('could not be reached')) {
+    return 'ফাইলটি ফ্ল্যাশ ক্লাউড স্টোরেজে সংরক্ষিত হয়েছে, তবে এই মুহূর্তে টেলিগ্রাম সিঙ্ক সার্ভারে সংযোগ করা যায়নি।';
+  }
+  if (lower.includes('telegram sync failed:')) {
+    const idx = notice.indexOf('Telegram sync failed:');
+    const detail = idx >= 0 ? notice.slice(idx + 'Telegram sync failed:'.length).trim() : '';
+    return detail
+      ? `ফাইলটি ফ্ল্যাশ ক্লাউড স্টোরেজে সংরক্ষিত হয়েছে, তবে টেলিগ্রাম সিঙ্ক ব্যর্থ হয়েছে: ${detail}`
+      : 'ফাইলটি ফ্ল্যাশ ক্লাউড স্টোরেজে সংরক্ষিত হয়েছে, তবে টেলিগ্রাম সিঙ্ক ব্যর্থ হয়েছে।';
+  }
+  if (lower.includes('temporary link could not be generated')) {
+    return 'ফাইলটি ফ্ল্যাশ ক্লাউড স্টোরেজে সংরক্ষিত হয়েছে, তবে টেলিগ্রাম সিঙ্কের জন্য অস্থায়ী লিংক তৈরি করা যায়নি।';
+  }
+  return notice;
+}
+

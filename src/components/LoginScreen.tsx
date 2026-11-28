@@ -562,64 +562,34 @@ export function LoginScreen({
 
       {/* Right Interactive Sign-In Column */}
       <main className="relative flex flex-col justify-between min-h-screen bg-[#F6F2FF]">
-        {/* Compact Brand Bar for Mobile / Tablet (< 1024px) with EN / বাংলা Switch */}
-        <div className="lg:hidden bg-gradient-to-r from-[#5423B8] via-[#6532D8] to-[#7C4DFF] px-4 sm:px-8 py-3.5 text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <FlashCloudLogoIcon className="w-7 h-7 text-white shrink-0" />
-            <div className="h-5 w-px bg-white/35 shrink-0" aria-hidden="true" />
-            <span className="text-base font-extrabold tracking-wide uppercase whitespace-nowrap">
-              {t.brandName}
-            </span>
-          </div>
-          <LanguageToggle variant="onPurple" />
-        </div>
-
-        {/* Desktop Top-Right Language Switcher */}
-        <div className="hidden lg:flex items-center justify-end px-8 pt-6">
-          <LanguageToggle variant="light" />
-        </div>
-
-        {/* Centered Elevated Login Card + Compact Mobile/Tablet Animated Showcase */}
-        <div className="flex-1 flex flex-col items-center justify-center px-4 py-5 sm:px-8 md:py-8 lg:px-10 xl:px-14">
-          {/* Compact Animated Vault Showcase for Phones & Tablets (< 1024px) */}
-          <motion.section
-            aria-label="Mobile vault orbital showcase"
-            data-testid="mobile-orbital-showcase"
-            initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
-            className="lg:hidden relative w-full max-w-[448px] mb-4 rounded-3xl bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] p-4 sm:p-5 text-white overflow-hidden shadow-[0_14px_34px_rgba(84,35,184,0.22)]"
-          >
-            {/* Subtle Rotating Orbital Halo Behind Mobile Stage */}
-            <motion.svg
-              viewBox="0 0 260 160"
-              fill="none"
-              className="pointer-events-none absolute -right-10 -top-10 w-52 h-40 opacity-35"
-              animate={shouldReduceMotion ? undefined : { rotate: 360 }}
-              transition={{ duration: 36, repeat: Infinity, ease: 'linear' }}
-              aria-hidden="true"
-            >
-              <circle
-                cx="130"
-                cy="80"
-                r="62"
-                stroke="rgba(255,255,255,0.55)"
-                strokeWidth="1.2"
-                strokeDasharray="5 6"
-              />
-            </motion.svg>
-
-            <div className="relative z-10 flex items-center justify-between gap-2">
-              <h1 className="text-sm sm:text-base font-extrabold tracking-tight leading-snug [text-wrap:balance]">
-                {t.loginHeroHeadline}
-              </h1>
+        {/* Unified Purple Hero Header + Smooth Feature Strip for Mobile / Tablet (< 1024px) */}
+        <header
+          data-testid="mobile-orbital-showcase"
+          className="lg:hidden bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] text-white rounded-b-[28px] sm:rounded-b-[32px] px-4 sm:px-8 pt-4 pb-6 shadow-[0_12px_30px_rgba(61,22,142,0.16)] shrink-0"
+        >
+          <div className="max-w-[520px] mx-auto">
+            {/* Top Brand Row */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 shrink-0">
+                <FlashCloudLogoIcon className="w-7 h-7 text-white shrink-0" />
+                <div className="h-5 w-px bg-white/35 shrink-0" aria-hidden="true" />
+                <span className="text-base font-extrabold tracking-wide uppercase whitespace-nowrap">
+                  {t.brandName}
+                </span>
+              </div>
+              <LanguageToggle variant="onPurple" />
             </div>
 
-            {/* Touch-Friendly 3-Tab Orbital Selector (>= 42px touch target) */}
+            {/* Clean Headline */}
+            <h1 className="mt-4 text-lg sm:text-xl font-extrabold tracking-tight leading-snug text-white [text-wrap:balance]">
+              {t.loginHeroHeadline}
+            </h1>
+
+            {/* Segmented Feature Tabs */}
             <div
               role="tablist"
               aria-label="Vault features"
-              className="relative z-10 mt-3 grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/12 border border-white/20"
+              className="mt-3.5 grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/10 border border-white/15"
             >
               {(
                 [
@@ -636,14 +606,14 @@ export function LoginScreen({
                     role="tab"
                     aria-selected={isSelected}
                     onClick={() => selectOrbit(id)}
-                    className={`relative min-h-[40px] px-2 py-1.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`relative min-h-[38px] px-2 py-1.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       isSelected ? 'text-[#43189C]' : 'text-purple-100 hover:text-white'
                     }`}
                   >
                     {isSelected && (
                       <motion.span
                         layoutId="mobile-orbit-indicator"
-                        transition={{ duration: 0.25, ease: EASE_OUT_EXPO }}
+                        transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
                         className="absolute inset-0 rounded-lg bg-white shadow-sm"
                         aria-hidden="true"
                       />
@@ -655,125 +625,79 @@ export function LoginScreen({
               })}
             </div>
 
-            {/* Animated Spotlight Card */}
-            <div className="relative z-10 mt-3 min-h-[78px]">
+            {/* Calm Translucent Feature Strip (Subtle Slide-Fade Only, Zero Jitter) */}
+            <div className="mt-2.5 overflow-hidden rounded-2xl bg-white/12 border border-white/20 backdrop-blur-sm px-3.5 py-3 min-h-[68px] flex items-center">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={`mobile-${activeOrbit}-${lang}`}
-                  initial={shouldReduceMotion ? false : { opacity: 0, y: 10, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={shouldReduceMotion ? undefined : { opacity: 0, y: -10, scale: 0.97 }}
-                  transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-                  className="rounded-2xl bg-white text-[#1E1B4B] px-3.5 py-3 shadow-md"
+                  initial={shouldReduceMotion ? false : { opacity: 0, x: 14 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={shouldReduceMotion ? undefined : { opacity: 0, x: -14 }}
+                  transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+                  className="w-full"
                 >
                   {activeOrbit === 'folders' && (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-[#F4EFFE] text-[#5423B8] flex items-center justify-center shrink-0">
-                            <Folder className="w-4 h-4 fill-[#6D38E8] text-[#5423B8]" />
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-white/18 text-white flex items-center justify-center shrink-0">
+                          <Folder className="w-4 h-4 fill-white/85 text-white" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-bold text-white truncate">
+                            {t.loginStageMyFolders}
                           </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold truncate">{t.loginStageMyFolders}</div>
-                            <div className="text-[11px] text-slate-500 truncate tabular-nums">
-                              {t.loginStageSampleItems}
-                            </div>
+                          <div className="text-[11px] text-purple-100/85 truncate tabular-nums">
+                            {t.loginStageSampleItems}
                           </div>
                         </div>
-                        <span className="text-[10px] font-mono font-semibold text-[#5423B8] shrink-0">
-                          SYNCED
-                        </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-[#EFE9FE] overflow-hidden">
-                        <motion.div
-                          className="h-full rounded-full bg-gradient-to-r from-[#5423B8] to-[#7C4DFF]"
-                          initial={{ scaleX: 0.2, originX: 0 }}
-                          animate={
-                            shouldReduceMotion
-                              ? { scaleX: 0.85 }
-                              : { scaleX: [0.25, 0.92, 0.72, 0.92] }
-                          }
-                          transition={{
-                            duration: 2.6,
-                            repeat: shouldReduceMotion ? 0 : Infinity,
-                            ease: 'easeInOut',
-                          }}
-                        />
-                      </div>
+                      <span className="text-[10px] font-mono font-semibold text-purple-100 tracking-wider shrink-0">
+                        SYNCED
+                      </span>
                     </div>
                   )}
 
                   {activeOrbit === 'gallery' && (
                     <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <ImageIcon className="w-4 h-4 text-[#5423B8] shrink-0" />
-                          <span className="text-xs font-bold truncate">{t.loginStageGallery}</span>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-white/18 text-white flex items-center justify-center shrink-0">
+                          <ImageIcon className="w-4 h-4 text-white" />
                         </div>
-                        <div className="mt-0.5 text-[11px] text-slate-500 truncate">
-                          {t.loginStagePhotosVideos} · HD
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-bold text-white truncate">
+                            {t.loginStageGallery}
+                          </div>
+                          <div className="text-[11px] text-purple-100/85 truncate">
+                            {t.loginStagePhotosVideos} · HD
+                          </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {[0, 1, 2].map((tile) => (
-                          <motion.div
-                            key={tile}
-                            animate={
-                              shouldReduceMotion
-                                ? { scale: 1 }
-                                : { scale: [0.92, 1.05, 1], opacity: [0.75, 1, 0.85] }
-                            }
-                            transition={{
-                              duration: 2,
-                              delay: tile * 0.2,
-                              repeat: shouldReduceMotion ? 0 : Infinity,
-                              ease: 'easeInOut',
-                            }}
-                            className={`w-9 h-10 rounded-lg border border-[#DFD5FA] ${
-                              tile === 0
-                                ? 'bg-gradient-to-br from-[#6D38E8] to-[#9B72FF]'
-                                : tile === 1
-                                ? 'bg-gradient-to-br from-[#8B5CF6] to-[#C4B5FD]'
-                                : 'bg-gradient-to-br from-[#5423B8] to-[#7C4DFF]'
-                            }`}
-                          />
-                        ))}
+                      <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
+                        <span className="w-6 h-7 rounded-md bg-white/30 border border-white/35" />
+                        <span className="w-6 h-7 rounded-md bg-white/22 border border-white/30" />
+                        <span className="w-6 h-7 rounded-md bg-white/15 border border-white/25" />
                       </div>
                     </div>
                   )}
 
                   {activeOrbit === 'locker' && (
                     <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-[#F4EFFE] text-[#5423B8] flex items-center justify-center shrink-0">
-                          <Lock className="w-4 h-4" />
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-white/18 text-white flex items-center justify-center shrink-0">
+                          <Lock className="w-4 h-4 text-white" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold truncate">
+                          <div className="text-xs sm:text-sm font-bold text-white truncate">
                             {t.loginStageCloudUpload}
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate">
+                          <div className="text-[11px] text-purple-100/85 truncate">
                             {t.loginStagePrivateVault}
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
                         {[0, 1, 2, 3, 4, 5].map((dot) => (
-                          <motion.span
-                            key={dot}
-                            animate={
-                              shouldReduceMotion
-                                ? { scale: 1 }
-                                : { scale: [1, 1.38, 1], opacity: [0.45, 1, 0.45] }
-                            }
-                            transition={{
-                              duration: 1.7,
-                              delay: dot * 0.14,
-                              repeat: shouldReduceMotion ? 0 : Infinity,
-                              ease: 'easeInOut',
-                            }}
-                            className="w-2 h-2 rounded-full bg-[#5423B8]"
-                          />
+                          <span key={dot} className="w-2 h-2 rounded-full bg-white/85" />
                         ))}
                       </div>
                     </div>
@@ -781,21 +705,28 @@ export function LoginScreen({
                 </motion.div>
               </AnimatePresence>
             </div>
-          </motion.section>
+          </div>
+        </header>
 
+        {/* Desktop Top-Right Language Switcher */}
+        <div className="hidden lg:flex items-center justify-end px-8 pt-6">
+          <LanguageToggle variant="light" />
+        </div>
+
+        {/* Centered Elevated Login Card */}
+        <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:px-8 sm:py-8 lg:px-10 xl:px-14">
           <motion.div
             initial={shouldReduceMotion ? false : 'hidden'}
             animate="visible"
             variants={{
-              hidden: { opacity: 0, y: 18 },
+              hidden: { opacity: 0, y: 12 },
               visible: {
                 opacity: 1,
                 y: 0,
                 transition: {
-                  duration: 0.44,
+                  duration: 0.36,
                   ease: EASE_OUT_EXPO,
-                  staggerChildren: 0.055,
-                  delayChildren: 0.04,
+                  staggerChildren: 0.04,
                 },
               },
             }}

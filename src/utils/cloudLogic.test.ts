@@ -812,5 +812,111 @@ test('computePlatformStorageBreakdown and buildAdminUsersCsv aggregate Drive, Lo
   assert.ok(lines[1].includes(',Active,'));
 });
 
+test('resolveFirebaseClientConfig preserves default AI Studio config and applies clean VITE_FIREBASE_* overrides', async () => {
+  const { resolveFirebaseClientConfig } = await import('./cloudLogic.ts');
+
+  const base = {
+    projectId: 'gen-lang-client-0312293048',
+    appId: '1:125:web:abc',
+    apiKey: 'AIzaBaseKey',
+    authDomain: 'gen-lang-client-0312293048.firebaseapp.com',
+    storageBucket: 'gen-lang-client-0312293048.firebasestorage.app',
+    messagingSenderId: '125',
+    firestoreDatabaseId: 'ai-studio-db',
+  };
+
+  // Blank overrides fall back to base config without breaking defaults
+  const fallback = resolveFirebaseClientConfig(base, {
+    VITE_FIREBASE_PROJECT_ID: '   ',
+    VITE_FIREBASE_API_KEY: '',
+  });
+  assert.deepEqual(fallback, {
+    ...base,
+    measurementId: '',
+  });
+
+  // Switching projectId without explicit authDomain auto-derives <projectId>.firebaseapp.com
+  const customProject = resolveFirebaseClientConfig(base, {
+    VITE_FIREBASE_PROJECT_ID: 'my-vercel-flashcloud',
+    VITE_FIREBASE_API_KEY: 'AIzaCustomKey',
+    VITE_FIREBASE_APP_ID: '1:999:web:xyz',
+    VITE_FIREBASE_DATABASE_ID: '(default)',
+  });
+  assert.equal(customProject.projectId, 'my-vercel-flashcloud');
+  assert.equal(customProject.authDomain, 'my-vercel-flashcloud.firebaseapp.com');
+  assert.equal(customProject.apiKey, 'AIzaCustomKey');
+  assert.equal(customProject.appId, '1:999:web:xyz');
+  assert.equal(customProject.firestoreDatabaseId, '(default)');
+
+  // Explicit authDomain override wins
+  const explicitDomain = resolveFirebaseClientConfig(base, {
+    VITE_FIREBASE_PROJECT_ID: 'my-vercel-flashcloud',
+    VITE_FIREBASE_AUTH_DOMAIN: 'auth.flashcloud.example.com',
+  });
+  assert.equal(explicitDomain.authDomain, 'auth.flashcloud.example.com');
+});
+
+test('formatGoogleAuthError translates unauthorized-domain and common auth failures clearly', async () => {
+  const { formatGoogleAuthError } = await import('./cloudLogic.ts');
+
+  const domainErr = formatGoogleAuthError(
+    { code: 'auth/unauthorized-domain', message: 'Firebase: Error (auth/unauthorized-domain).' },
+    { hostname: 'flashcloud-lake.vercel.app', projectId: 'gen-lang-client-0312293048' }
+  );
+  assert.equal(domainErr.code, 'auth/unauthorized-domain');
+  assert.equal(domainErr.unauthorizedDomain, 'flashcloud-lake.vercel.app');
+  assert.equal(domainErr.firebaseProjectId, 'gen-lang-client-0312293048');
+  assert.match(domainErr.message, /flashcloud-lake\.vercel\.app/);
+
+  const popupClosed = formatGoogleAuthError(
+    new Error('Firebase: Error (auth/popup-closed-by-user).')
+  );
+  assert.equal(popupClosed.code, 'auth/popup-closed-by-user');
+  assert.match(popupClosed.message, /closed/i);
+
+  const popupBlocked = formatGoogleAuthError({ code: 'auth/popup-blocked' });
+  assert.equal(popupBlocked.code, 'auth/popup-blocked');
+  assert.match(popupBlocked.message, /blocked/i);
+});
+
+test('buildStorageUrl uses Supabase signedUrl when present and resolves Supabase env config cleanly', async () => {
+  const { resolveSupabaseClientConfig, formatSupabaseAuthError } = await import('./cloudLogic.ts');
+
+  const supabaseFile: CloudFile = {
+    ...sampleFiles[0],
+    storageKey: '1732752000_abc_sunset.jpg',
+    signedUrl: 'https://xyz.supabase.co/storage/v1/object/sign/flashcloud-files/u1/sunset.jpg?token=tok123',
+  };
+  assert.equal(
+    buildStorageUrl(supabaseFile, false),
+    'https://xyz.supabase.co/storage/v1/object/sign/flashcloud-files/u1/sunset.jpg?token=tok123'
+  );
+  assert.equal(
+    buildStorageUrl(supabaseFile, true),
+    'https://xyz.supabase.co/storage/v1/object/sign/flashcloud-files/u1/sunset.jpg?token=tok123&download=sunset.jpg'
+  );
+
+  const missing = resolveSupabaseClientConfig({});
+  assert.equal(missing.configured, false);
+  assert.equal(missing.storageBucket, 'flashcloud-files');
+
+  const valid = resolveSupabaseClientConfig({
+    VITE_SUPABASE_URL: 'https://demo.supabase.co/',
+    VITE_SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo',
+  });
+  assert.equal(valid.configured, true);
+  assert.equal(valid.url, 'https://demo.supabase.co');
+
+  const redirectErr = formatSupabaseAuthError(
+    { message: 'Requested path is invalid or redirect URL not allowed' },
+    { origin: 'https://flashcloud-lake.vercel.app' }
+  );
+  assert.equal(redirectErr.code, 'supabase/redirect-url-not-allowed');
+  assert.equal(redirectErr.currentOrigin, 'https://flashcloud-lake.vercel.app');
+  assert.ok(redirectErr.setupHint);
+});
+
+
+
 
 

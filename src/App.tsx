@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   AlertCircle,
   ArrowLeft,
@@ -29,28 +28,33 @@ import {
 } from './components/Modals';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
-import { auth, googleProvider, setCachedGmailAccessToken } from './firebase';
+import {
+  isSupabaseConfigured,
+  setCachedGmailAccessToken,
+  startGoogleOAuthLogin,
+  supabase,
+} from './lib/supabase';
 import {
   AccountNotFoundError,
   UsernameTakenError,
-  createFolderInFirestore,
-  moveFileToFolderInFirestore,
-  permanentlyDeleteFileFromFirestore,
-  permanentlyDeleteFolderFromFirestore,
-  renameItemInFirestore,
-  saveLockerPinInFirestore,
+  createFolderInCloud,
+  moveFileToFolderInCloud,
+  permanentlyDeleteFileFromCloud,
+  permanentlyDeleteFolderFromCloud,
+  renameItemInCloud,
+  saveLockerPinInCloud,
   saveUploadedFileMetadata,
-  setFileLockerStateInFirestore,
-  setFolderLockerStateInFirestore,
-  setTrashStateInFirestore,
-  setUserBanStatusInFirestore,
+  setFileLockerStateInCloud,
+  setFolderLockerStateInCloud,
+  setTrashStateInCloud,
+  setUserBanStatusInCloud,
   subscribeAllFilesForAdmin,
   subscribeAllFoldersForAdmin,
   subscribeAllUsersForAdmin,
   subscribeFiles,
   subscribeFolders,
   subscribeUserProfile,
-  toggleFavoriteInFirestore,
+  toggleFavoriteInCloud,
   uploadBinaryFile,
   upsertUserProfile,
 } from './services/cloudService';
@@ -69,6 +73,7 @@ import {
   collectFolderSubtree,
   computeFolderStats,
   filterAndSearchItems,
+  formatSupabaseAuthError,
   generateLockerSalt,
   hashLockerPin,
   isDeveloperAdminEmail,
@@ -77,12 +82,14 @@ import {
   resolveRecentItems,
   sanitizeId,
   verifyLockerPin,
+  type FormattedSupabaseAuthError,
   type RecentItemRef,
 } from './utils/cloudLogic';
 
 const SANDBOX_STORAGE_KEY = 'flash_cloud_sandbox_v1';
 const SANDBOX_ADMIN_STORAGE_KEY = 'flash_cloud_sandbox_admin_v1';
 const RECENT_STORAGE_PREFIX = 'flash_cloud_recent_v1_';
+const OAUTH_PENDING_DRAFT_KEY = 'flash_cloud_pending_oauth_v1';
 
 function isAutostartMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -312,8 +319,15 @@ function createSandboxAdminSeed(): {
 
 export default function App() {
   const [autostartActive, setAutostartActive] = useState<boolean>(() => isAutostartMode());
-  const [authReady, setAuthReady] = useState<boolean>(() => isAutostartMode());
-  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(
+    () => isAutostartMode() || !isSupabaseConfigured
+  );
+  const [authUid, setAuthUid] = useState<string | null>(null);
+  const [authMeta, setAuthMeta] = useState<{
+    email: string;
+    emailVerified: boolean;
+    photoUrl: string;
+  }>({ email: '', emailVerified: false, photoUrl: '' });
   const [profile, setProfile] = useState<UserProfile | null>(() => {
     if (!isAutostartMode()) return null;
     try {
@@ -354,6 +368,7 @@ export default function App() {
   });
 
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorDetail, setAuthErrorDetail] = useState<FormattedSupabaseAuthError | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -433,13 +448,13 @@ export default function App() {
     onConfirm: () => Promise<void>;
   } | null>(null);
 
-  // Keep pending login inputs while Google popup resolves
+  // Keep pending login inputs across OAuth redirect
   const pendingCredentialsRef = useRef<{
     mode: 'login' | 'signup';
     username: string;
     phone: string;
   } | null>(null);
-  const signingInRef = useRef(false);
+  const handledAuthUserRef = useRef<string | null>(null);
 
   // Persist sandbox state if autostart mode is active
   useEffect(() => {
@@ -467,14 +482,78 @@ export default function App() {
     }
   }, [autostartActive, adminUsers, adminFolders, adminFiles]);
 
-  // Listen to Firebase Authentication state
+  // Listen to Supabase Authentication state & handle OAuth callback
   useEffect(() => {
     if (autostartActive) return;
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    // Surface OAuth errors returned in URL query params (if any)
+    if (typeof window !== 'undefined') {
+      const searchParams = new URLSearchParams(window.location.search);
+      const oauthErrDesc = searchParams.get('error_description') || searchParams.get('error');
+      if (oauthErrDesc) {
+        const formatted = formatSupabaseAuthError(oauthErrDesc, {
+          origin: window.location.origin,
+        });
+        setAuthError(formatted.message);
+        setAuthErrorDetail(formatted);
+        searchParams.delete('error');
+        searchParams.delete('error_code');
+        searchParams.delete('error_description');
+        const cleanedQuery = searchParams.toString();
+        const cleanedUrl = `${window.location.pathname}${cleanedQuery ? `?${cleanedQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanedUrl);
+      }
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthReady(true);
+      return;
+    }
+
+    const client = supabase;
+
+    const consumePendingDraft = (): {
+      mode: 'login' | 'signup';
+      username: string;
+      phone: string;
+    } | null => {
+      if (pendingCredentialsRef.current) {
+        const draft = pendingCredentialsRef.current;
+        pendingCredentialsRef.current = null;
+        return draft;
+      }
+      try {
+        const raw = sessionStorage.getItem(OAUTH_PENDING_DRAFT_KEY);
+        if (!raw) return null;
+        sessionStorage.removeItem(OAUTH_PENDING_DRAFT_KEY);
+        const parsed = JSON.parse(raw) as {
+          mode?: string;
+          username?: string;
+          phone?: string;
+          savedAt?: number;
+        };
+        if (parsed.savedAt && Date.now() - parsed.savedAt > 10 * 60 * 1000) {
+          return null;
+        }
+        return {
+          mode: parsed.mode === 'signup' ? 'signup' : 'login',
+          username: typeof parsed.username === 'string' ? parsed.username : '',
+          phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+        };
+      } catch {
+        return null;
+      }
+    };
+
+    const syncSession = async (
+      session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session']
+    ) => {
+      const user = session?.user ?? null;
       if (!user) {
+        handledAuthUserRef.current = null;
         setCachedGmailAccessToken(null);
-        setFirebaseUid(null);
+        setAuthUid(null);
+        setAuthMeta({ email: '', emailVerified: false, photoUrl: '' });
         setProfile(null);
         setFolders([]);
         setFiles([]);
@@ -485,17 +564,33 @@ export default function App() {
         setAdminFolders([]);
         setAdminFiles([]);
         setPendingLockerMove(null);
+        setIsSigningIn(false);
         setAuthReady(true);
         return;
       }
 
-      // If handleGoogleLogin is actively handling sign-in + account lookup, let it complete first
-      if (signingInRef.current) {
+      if (session?.provider_token) {
+        setCachedGmailAccessToken(session.provider_token);
+      }
+
+      const pending = consumePendingDraft();
+      if (!pending && handledAuthUserRef.current === user.id) {
+        setIsSigningIn(false);
         setAuthReady(true);
         return;
       }
 
-      const pending = pendingCredentialsRef.current;
+      const metaObj = (user.user_metadata || {}) as Record<string, unknown>;
+      const verified = Boolean(
+        user.email_confirmed_at ||
+          metaObj.email_verified === true ||
+          user.app_metadata?.provider === 'google'
+      );
+      const photoUrl =
+        (typeof metaObj.avatar_url === 'string' && metaObj.avatar_url) ||
+        (typeof metaObj.picture === 'string' && metaObj.picture) ||
+        '';
+
       try {
         const hydrated = await upsertUserProfile(
           user,
@@ -503,39 +598,56 @@ export default function App() {
           pending?.phone ?? '',
           pending?.mode ?? 'session'
         );
-        pendingCredentialsRef.current = null;
-        setFirebaseUid(user.uid);
+        handledAuthUserRef.current = user.id;
+        setAuthMeta({
+          email: user.email || hydrated.email || '',
+          emailVerified: verified,
+          photoUrl,
+        });
+        setAuthUid(user.id);
         setProfile(hydrated);
       } catch (err) {
-        pendingCredentialsRef.current = null;
+        handledAuthUserRef.current = null;
         if (err instanceof AccountNotFoundError && !pending) {
-          // Cold boot with un-registered Firebase auth session: sign out cleanly without alarming banner
-          await signOut(auth).catch(() => {});
-          setFirebaseUid(null);
+          await client.auth.signOut().catch(() => {});
+          setAuthUid(null);
           setProfile(null);
         } else if (err instanceof UsernameTakenError || err instanceof AccountNotFoundError) {
           setAuthError(err.message);
-          await signOut(auth).catch(() => {});
-          setFirebaseUid(null);
+          setAuthErrorDetail(null);
+          await client.auth.signOut().catch(() => {});
+          setAuthUid(null);
           setProfile(null);
         } else {
           console.error('Failed to hydrate user profile:', err);
           setAuthError(err instanceof Error ? err.message : 'Unable to verify account.');
-          await signOut(auth).catch(() => {});
-          setFirebaseUid(null);
+          setAuthErrorDetail(null);
+          await client.auth.signOut().catch(() => {});
+          setAuthUid(null);
           setProfile(null);
         }
       } finally {
+        setIsSigningIn(false);
         setAuthReady(true);
       }
+    };
+
+    void client.auth.getSession().then(({ data }) => {
+      void syncSession(data.session);
     });
 
-    return () => unsubscribe();
+    const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
+      void syncSession(session);
+    });
+
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
   }, [autostartActive]);
 
-  // Subscribe to Firestore collections once authenticated
+  // Subscribe to Supabase PostgreSQL tables once authenticated
   useEffect(() => {
-    if (autostartActive || !firebaseUid) return;
+    if (autostartActive || !authUid) return;
 
     setDataLoading(true);
     setDataError(null);
@@ -550,11 +662,13 @@ export default function App() {
 
     const handleSyncError = () => {
       setDataLoading(false);
-      setDataError('Could not load your latest cloud files. Please refresh or check your connection.');
+      setDataError(
+        'Could not load your latest cloud files from Supabase. Verify your tables and RLS policies are applied.'
+      );
     };
 
     const unsubProfile = subscribeUserProfile(
-      firebaseUid,
+      authUid,
       (nextProfile) => {
         if (nextProfile) {
           setProfile(nextProfile);
@@ -564,7 +678,7 @@ export default function App() {
     );
 
     const unsubFolders = subscribeFolders(
-      firebaseUid,
+      authUid,
       (nextFolders) => {
         setFolders(nextFolders);
         foldersLoaded = true;
@@ -577,7 +691,7 @@ export default function App() {
     );
 
     const unsubFiles = subscribeFiles(
-      firebaseUid,
+      authUid,
       (nextFiles) => {
         setFiles(nextFiles);
         filesLoaded = true;
@@ -594,12 +708,12 @@ export default function App() {
       unsubFolders();
       unsubFiles();
     };
-  }, [autostartActive, firebaseUid]);
+  }, [autostartActive, authUid]);
 
-  // Subscribe to all Firestore users, folders, and files when Developer Portal is open
+  // Subscribe to all users, folders, and files when Developer Portal is open
   useEffect(() => {
-    if (!developerPortalOpen || autostartActive || !firebaseUid) return;
-    if (!isDeveloperAdminEmail(profile?.email || auth.currentUser?.email)) {
+    if (!developerPortalOpen || autostartActive || !authUid) return;
+    if (!isDeveloperAdminEmail(profile?.email || authMeta.email)) {
       setDeveloperPortalOpen(false);
       return;
     }
@@ -619,7 +733,7 @@ export default function App() {
     const handleAdminErr = () => {
       setAdminLoading(false);
       setAdminError(
-        'Could not load platform records from Firestore. Verify you are signed in with mail.hunterflash@gmail.com and deployed rules are active.'
+        'Could not load platform records from Supabase. Verify you are signed in with mail.hunterflash@gmail.com and supabase/schema.sql RLS policies are active.'
       );
     };
 
@@ -664,7 +778,7 @@ export default function App() {
       unsubFolders();
       unsubFiles();
     };
-  }, [developerPortalOpen, autostartActive, firebaseUid, profile?.email]);
+  }, [developerPortalOpen, autostartActive, authUid, profile?.email, authMeta.email]);
 
   const handleGoogleLogin = async (
     mode: 'login' | 'signup',
@@ -672,41 +786,49 @@ export default function App() {
     phone: string
   ) => {
     setAuthError(null);
+    setAuthErrorDetail(null);
+
+    if (!isSupabaseConfigured) {
+      const missingErr = formatSupabaseAuthError(
+        'Supabase keys missing. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.'
+      );
+      setAuthError(missingErr.message);
+      setAuthErrorDetail(missingErr);
+      return;
+    }
+
     setIsSigningIn(true);
-    signingInRef.current = true;
     pendingCredentialsRef.current = { mode, username, phone };
+    try {
+      sessionStorage.setItem(
+        OAUTH_PENDING_DRAFT_KEY,
+        JSON.stringify({ mode, username, phone, savedAt: Date.now() })
+      );
+    } catch {
+      // Ignore storage restriction
+    }
 
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-      setCachedGmailAccessToken(oauthCred?.accessToken || null);
-      const hydrated = await upsertUserProfile(cred.user, username, phone, mode);
-      pendingCredentialsRef.current = null;
-      setProfile(hydrated);
-      setFirebaseUid(cred.user.uid);
-      setAutostartActive(false);
+      await startGoogleOAuthLogin();
     } catch (error) {
       pendingCredentialsRef.current = null;
-      setCachedGmailAccessToken(null);
-      if (auth.currentUser) {
-        await signOut(auth).catch(() => {});
+      try {
+        sessionStorage.removeItem(OAUTH_PENDING_DRAFT_KEY);
+      } catch {
+        // Ignore
       }
-      setFirebaseUid(null);
-      setProfile(null);
-      const msg = error instanceof Error ? error.message : 'Google Sign-In failed.';
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('Sign-in window was closed. Please try again.');
-      } else {
-        setAuthError(msg);
-      }
-    } finally {
-      signingInRef.current = false;
+      const formatted = formatSupabaseAuthError(error, {
+        origin: typeof window !== 'undefined' ? window.location.origin : '',
+      });
+      setAuthError(formatted.message);
+      setAuthErrorDetail(formatted);
       setIsSigningIn(false);
     }
   };
 
   const handleSignOut = async () => {
     setCachedGmailAccessToken(null);
+    handledAuthUserRef.current = null;
     setLockerUnlocked(false);
     setLockerPinModalOpen(false);
     setDeveloperPortalOpen(false);
@@ -721,7 +843,9 @@ export default function App() {
       return;
     }
     try {
-      await signOut(auth);
+      if (supabase) {
+        await supabase.auth.signOut();
+      }
       setActiveFolderId('');
       setActiveSection('files');
       setSearchQuery('');
@@ -730,7 +854,7 @@ export default function App() {
     }
   };
 
-  // Actions (works identically in Firestore mode or ?autostart=1 test mode)
+  // Actions (works identically in Supabase mode or ?autostart=1 test mode)
   const currentUid = profile?.uid || '';
   const hasLockerPin = Boolean(profile?.lockerPinHash && profile?.lockerPinSalt);
 
@@ -758,7 +882,7 @@ export default function App() {
       setFolders((prev) => [...prev, newFolder]);
       return newFolder.id;
     }
-    return createFolderInFirestore(currentUid, name, parentId, isLockerTarget);
+    return createFolderInCloud(currentUid, name, parentId, isLockerTarget);
   };
 
   const handleUploadFiles = async (
@@ -779,8 +903,8 @@ export default function App() {
     const timeLabel = `${hours12}:${mins}:${secs} ${ampm}`;
 
     const uploaderMeta = {
-      username: profile?.username || auth.currentUser?.displayName || '',
-      email: profile?.email || auth.currentUser?.email || '',
+      username: profile?.username || '',
+      email: profile?.email || authMeta.email || '',
       phone: profile?.phone || '',
       dateLabel,
       timeLabel,
@@ -870,7 +994,7 @@ export default function App() {
       }
       return;
     }
-    await toggleFavoriteInFirestore(kind, id, next);
+    await toggleFavoriteInCloud(kind, id, next);
     if (previewFile && previewFile.id === id) {
       setPreviewFile((prev) => (prev ? { ...prev, isFavorite: next } : null));
     }
@@ -890,7 +1014,7 @@ export default function App() {
       }
       return;
     }
-    await renameItemInFirestore(kind, id, nextName);
+    await renameItemInCloud(kind, id, nextName);
   };
 
   const handleTransferFile = async (file: CloudFile, targetFolderId: string) => {
@@ -906,7 +1030,7 @@ export default function App() {
       }
       return;
     }
-    await moveFileToFolderInFirestore(file.id, targetFolderId);
+    await moveFileToFolderInCloud(file.id, targetFolderId);
     if (previewFile && previewFile.id === file.id) {
       setPreviewFile((prev) => (prev ? { ...prev, folderId: targetFolderId } : null));
     }
@@ -931,7 +1055,7 @@ export default function App() {
       }
       return;
     }
-    await setTrashStateInFirestore(kind, id, isTrashed);
+    await setTrashStateInCloud(kind, id, isTrashed);
   };
 
   const handleDeleteForever = async (kind: 'folder' | 'file', item: CloudFolder | CloudFile) => {
@@ -942,15 +1066,9 @@ export default function App() {
       }
       if (autostartActive) {
         setFiles((prev) => prev.filter((f) => f.id !== fileItem.id));
-        if (fileItem.storageKey && !fileItem.previewUrl?.startsWith('/assets/')) {
-          void fetch(
-            `/api/storage/${encodeURIComponent(fileItem.ownerId)}/${encodeURIComponent(fileItem.storageKey)}`,
-            { method: 'DELETE' }
-          ).catch(() => {});
-        }
         return;
       }
-      await permanentlyDeleteFileFromFirestore(fileItem);
+      await permanentlyDeleteFileFromCloud(fileItem);
     } else {
       const folderItem = item as CloudFolder;
       const subtree = collectFolderSubtree(folderItem.id, folders, files);
@@ -965,17 +1083,9 @@ export default function App() {
       if (autostartActive) {
         setFolders((prev) => prev.filter((f) => !subtreeFolderSet.has(f.id)));
         setFiles((prev) => prev.filter((f) => !subtreeFolderSet.has(f.folderId)));
-        for (const cf of subtree.files) {
-          if (cf.storageKey && cf.ownerId && !cf.previewUrl?.startsWith('/assets/')) {
-            void fetch(
-              `/api/storage/${encodeURIComponent(cf.ownerId)}/${encodeURIComponent(cf.storageKey)}`,
-              { method: 'DELETE' }
-            ).catch(() => {});
-          }
-        }
         return;
       }
-      await permanentlyDeleteFolderFromFirestore(folderItem, subtree.files, subtree.folderIds);
+      await permanentlyDeleteFolderFromCloud(folderItem, subtree.files, subtree.folderIds);
     }
   };
 
@@ -1036,7 +1146,7 @@ export default function App() {
       return;
     }
 
-    await setFolderLockerStateInFirestore(
+    await setFolderLockerStateInCloud(
       folder.id,
       subtree.folderIds,
       subtree.files.map((f) => f.id),
@@ -1081,7 +1191,7 @@ export default function App() {
       return;
     }
 
-    await setFileLockerStateInFirestore(file.id, nextLocked, targetFolderId);
+    await setFileLockerStateInCloud(file.id, nextLocked, targetFolderId);
   };
 
   const handleRequestTransferLocker = async (
@@ -1141,8 +1251,8 @@ export default function App() {
   };
 
   const handleTryDeveloperPin = (pin: string): boolean => {
-    const activeEmail = profile?.email || auth.currentUser?.email || '';
-    const emailVerified = autostartActive ? true : Boolean(auth.currentUser?.emailVerified);
+    const activeEmail = profile?.email || authMeta.email || '';
+    const emailVerified = autostartActive ? true : authMeta.emailVerified;
     if (!isDeveloperPortalUnlockPin(pin, activeEmail, emailVerified)) {
       return false;
     }
@@ -1168,7 +1278,7 @@ export default function App() {
       }
       return;
     }
-    await setUserBanStatusInFirestore(targetUser.uid, nextBanned);
+    await setUserBanStatusInCloud(targetUser.uid, nextBanned);
   };
 
   const handleLockerPinSubmit = async (pin: string): Promise<boolean> => {
@@ -1182,7 +1292,7 @@ export default function App() {
       if (autostartActive) {
         setProfile((prev) => (prev ? { ...prev, lockerPinHash: hash, lockerPinSalt: salt } : prev));
       } else {
-        await saveLockerPinInFirestore(currentUid, hash, salt);
+        await saveLockerPinInCloud(currentUid, hash, salt);
         setProfile((prev) => (prev ? { ...prev, lockerPinHash: hash, lockerPinSalt: salt } : prev));
       }
       setLockerUnlocked(true);
@@ -1389,7 +1499,12 @@ export default function App() {
         <LoginScreen
           onGoogleLogin={handleGoogleLogin}
           authError={authError}
-          onClearAuthError={() => setAuthError(null)}
+          authErrorDetail={authErrorDetail}
+          supabaseConfigured={isSupabaseConfigured}
+          onClearAuthError={() => {
+            setAuthError(null);
+            setAuthErrorDetail(null);
+          }}
           isSigningIn={isSigningIn}
           onOpenHelpline={() => setHelplineOpen(true)}
         />
@@ -1434,7 +1549,7 @@ export default function App() {
       <>
         <DeveloperPortal
           adminEmail={profile.email}
-          adminPhotoUrl={profile.photoURL || auth.currentUser?.photoURL || ''}
+          adminPhotoUrl={profile.photoURL || authMeta.photoUrl || ''}
           users={portalUsers}
           folders={portalFolders}
           files={portalFiles}

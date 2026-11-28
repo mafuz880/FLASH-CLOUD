@@ -499,6 +499,13 @@ export function buildStorageUrl(file: CloudFile, download = false): string {
   if (file.previewUrl && (!file.storageKey || file.previewUrl.startsWith('/assets/'))) {
     return file.previewUrl;
   }
+  if (file.signedUrl) {
+    if (!download) {
+      return file.signedUrl;
+    }
+    const sep = file.signedUrl.includes('?') ? '&' : '?';
+    return `${file.signedUrl}${sep}download=${encodeURIComponent(file.name)}`;
+  }
   const base = `/api/storage/${encodeURIComponent(file.ownerId)}/${encodeURIComponent(file.storageKey)}`;
   if (!download) {
     if (
@@ -1153,6 +1160,254 @@ export function buildAdminUsersCsv(summaries: AdminUserSummary[]): string {
   ]);
   return [header, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
 }
+
+export interface FirebaseClientConfigShape {
+  projectId: string;
+  appId: string;
+  apiKey: string;
+  authDomain: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  measurementId?: string;
+  oAuthClientId?: string;
+  recaptchaSiteKey?: string;
+  firestoreDatabaseId?: string;
+}
+
+export interface FirebaseClientEnvOverrides {
+  VITE_FIREBASE_API_KEY?: string;
+  VITE_FIREBASE_AUTH_DOMAIN?: string;
+  VITE_FIREBASE_PROJECT_ID?: string;
+  VITE_FIREBASE_STORAGE_BUCKET?: string;
+  VITE_FIREBASE_MESSAGING_SENDER_ID?: string;
+  VITE_FIREBASE_APP_ID?: string;
+  VITE_FIREBASE_MEASUREMENT_ID?: string;
+  VITE_FIREBASE_DATABASE_ID?: string;
+}
+
+function pickEnvString(override: string | undefined, fallback: string | undefined): string {
+  const trimmed = typeof override === 'string' ? override.trim() : '';
+  return trimmed || fallback || '';
+}
+
+export function resolveFirebaseClientConfig(
+  baseConfig: FirebaseClientConfigShape,
+  env: FirebaseClientEnvOverrides = {}
+): FirebaseClientConfigShape {
+  const projectId = pickEnvString(env.VITE_FIREBASE_PROJECT_ID, baseConfig.projectId);
+  const explicitAuthDomain =
+    typeof env.VITE_FIREBASE_AUTH_DOMAIN === 'string'
+      ? env.VITE_FIREBASE_AUTH_DOMAIN.trim()
+      : '';
+  const hasCustomProject =
+    Boolean(env.VITE_FIREBASE_PROJECT_ID?.trim()) &&
+    env.VITE_FIREBASE_PROJECT_ID!.trim() !== baseConfig.projectId;
+
+  return {
+    ...baseConfig,
+    apiKey: pickEnvString(env.VITE_FIREBASE_API_KEY, baseConfig.apiKey),
+    authDomain:
+      explicitAuthDomain ||
+      (hasCustomProject ? `${projectId}.firebaseapp.com` : baseConfig.authDomain),
+    projectId,
+    storageBucket: pickEnvString(env.VITE_FIREBASE_STORAGE_BUCKET, baseConfig.storageBucket),
+    messagingSenderId: pickEnvString(
+      env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      baseConfig.messagingSenderId
+    ),
+    appId: pickEnvString(env.VITE_FIREBASE_APP_ID, baseConfig.appId),
+    measurementId: pickEnvString(env.VITE_FIREBASE_MEASUREMENT_ID, baseConfig.measurementId),
+    firestoreDatabaseId: pickEnvString(
+      env.VITE_FIREBASE_DATABASE_ID,
+      baseConfig.firestoreDatabaseId
+    ),
+  };
+}
+
+export interface FormattedGoogleAuthError {
+  code: string;
+  message: string;
+  unauthorizedDomain?: string;
+  firebaseProjectId?: string;
+}
+
+function extractFirebaseAuthCode(error: unknown): string {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    typeof (error as { code?: unknown }).code === 'string'
+  ) {
+    return (error as { code: string }).code.trim();
+  }
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i) || msg.match(/\b(auth\/[a-z0-9-]+)\b/i);
+  return match ? match[1].toLowerCase() : '';
+}
+
+export function formatGoogleAuthError(
+  error: unknown,
+  context: { hostname?: string; projectId?: string } = {}
+): FormattedGoogleAuthError {
+  const code = extractFirebaseAuthCode(error);
+  const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+  const hostname = (context.hostname || '').trim();
+  const projectId = (context.projectId || '').trim();
+
+  if (code === 'auth/unauthorized-domain' || rawMessage.includes('auth/unauthorized-domain')) {
+    return {
+      code: 'auth/unauthorized-domain',
+      message: hostname
+        ? `Domain "${hostname}" is not authorized for Gmail Sign-In in Firebase.`
+        : 'This domain is not authorized for Gmail Sign-In in Firebase.',
+      unauthorizedDomain: hostname || undefined,
+      firebaseProjectId: projectId || undefined,
+    };
+  }
+
+  if (code === 'auth/popup-closed-by-user' || rawMessage.includes('popup-closed-by-user')) {
+    return {
+      code: 'auth/popup-closed-by-user',
+      message: 'Sign-in window was closed. Please try again.',
+    };
+  }
+
+  if (code === 'auth/popup-blocked' || rawMessage.includes('popup-blocked')) {
+    return {
+      code: 'auth/popup-blocked',
+      message:
+        'Sign-in popup was blocked by your browser. Allow popups for this site and try again.',
+    };
+  }
+
+  if (
+    code === 'auth/cancelled-popup-request' ||
+    rawMessage.includes('cancelled-popup-request')
+  ) {
+    return {
+      code: 'auth/cancelled-popup-request',
+      message: 'Sign-in request was interrupted. Click Log in with Gmail again.',
+    };
+  }
+
+  if (
+    code === 'auth/operation-not-allowed' ||
+    rawMessage.includes('operation-not-allowed')
+  ) {
+    return {
+      code: 'auth/operation-not-allowed',
+      message:
+        'Google Sign-In is disabled in Firebase Authentication for this project. Enable Google provider in Firebase Console.',
+    };
+  }
+
+  if (
+    code === 'auth/network-request-failed' ||
+    rawMessage.includes('network-request-failed')
+  ) {
+    return {
+      code: 'auth/network-request-failed',
+      message: 'Network error while connecting to Google Sign-In. Please check your connection.',
+    };
+  }
+
+  return {
+    code: code || 'auth/unknown',
+    message: rawMessage || 'Google Sign-In failed.',
+  };
+}
+
+export interface SupabaseClientConfigShape {
+  url: string;
+  anonKey: string;
+  storageBucket: string;
+  configured: boolean;
+}
+
+export interface SupabaseClientEnvOverrides {
+  VITE_SUPABASE_URL?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
+  VITE_SUPABASE_STORAGE_BUCKET?: string;
+}
+
+export function resolveSupabaseClientConfig(
+  env: SupabaseClientEnvOverrides = {}
+): SupabaseClientConfigShape {
+  const url = (env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const anonKey = (env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const storageBucket = (env.VITE_SUPABASE_STORAGE_BUCKET || '').trim() || 'flashcloud-files';
+  const hasValidUrl = /^https?:\/\/[^/\s]+/i.test(url);
+
+  return {
+    url,
+    anonKey,
+    storageBucket,
+    configured: Boolean(hasValidUrl && anonKey.length > 0),
+  };
+}
+
+export interface FormattedSupabaseAuthError {
+  code: string;
+  message: string;
+  setupHint?: string;
+  currentOrigin?: string;
+}
+
+export function formatSupabaseAuthError(
+  error: unknown,
+  context: { origin?: string } = {}
+): FormattedSupabaseAuthError {
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : error && typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message || '')
+      : String(error ?? '');
+  const lower = rawMessage.toLowerCase();
+  const origin = (context.origin || '').trim();
+
+  if (lower.includes('provider is not enabled') || lower.includes('unsupported provider')) {
+    return {
+      code: 'supabase/google-provider-disabled',
+      message: 'Google Sign-In is not enabled in your Supabase project yet.',
+      setupHint:
+        'Open Supabase Dashboard -> Authentication -> Providers -> Google and add your Google OAuth Client ID and Secret.',
+      currentOrigin: origin || undefined,
+    };
+  }
+
+  if (lower.includes('redirect') && (lower.includes('not allowed') || lower.includes('invalid'))) {
+    return {
+      code: 'supabase/redirect-url-not-allowed',
+      message: origin
+        ? `Redirect URL "${origin}" is not in your Supabase Redirect URLs allowlist.`
+        : 'This domain is not in your Supabase Redirect URLs allowlist.',
+      setupHint:
+        'Open Supabase Dashboard -> Authentication -> URL Configuration -> Redirect URLs and add this site URL.',
+      currentOrigin: origin || undefined,
+    };
+  }
+
+  if (lower.includes('access_denied') || lower.includes('user_cancelled')) {
+    return {
+      code: 'supabase/oauth-cancelled',
+      message: 'Google Sign-In was cancelled. Please try again.',
+    };
+  }
+
+  if (lower.includes('failed to fetch') || lower.includes('network')) {
+    return {
+      code: 'supabase/network-error',
+      message: 'Could not reach Supabase Auth. Check your VITE_SUPABASE_URL and internet connection.',
+    };
+  }
+
+  return {
+    code: 'supabase/auth-error',
+    message: rawMessage || 'Google Sign-In with Supabase failed.',
+  };
+}
+
 
 
 

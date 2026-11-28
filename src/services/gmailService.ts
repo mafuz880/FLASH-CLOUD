@@ -1,9 +1,9 @@
 import {
   acquireGmailSendAccessToken,
-  auth,
   getCachedGmailAccessToken,
+  getCurrentSupabaseUser,
   setCachedGmailAccessToken,
-} from '../firebase';
+} from '../lib/supabase';
 import {
   HELPLINE_EMAIL,
   type HelplineEmailPayload,
@@ -26,33 +26,18 @@ async function postToGmailSendApi(accessToken: string, raw: string): Promise<Res
   });
 }
 
-function mapGmailPopupError(err: unknown, accountEmail: string): Error {
-  if (err && typeof err === 'object' && 'code' in err) {
-    const code = String((err as { code?: unknown }).code || '');
-    if (code === 'auth/popup-closed-by-user') {
-      return new Error('Gmail permission popup was closed. Please allow Gmail send access to send your message.');
-    }
-    if (code === 'auth/popup-blocked') {
-      return new Error('Popup was blocked by the browser. Allow popups for this site and try again.');
-    }
-    if (code === 'auth/user-mismatch') {
-      return new Error(`Please select your account Gmail (${accountEmail}) in the popup to send this email.`);
-    }
-  }
-  return err instanceof Error ? err : new Error('Failed to send helpline email.');
-}
-
 export async function sendHelplineEmailViaGmail(
   payload: HelplineEmailPayload
 ): Promise<{ messageId: string; sentFrom: string }> {
+  const currentUser = await getCurrentSupabaseUser();
   const accountEmail = sanitizeEmailHeaderValue(
-    payload.fromEmail || auth.currentUser?.email || '',
+    payload.fromEmail || currentUser?.email || '',
     120
   );
   if (!accountEmail) {
     throw new Error('Please sign in with your Gmail account first to send a helpline message.');
   }
-  if (!auth.currentUser) {
+  if (!currentUser) {
     throw new Error('Direct Gmail sending requires an active Gmail login session.');
   }
 
@@ -64,22 +49,14 @@ export async function sendHelplineEmailViaGmail(
 
   let accessToken = getCachedGmailAccessToken();
   if (!accessToken) {
-    try {
-      accessToken = await acquireGmailSendAccessToken(accountEmail);
-    } catch (err) {
-      throw mapGmailPopupError(err, accountEmail);
-    }
+    accessToken = await acquireGmailSendAccessToken();
   }
 
   let res = await postToGmailSendApi(accessToken, raw);
 
   if (res.status === 401 || res.status === 403) {
     setCachedGmailAccessToken(null);
-    try {
-      accessToken = await acquireGmailSendAccessToken(accountEmail);
-    } catch (err) {
-      throw mapGmailPopupError(err, accountEmail);
-    }
+    accessToken = await acquireGmailSendAccessToken();
     res = await postToGmailSendApi(accessToken, raw);
   }
 

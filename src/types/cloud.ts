@@ -67,6 +67,8 @@ export interface CloudFile {
   storageKey: string;
   /** Optional inline preview URL for bundled/sandbox sample assets or external URLs */
   previewUrl?: string;
+  /** Ephemeral client-side signed URL resolved from private cloud storage */
+  signedUrl?: string;
   isFavorite: boolean;
   isTrashed: boolean;
   trashedAt: string;

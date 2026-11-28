@@ -11,14 +11,19 @@ import {
   Lock,
   CheckCircle2,
   LifeBuoy,
+  Copy,
+  Check,
+  Database,
 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { CloudUploadMark, FlashCloudLogoIcon } from './BrandMark';
-import { validateLoginProfile } from '../utils/cloudLogic';
+import { validateLoginProfile, type FormattedSupabaseAuthError } from '../utils/cloudLogic';
 
 interface LoginScreenProps {
   onGoogleLogin: (mode: 'login' | 'signup', username: string, phone: string) => Promise<void>;
   authError: string | null;
+  authErrorDetail?: FormattedSupabaseAuthError | null;
+  supabaseConfigured?: boolean;
   onClearAuthError: () => void;
   isSigningIn: boolean;
   onOpenHelpline?: () => void;
@@ -29,6 +34,8 @@ const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 export function LoginScreen({
   onGoogleLogin,
   authError,
+  authErrorDetail,
+  supabaseConfigured = true,
   onClearAuthError,
   isSigningIn,
   onOpenHelpline,
@@ -38,7 +45,22 @@ export function LoginScreen({
   const [phone, setPhone] = useState('');
   const [focusedField, setFocusedField] = useState<'username' | 'phone' | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; phone?: string }>({});
+  const [copiedOrigin, setCopiedOrigin] = useState(false);
   const shouldReduceMotion = useReducedMotion();
+
+  const handleCopyCurrentOrigin = async () => {
+    const origin =
+      authErrorDetail?.currentOrigin ||
+      (typeof window !== 'undefined' ? window.location.origin : '');
+    if (!origin) return;
+    try {
+      await navigator.clipboard.writeText(origin);
+      setCopiedOrigin(true);
+      setTimeout(() => setCopiedOrigin(false), 1800);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  };
 
   const switchMode = (nextMode: 'login' | 'signup') => {
     if (nextMode === authMode) return;
@@ -537,6 +559,40 @@ export function LoginScreen({
                 )}
               </AnimatePresence>
 
+              {/* Supabase Connection Setup Checklist (shown when VITE_SUPABASE_* env vars are not yet set) */}
+              {!supabaseConfigured && (
+                <div
+                  data-testid="supabase-setup-banner"
+                  className="rounded-xl bg-[#FAF8FF] border border-[#DFD5FA] px-3.5 py-3 text-xs text-[#1E1B4B] space-y-2"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <Database className="w-4 h-4 text-[#5423B8] shrink-0 mt-0.5" />
+                    <span className="font-semibold leading-relaxed">
+                      Connect your Supabase project to activate Gmail Sign-In
+                    </span>
+                  </div>
+                  <div className="ml-6 pt-2 border-t border-[#E5DCFA] space-y-1.5 text-[11px] text-slate-600 leading-relaxed">
+                    <p>
+                      1. Run <span className="font-mono font-semibold text-[#1E1B4B]">supabase/schema.sql</span> inside Supabase SQL Editor.
+                    </p>
+                    <p>
+                      2. Enable <span className="font-semibold text-[#1E1B4B]">Google</span> provider and add{' '}
+                      <span className="font-mono font-semibold text-[#1E1B4B]">
+                        {typeof window !== 'undefined' ? window.location.origin : 'https://flashcloud-lake.vercel.app'}
+                      </span>{' '}
+                      to Redirect URLs.
+                    </p>
+                    <p>
+                      3. Set{' '}
+                      <span className="font-mono font-semibold text-[#1E1B4B]">VITE_SUPABASE_URL</span>{' '}
+                      and{' '}
+                      <span className="font-mono font-semibold text-[#1E1B4B]">VITE_SUPABASE_ANON_KEY</span>{' '}
+                      in Vercel / environment settings.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Auth / Duplicate Username / Account Not Found Error Banner */}
               <AnimatePresence initial={false}>
                 {authError && (
@@ -552,6 +608,36 @@ export function LoginScreen({
                       <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                       <span className="leading-relaxed">{authError}</span>
                     </div>
+                    {authErrorDetail?.setupHint && (
+                      <div className="ml-6 pt-2 border-t border-red-200/80 space-y-2 text-[11px] text-red-900/90">
+                        <p className="leading-relaxed">{authErrorDetail.setupHint}</p>
+                        {authErrorDetail.currentOrigin && (
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-mono tabular-nums text-[#1E1B4B] font-semibold">
+                              {authErrorDetail.currentOrigin}
+                            </span>
+                            <button
+                              type="button"
+                              data-testid="copy-redirect-origin-button"
+                              onClick={() => void handleCopyCurrentOrigin()}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-red-200 text-[#5423B8] hover:bg-[#F7F4FF] font-semibold cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
+                            >
+                              {copiedOrigin ? (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  <span>Copy URL</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {authMode === 'login' && authError.toLowerCase().includes('create account') && (
                       <button
                         type="button"

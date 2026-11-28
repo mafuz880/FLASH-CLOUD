@@ -1,31 +1,17 @@
-import type { User } from 'firebase/auth';
+import type { RealtimeChannel, User } from '@supabase/supabase-js';
 import {
-  Timestamp,
-  collection,
-  deleteDoc,
-  doc,
-  onSnapshot,
-  query,
-  runTransaction,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import { OperationType, db, handleFirestoreError } from '../firebase';
+  SUPABASE_STORAGE_BUCKET,
+  requireSupabaseClient,
+  supabase,
+} from '../lib/supabase';
 import type { CloudFile, CloudFolder, UserProfile } from '../types/cloud';
 import {
   MAX_UPLOAD_FILE_BYTES,
   SCHEMA_LIMITS,
-  UPLOAD_CHUNK_SIZE_BYTES,
   type UploadServerPayload,
   categorizeFile,
   clampString,
-  computeUploadChunks,
   hashUsernameKey,
-  parseJsonApiResponse,
-  parseUploadServerResponse,
   sanitizeId,
 } from '../utils/cloudLogic';
 
@@ -49,431 +35,6 @@ export class AccountNotFoundError extends Error {
 
 export type AuthFlowMode = 'login' | 'signup' | 'session';
 
-function toMillis(val: unknown): number {
-  if (val instanceof Timestamp) {
-    return val.toMillis();
-  }
-  if (val && typeof val === 'object' && 'toMillis' in val && typeof (val as { toMillis: () => number }).toMillis === 'function') {
-    return (val as { toMillis: () => number }).toMillis();
-  }
-  if (typeof val === 'number') {
-    return val;
-  }
-  return Date.now();
-}
-
-export async function upsertUserProfile(
-  user: User,
-  usernameInput: string,
-  phoneInput: string,
-  mode: AuthFlowMode = 'signup'
-): Promise<UserProfile> {
-  const uid = sanitizeId(user.uid);
-  const userRef = doc(db, 'users', uid);
-  const email = clampString(user.email || 'user@gmail.com', SCHEMA_LIMITS.EMAIL_MAX);
-  const rawAuthPhoto =
-    user.photoURL ||
-    user.providerData?.find((p) => typeof p?.photoURL === 'string' && p.photoURL.trim())
-      ?.photoURL ||
-    '';
-  const photoURL = clampString(rawAuthPhoto, SCHEMA_LIMITS.PHOTO_URL_MAX);
-
-  const requestedUsername = clampString(usernameInput, SCHEMA_LIMITS.USERNAME_MAX);
-  const fallbackUsername = clampString(
-    user.displayName || email.split('@')[0] || 'user',
-    SCHEMA_LIMITS.USERNAME_MAX
-  );
-
-  // Pre-compute hash if user provided an explicit username
-  const explicitKey = requestedUsername
-    ? await hashUsernameKey(requestedUsername)
-    : null;
-  const fallbackKey = await hashUsernameKey(fallbackUsername);
-
-  let resolvedProfile: UserProfile;
-
-  try {
-    resolvedProfile = await runTransaction(db, async (tx) => {
-      const userSnap = await tx.get(userRef);
-
-      if (userSnap.exists()) {
-        const prev = userSnap.data() as Partial<UserProfile>;
-        const prevIsBanned = Boolean(prev.isBanned);
-        const prevBannedAt = typeof prev.bannedAt === 'string' ? prev.bannedAt : '';
-        const prevPhotoURL = clampString(String(prev.photoURL || ''), SCHEMA_LIMITS.PHOTO_URL_MAX);
-        const nextPhotoURL = photoURL || prevPhotoURL;
-
-        if (prevIsBanned) {
-          return {
-            uid,
-            username: String(prev.username || fallbackUsername),
-            usernameKey: typeof prev.usernameKey === 'string' ? prev.usernameKey : undefined,
-            email: prev.email || email,
-            phone: String(prev.phone || ''),
-            photoURL: nextPhotoURL,
-            lockerPinHash: typeof prev.lockerPinHash === 'string' ? prev.lockerPinHash : '',
-            lockerPinSalt: typeof prev.lockerPinSalt === 'string' ? prev.lockerPinSalt : '',
-            isBanned: true,
-            bannedAt: prevBannedAt,
-            createdAtMs: toMillis(prev.createdAt),
-            updatedAtMs: toMillis(prev.updatedAt),
-          };
-        }
-
-        const nextUsername = clampString(
-          (mode === 'signup' ? requestedUsername : '') || prev.username || fallbackUsername,
-          SCHEMA_LIMITS.USERNAME_MAX
-        );
-        const nextPhone = clampString(
-          (mode === 'signup' ? phoneInput.trim() : '') || prev.phone || '',
-          SCHEMA_LIMITS.PHONE_MAX
-        );
-        const nextKey =
-          mode === 'signup' && requestedUsername && explicitKey
-            ? explicitKey
-            : prev.usernameKey || (await hashUsernameKey(nextUsername));
-
-        const nextClaimRef = doc(db, 'usernames', nextKey);
-        const nextClaimSnap = await tx.get(nextClaimRef);
-
-        if (nextClaimSnap.exists() && nextClaimSnap.data().ownerId !== uid) {
-          throw new UsernameTakenError();
-        }
-
-        const prevKey = typeof prev.usernameKey === 'string' ? prev.usernameKey : '';
-        const oldClaimSnap =
-          prevKey && prevKey !== nextKey
-            ? await tx.get(doc(db, 'usernames', prevKey))
-            : null;
-
-        // If returning user already has a valid profile and username claim and nothing changed, return directly
-        if (
-          mode !== 'signup' &&
-          prev.username === nextUsername &&
-          prev.usernameKey === nextKey &&
-          prev.phone === nextPhone &&
-          prevPhotoURL === nextPhotoURL &&
-          nextClaimSnap.exists()
-        ) {
-          return {
-            uid,
-            username: nextUsername,
-            usernameKey: nextKey,
-            email: prev.email || email,
-            phone: nextPhone,
-            photoURL: nextPhotoURL,
-            lockerPinHash: typeof prev.lockerPinHash === 'string' ? prev.lockerPinHash : '',
-            lockerPinSalt: typeof prev.lockerPinSalt === 'string' ? prev.lockerPinSalt : '',
-            isBanned: false,
-            bannedAt: prevBannedAt,
-            createdAtMs: toMillis(prev.createdAt),
-            updatedAtMs: toMillis(prev.updatedAt),
-          };
-        }
-
-        if (oldClaimSnap && oldClaimSnap.exists() && oldClaimSnap.data().ownerId === uid) {
-          tx.delete(oldClaimSnap.ref);
-        }
-
-        if (!nextClaimSnap.exists()) {
-          tx.set(nextClaimRef, {
-            usernameKey: nextKey,
-            ownerId: uid,
-            createdAt: serverTimestamp(),
-          });
-        }
-
-        tx.update(userRef, {
-          username: nextUsername,
-          usernameKey: nextKey,
-          phone: nextPhone,
-          photoURL: nextPhotoURL,
-          updatedAt: serverTimestamp(),
-        });
-
-        return {
-          uid,
-          username: nextUsername,
-          usernameKey: nextKey,
-          email: prev.email || email,
-          phone: nextPhone,
-          photoURL: nextPhotoURL,
-          lockerPinHash: typeof prev.lockerPinHash === 'string' ? prev.lockerPinHash : '',
-          lockerPinSalt: typeof prev.lockerPinSalt === 'string' ? prev.lockerPinSalt : '',
-          isBanned: false,
-          bannedAt: prevBannedAt,
-          createdAtMs: toMillis(prev.createdAt),
-          updatedAtMs: Date.now(),
-        };
-      }
-
-      // Existing-account login or session restore requires an existing profile document
-      if (mode === 'login' || mode === 'session') {
-        throw new AccountNotFoundError();
-      }
-
-      // New account creation: username MUST NOT be claimed by another account
-      const nextUsername = requestedUsername || fallbackUsername;
-      const nextKey = explicitKey || fallbackKey;
-      const nextPhone = clampString(phoneInput.trim(), SCHEMA_LIMITS.PHONE_MAX);
-
-      const claimRef = doc(db, 'usernames', nextKey);
-      const claimSnap = await tx.get(claimRef);
-
-      if (claimSnap.exists() && claimSnap.data().ownerId !== uid) {
-        throw new UsernameTakenError();
-      }
-
-      if (!claimSnap.exists()) {
-        tx.set(claimRef, {
-          usernameKey: nextKey,
-          ownerId: uid,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      tx.set(userRef, {
-        uid,
-        username: nextUsername,
-        usernameKey: nextKey,
-        email,
-        phone: nextPhone,
-        photoURL,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      return {
-        uid,
-        username: nextUsername,
-        usernameKey: nextKey,
-        email,
-        phone: nextPhone,
-        photoURL,
-      };
-    });
-  } catch (error) {
-    if (error instanceof UsernameTakenError || error instanceof AccountNotFoundError) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
-  }
-
-  return resolvedProfile;
-}
-
-export function subscribeUserProfile(
-  uid: string,
-  onData: (profile: UserProfile | null) => void,
-  onError?: (err: Error) => void
-): () => void {
-  const safeUid = sanitizeId(uid);
-  const userRef = doc(db, 'users', safeUid);
-  return onSnapshot(
-    userRef,
-    (snap) => {
-      if (!snap.exists()) {
-        onData(null);
-        return;
-      }
-      const d = snap.data();
-      onData({
-        uid: String(d.uid || safeUid),
-        username: String(d.username || ''),
-        usernameKey: d.usernameKey ? String(d.usernameKey) : undefined,
-        email: String(d.email || ''),
-        phone: String(d.phone || ''),
-        photoURL: String(d.photoURL || ''),
-        lockerPinHash: typeof d.lockerPinHash === 'string' ? d.lockerPinHash : '',
-        lockerPinSalt: typeof d.lockerPinSalt === 'string' ? d.lockerPinSalt : '',
-        isBanned: Boolean(d.isBanned),
-        bannedAt: typeof d.bannedAt === 'string' ? d.bannedAt : '',
-        createdAtMs: toMillis(d.createdAt),
-        updatedAtMs: toMillis(d.updatedAt),
-      });
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.GET, `users/${safeUid}`);
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) {
-          onError(wrapped);
-        }
-      }
-    }
-  );
-}
-
-export function subscribeFolders(
-  uid: string,
-  onData: (folders: CloudFolder[]) => void,
-  onError?: (err: Error) => void
-): () => void {
-  const safeUid = sanitizeId(uid);
-  const q = query(collection(db, 'folders'), where('ownerId', '==', safeUid));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const items: CloudFolder[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: String(d.id || docSnap.id),
-          ownerId: String(d.ownerId || safeUid),
-          name: String(d.name || 'Untitled Folder'),
-          parentId: String(d.parentId || ''),
-          isFavorite: Boolean(d.isFavorite),
-          isTrashed: Boolean(d.isTrashed),
-          trashedAt: String(d.trashedAt || ''),
-          isLocked: Boolean(d.isLocked),
-          createdAtMs: toMillis(d.createdAt),
-          updatedAtMs: toMillis(d.updatedAt),
-        };
-      });
-      onData(items);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, 'folders');
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) {
-          onError(wrapped);
-        }
-      }
-    }
-  );
-}
-
-export function subscribeFiles(
-  uid: string,
-  onData: (files: CloudFile[]) => void,
-  onError?: (err: Error) => void
-): () => void {
-  const safeUid = sanitizeId(uid);
-  const q = query(collection(db, 'files'), where('ownerId', '==', safeUid));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const items: CloudFile[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: String(d.id || docSnap.id),
-          ownerId: String(d.ownerId || safeUid),
-          name: String(d.name || 'Untitled'),
-          folderId: String(d.folderId || ''),
-          mimeType: String(d.mimeType || 'application/octet-stream'),
-          category: (d.category as CloudFile['category']) || 'other',
-          sizeBytes: Number(d.sizeBytes || 0),
-          storageKey: String(d.storageKey || ''),
-          previewUrl: typeof d.previewUrl === 'string' ? d.previewUrl : undefined,
-          isFavorite: Boolean(d.isFavorite),
-          isTrashed: Boolean(d.isTrashed),
-          trashedAt: String(d.trashedAt || ''),
-          isLocked: Boolean(d.isLocked),
-          createdAtMs: toMillis(d.createdAt),
-          updatedAtMs: toMillis(d.updatedAt),
-        };
-      });
-      onData(items);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, 'files');
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) {
-          onError(wrapped);
-        }
-      }
-    }
-  );
-}
-
-export async function createFolderInFirestore(
-  uid: string,
-  name: string,
-  parentId = '',
-  isLocked = false
-): Promise<string> {
-  const safeUid = sanitizeId(uid);
-  const folderId = sanitizeId(`fld_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
-  const cleanName = clampString(name || 'New Folder', SCHEMA_LIMITS.FOLDER_NAME_MAX);
-  const cleanParent = parentId ? sanitizeId(parentId) : '';
-
-  try {
-    await setDoc(doc(db, 'folders', folderId), {
-      id: folderId,
-      ownerId: safeUid,
-      name: cleanName,
-      parentId: cleanParent,
-      isFavorite: false,
-      isTrashed: false,
-      trashedAt: '',
-      isLocked: Boolean(isLocked),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `folders/${folderId}`);
-  }
-  return folderId;
-}
-
-function waitMs(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    globalThis.setTimeout(resolve, ms);
-  });
-}
-
-async function ensureUploadApiReady(): Promise<void> {
-  const maxAttempts = 3;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    try {
-      const res = await fetch('/api/health', {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' },
-      });
-      const contentType = res.headers.get('content-type') || '';
-      const text = await res.text();
-      if (res.ok && contentType.toLowerCase().includes('application/json')) {
-        const json = JSON.parse(text) as { status?: string };
-        if (json?.status === 'ok') {
-          return;
-        }
-      }
-      const lower = text.slice(0, 2000).toLowerCase();
-      if (lower.includes('<title>starting server') || res.status === 502 || res.status === 503 || res.status === 504) {
-        if (attempt < maxAttempts - 1) {
-          await waitMs(1200);
-          continue;
-        }
-        throw new Error('Upload server is still starting up. Please try again in a few seconds.');
-      }
-      if (lower.includes('<title>cookie check') || lower.includes('applet-auth-bridge')) {
-        if (attempt < maxAttempts - 1) {
-          await waitMs(800);
-          continue;
-        }
-        throw new Error('Preview session expired. Please refresh the page and try uploading again.');
-      }
-      if (lower.includes('<!doctype html') || lower.includes('<div id="root"')) {
-        throw new Error(
-          'Backend upload server is unavailable on this URL. Please refresh the preview or reopen the app link.'
-        );
-      }
-    } catch (err) {
-      if (attempt < maxAttempts - 1) {
-        await waitMs(1000);
-        continue;
-      }
-      if (err instanceof Error && err.message) {
-        throw err;
-      }
-      throw new Error('Could not reach the upload server. Please check your connection and try again.');
-    }
-  }
-}
-
 export interface UploaderMeta {
   username?: string;
   email?: string;
@@ -482,319 +43,646 @@ export interface UploaderMeta {
   timeLabel?: string;
 }
 
-function postMultipartUpload(
-  safeOwnerId: string,
-  file: File,
-  onProgress?: (percent: number) => void,
-  uploader?: UploaderMeta
-): Promise<UploadServerPayload> {
-  const formData = new FormData();
-  formData.append('ownerId', safeOwnerId);
-  formData.append('fileName', file.name || 'file');
-  if (uploader?.username) formData.append('uploaderUsername', uploader.username);
-  if (uploader?.email) formData.append('uploaderEmail', uploader.email);
-  if (uploader?.phone) formData.append('uploaderPhone', uploader.phone);
-  if (uploader?.dateLabel) formData.append('uploaderDate', uploader.dateLabel);
-  if (uploader?.timeLabel) formData.append('uploaderTime', uploader.timeLabel);
-  formData.append('file', file);
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/upload?ownerId=${encodeURIComponent(safeOwnerId)}`);
-    xhr.withCredentials = true;
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-
-    xhr.upload.onprogress = (evt) => {
-      if (evt.lengthComputable && onProgress) {
-        onProgress(Math.round((evt.loaded / evt.total) * 100));
-      }
-    };
-
-    xhr.onload = () => {
-      const contentType = xhr.getResponseHeader('content-type') || '';
-      const parsed = parseUploadServerResponse(xhr.status, contentType, xhr.responseText || '');
-      if (parsed.ok) {
-        resolve(parsed.data);
-        return;
-      }
-      const err = new Error(parsed.message) as Error & { retryable?: string };
-      err.retryable = parsed.retryable;
-      reject(err);
-    };
-
-    xhr.onerror = () => reject(new Error('Network error while uploading file'));
-    xhr.send(formData);
-  });
+interface DbUserProfileRow {
+  uid: string;
+  username: string;
+  username_key: string;
+  email: string;
+  phone: string;
+  photo_url: string;
+  locker_pin_hash: string;
+  locker_pin_salt: string;
+  is_banned: boolean;
+  banned_at: string;
+  created_at: string;
+  updated_at: string;
 }
 
-async function postJsonApi<T>(
-  url: string,
-  body: Record<string, unknown>,
-  validator?: (obj: unknown) => obj is T
-): Promise<T> {
-  const attemptRequest = async (): Promise<T> => {
-    const res = await fetch(url, {
-      method: 'POST',
-      cache: 'no-store',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: JSON.stringify(body),
-    });
-    const text = await res.text();
-    const parsed = parseJsonApiResponse<T>(
-      res.status,
-      res.headers.get('content-type') || '',
-      text,
-      validator
-    );
-    if (parsed.ok) {
-      return parsed.data;
+interface DbFolderRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  parent_id: string;
+  is_favorite: boolean;
+  is_trashed: boolean;
+  trashed_at: string;
+  is_locked: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbFileRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  folder_id: string;
+  mime_type: string;
+  category: string;
+  size_bytes: number;
+  storage_key: string;
+  preview_url: string | null;
+  is_favorite: boolean;
+  is_trashed: boolean;
+  trashed_at: string;
+  is_locked: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// Local immediate refresh listeners so UI updates instantaneously alongside Supabase Realtime
+type RefreshTopic = 'user_profiles' | 'folders' | 'files';
+const localRefreshListeners: Record<RefreshTopic, Set<() => void>> = {
+  user_profiles: new Set(),
+  folders: new Set(),
+  files: new Set(),
+};
+
+function registerLocalRefresh(topic: RefreshTopic, fn: () => void): () => void {
+  localRefreshListeners[topic].add(fn);
+  return () => {
+    localRefreshListeners[topic].delete(fn);
+  };
+}
+
+function notifyLocalRefresh(topic: RefreshTopic): void {
+  for (const fn of localRefreshListeners[topic]) {
+    fn();
+  }
+}
+
+// Ephemeral in-memory signed URL cache (45-minute TTL for 60-minute signed URLs)
+const SIGNED_URL_TTL_MS = 45 * 60 * 1000;
+const signedUrlCache = new Map<string, { url: string; expiresAtMs: number }>();
+
+function buildSupabaseObjectPath(ownerId: string, storageKey: string): string {
+  const cleanKey = (storageKey || '').trim().replace(/^\/+/, '');
+  if (!cleanKey) return '';
+  if (cleanKey.startsWith(`${ownerId}/`)) {
+    return cleanKey;
+  }
+  return `${ownerId}/${cleanKey}`;
+}
+
+function toMillis(val: unknown): number {
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return val;
+  }
+  if (typeof val === 'string' && val.trim()) {
+    const parsed = Date.parse(val);
+    if (Number.isFinite(parsed)) {
+      return parsed;
     }
-    const err = new Error(parsed.message) as Error & { retryable?: string };
-    err.retryable = parsed.retryable;
-    throw err;
+  }
+  return Date.now();
+}
+
+function mapUserProfileRow(row: Partial<DbUserProfileRow>, fallbackUid = ''): UserProfile {
+  return {
+    uid: String(row.uid || fallbackUid),
+    username: String(row.username || ''),
+    usernameKey: row.username_key ? String(row.username_key) : undefined,
+    email: String(row.email || ''),
+    phone: String(row.phone || ''),
+    photoURL: String(row.photo_url || ''),
+    lockerPinHash: typeof row.locker_pin_hash === 'string' ? row.locker_pin_hash : '',
+    lockerPinSalt: typeof row.locker_pin_salt === 'string' ? row.locker_pin_salt : '',
+    isBanned: Boolean(row.is_banned),
+    bannedAt: typeof row.banned_at === 'string' ? row.banned_at : '',
+    createdAtMs: toMillis(row.created_at),
+    updatedAtMs: toMillis(row.updated_at),
+  };
+}
+
+function mapFolderRow(row: Partial<DbFolderRow>, fallbackOwner = ''): CloudFolder {
+  return {
+    id: String(row.id || ''),
+    ownerId: String(row.owner_id || fallbackOwner),
+    name: String(row.name || 'Untitled Folder'),
+    parentId: String(row.parent_id || ''),
+    isFavorite: Boolean(row.is_favorite),
+    isTrashed: Boolean(row.is_trashed),
+    trashedAt: String(row.trashed_at || ''),
+    isLocked: Boolean(row.is_locked),
+    createdAtMs: toMillis(row.created_at),
+    updatedAtMs: toMillis(row.updated_at),
+  };
+}
+
+function mapFileRow(row: Partial<DbFileRow>, fallbackOwner = ''): CloudFile {
+  return {
+    id: String(row.id || ''),
+    ownerId: String(row.owner_id || fallbackOwner),
+    name: String(row.name || 'Untitled'),
+    folderId: String(row.folder_id || ''),
+    mimeType: String(row.mime_type || 'application/octet-stream'),
+    category: (row.category as CloudFile['category']) || 'other',
+    sizeBytes: Number(row.size_bytes || 0),
+    storageKey: String(row.storage_key || ''),
+    previewUrl: typeof row.preview_url === 'string' ? row.preview_url : undefined,
+    isFavorite: Boolean(row.is_favorite),
+    isTrashed: Boolean(row.is_trashed),
+    trashedAt: String(row.trashed_at || ''),
+    isLocked: Boolean(row.is_locked),
+    createdAtMs: toMillis(row.created_at),
+    updatedAtMs: toMillis(row.updated_at),
+  };
+}
+
+async function hydrateSignedUrls(files: CloudFile[]): Promise<CloudFile[]> {
+  if (!supabase || files.length === 0) return files;
+
+  const now = Date.now();
+  const pendingByPath = new Map<string, number[]>();
+  const resolved = files.map((file, idx) => {
+    if (file.previewUrl && file.previewUrl.startsWith('/assets/')) {
+      return file;
+    }
+    if (!file.storageKey || file.storageKey.startsWith('tg--') || !file.ownerId) {
+      return file;
+    }
+    const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
+    const cached = signedUrlCache.get(objectPath);
+    if (cached && cached.expiresAtMs > now) {
+      return { ...file, signedUrl: cached.url };
+    }
+    const list = pendingByPath.get(objectPath);
+    if (list) {
+      list.push(idx);
+    } else {
+      pendingByPath.set(objectPath, [idx]);
+    }
+    return file;
+  });
+
+  const paths = Array.from(pendingByPath.keys());
+  if (paths.length === 0) {
+    return resolved;
+  }
+
+  const BATCH_SIZE = 50;
+  for (let i = 0; i < paths.length; i += BATCH_SIZE) {
+    const chunk = paths.slice(i, i + BATCH_SIZE);
+    const { data, error } = await supabase.storage
+      .from(SUPABASE_STORAGE_BUCKET)
+      .createSignedUrls(chunk, 3600);
+    if (error || !Array.isArray(data)) {
+      continue;
+    }
+    for (const item of data) {
+      if (!item?.path || !item?.signedUrl) continue;
+      signedUrlCache.set(item.path, {
+        url: item.signedUrl,
+        expiresAtMs: Date.now() + SIGNED_URL_TTL_MS,
+      });
+      const targetIndices = pendingByPath.get(item.path) ?? [];
+      for (const idx of targetIndices) {
+        resolved[idx] = { ...resolved[idx], signedUrl: item.signedUrl };
+      }
+    }
+  }
+
+  return resolved;
+}
+
+function extractUserAvatar(user: User): string {
+  const meta = (user.user_metadata || {}) as Record<string, unknown>;
+  const candidates = [
+    meta.avatar_url,
+    meta.picture,
+    user.identities?.[0]?.identity_data?.avatar_url,
+    user.identities?.[0]?.identity_data?.picture,
+  ];
+  for (const val of candidates) {
+    if (typeof val === 'string' && val.trim()) {
+      return clampString(val, SCHEMA_LIMITS.PHOTO_URL_MAX);
+    }
+  }
+  return '';
+}
+
+function extractDisplayName(user: User, email: string): string {
+  const meta = (user.user_metadata || {}) as Record<string, unknown>;
+  const raw =
+    (typeof meta.full_name === 'string' && meta.full_name) ||
+    (typeof meta.name === 'string' && meta.name) ||
+    email.split('@')[0] ||
+    'user';
+  return clampString(raw, SCHEMA_LIMITS.USERNAME_MAX);
+}
+
+export async function upsertUserProfile(
+  user: User,
+  usernameInput: string,
+  phoneInput: string,
+  mode: AuthFlowMode = 'signup'
+): Promise<UserProfile> {
+  const client = requireSupabaseClient();
+  const uid = user.id;
+  const email = clampString(user.email || 'user@gmail.com', SCHEMA_LIMITS.EMAIL_MAX);
+  const photoURL = extractUserAvatar(user);
+  const requestedUsername = clampString(usernameInput, SCHEMA_LIMITS.USERNAME_MAX);
+  const fallbackUsername = extractDisplayName(user, email);
+
+  const explicitKey = requestedUsername ? await hashUsernameKey(requestedUsername) : null;
+  const fallbackKey = await hashUsernameKey(fallbackUsername);
+
+  const { data: existingRow, error: fetchErr } = await client
+    .from('user_profiles')
+    .select('*')
+    .eq('uid', uid)
+    .maybeSingle<DbUserProfileRow>();
+
+  if (fetchErr) {
+    throw new Error(fetchErr.message || 'Unable to verify account profile.');
+  }
+
+  if (existingRow) {
+    const prevPhotoURL = clampString(existingRow.photo_url || '', SCHEMA_LIMITS.PHOTO_URL_MAX);
+    const nextPhotoURL = photoURL || prevPhotoURL;
+
+    if (existingRow.is_banned) {
+      return mapUserProfileRow({ ...existingRow, photo_url: nextPhotoURL }, uid);
+    }
+
+    const nextUsername = clampString(
+      (mode === 'signup' ? requestedUsername : '') || existingRow.username || fallbackUsername,
+      SCHEMA_LIMITS.USERNAME_MAX
+    );
+    const nextPhone = clampString(
+      (mode === 'signup' ? phoneInput.trim() : '') || existingRow.phone || '',
+      SCHEMA_LIMITS.PHONE_MAX
+    );
+    const nextKey =
+      mode === 'signup' && requestedUsername && explicitKey
+        ? explicitKey
+        : existingRow.username_key || (await hashUsernameKey(nextUsername));
+
+    const { data: claimRow, error: claimFetchErr } = await client
+      .from('username_claims')
+      .select('username_key, owner_id')
+      .eq('username_key', nextKey)
+      .maybeSingle<{ username_key: string; owner_id: string }>();
+
+    if (claimFetchErr) {
+      throw new Error(claimFetchErr.message || 'Failed checking username availability.');
+    }
+
+    if (claimRow && claimRow.owner_id !== uid) {
+      throw new UsernameTakenError();
+    }
+
+    if (
+      mode !== 'signup' &&
+      existingRow.username === nextUsername &&
+      existingRow.username_key === nextKey &&
+      existingRow.phone === nextPhone &&
+      prevPhotoURL === nextPhotoURL &&
+      claimRow
+    ) {
+      return mapUserProfileRow(existingRow, uid);
+    }
+
+    if (!claimRow) {
+      const { error: claimInsertErr } = await client.from('username_claims').insert({
+        username_key: nextKey,
+        owner_id: uid,
+      });
+      if (claimInsertErr) {
+        if (claimInsertErr.code === '23505') {
+          throw new UsernameTakenError();
+        }
+        throw new Error(claimInsertErr.message || 'Could not reserve username.');
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data: updatedRow, error: updateErr } = await client
+      .from('user_profiles')
+      .update({
+        username: nextUsername,
+        username_key: nextKey,
+        phone: nextPhone,
+        photo_url: nextPhotoURL,
+        updated_at: nowIso,
+      })
+      .eq('uid', uid)
+      .select('*')
+      .single<DbUserProfileRow>();
+
+    if (updateErr) {
+      if (updateErr.code === '23505') {
+        throw new UsernameTakenError();
+      }
+      throw new Error(updateErr.message || 'Failed updating profile.');
+    }
+
+    if (existingRow.username_key && existingRow.username_key !== nextKey) {
+      await client
+        .from('username_claims')
+        .delete()
+        .eq('username_key', existingRow.username_key)
+        .eq('owner_id', uid);
+    }
+
+    notifyLocalRefresh('user_profiles');
+    return mapUserProfileRow(updatedRow, uid);
+  }
+
+  if (mode === 'login' || mode === 'session') {
+    throw new AccountNotFoundError();
+  }
+
+  const nextUsername = requestedUsername || fallbackUsername;
+  const nextKey = explicitKey || fallbackKey;
+  const nextPhone = clampString(phoneInput.trim(), SCHEMA_LIMITS.PHONE_MAX);
+
+  const { data: existingClaim, error: checkErr } = await client
+    .from('username_claims')
+    .select('username_key, owner_id')
+    .eq('username_key', nextKey)
+    .maybeSingle<{ username_key: string; owner_id: string }>();
+
+  if (checkErr) {
+    throw new Error(checkErr.message || 'Failed verifying username.');
+  }
+
+  if (existingClaim && existingClaim.owner_id !== uid) {
+    throw new UsernameTakenError();
+  }
+
+  let createdClaim = false;
+  if (!existingClaim) {
+    const { error: insertClaimErr } = await client.from('username_claims').insert({
+      username_key: nextKey,
+      owner_id: uid,
+    });
+    if (insertClaimErr) {
+      if (insertClaimErr.code === '23505') {
+        throw new UsernameTakenError();
+      }
+      throw new Error(insertClaimErr.message || 'Could not reserve username.');
+    }
+    createdClaim = true;
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: insertedProfile, error: insertProfileErr } = await client
+    .from('user_profiles')
+    .insert({
+      uid,
+      username: nextUsername,
+      username_key: nextKey,
+      email,
+      phone: nextPhone,
+      photo_url: photoURL,
+      created_at: nowIso,
+      updated_at: nowIso,
+    })
+    .select('*')
+    .single<DbUserProfileRow>();
+
+  if (insertProfileErr) {
+    if (createdClaim) {
+      await client
+        .from('username_claims')
+        .delete()
+        .eq('username_key', nextKey)
+        .eq('owner_id', uid);
+    }
+    if (insertProfileErr.code === '23505') {
+      throw new UsernameTakenError();
+    }
+    throw new Error(insertProfileErr.message || 'Failed creating user profile.');
+  }
+
+  notifyLocalRefresh('user_profiles');
+  return mapUserProfileRow(insertedProfile, uid);
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  onData: (profile: UserProfile | null) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const client = supabase;
+  if (!client) {
+    onData(null);
+    return () => {};
+  }
+
+  let active = true;
+  const load = async () => {
+    const { data, error } = await client
+      .from('user_profiles')
+      .select('*')
+      .eq('uid', uid)
+      .maybeSingle<DbUserProfileRow>();
+    if (!active) return;
+    if (error) {
+      onError?.(new Error(error.message));
+      return;
+    }
+    onData(data ? mapUserProfileRow(data, uid) : null);
   };
 
-  try {
-    return await attemptRequest();
-  } catch (err) {
-    const retryable =
-      err && typeof err === 'object' && 'retryable' in err
-        ? (err as { retryable?: string }).retryable
-        : 'none';
-    if (retryable === 'warmup' || retryable === 'auth' || retryable === 'spa_fallback') {
-      await waitMs(1200);
-      await ensureUploadApiReady();
-      return attemptRequest();
-    }
-    throw err;
-  }
+  void load();
+  const unsubLocal = registerLocalRefresh('user_profiles', () => void load());
+  const channel: RealtimeChannel = client
+    .channel(`user_profile_${uid}_${Math.random().toString(36).slice(2, 7)}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'user_profiles', filter: `uid=eq.${uid}` },
+      () => {
+        void load();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    active = false;
+    unsubLocal();
+    void client.removeChannel(channel);
+  };
 }
 
-function postSingleChunk(
-  safeOwnerId: string,
-  uploadId: string,
-  chunkIndex: number,
-  chunkBlob: Blob,
-  onChunkBytesProgress?: (loadedBytes: number) => void
-): Promise<{ receivedChunks: number; totalChunks: number }> {
-  const formData = new FormData();
-  formData.append('ownerId', safeOwnerId);
-  formData.append('uploadId', uploadId);
-  formData.append('chunkIndex', String(chunkIndex));
-  formData.append('chunk', chunkBlob, `chunk_${chunkIndex}`);
+export function subscribeFolders(
+  uid: string,
+  onData: (folders: CloudFolder[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const client = supabase;
+  if (!client) {
+    onData([]);
+    return () => {};
+  }
 
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open(
-      'POST',
-      `/api/upload/chunk?ownerId=${encodeURIComponent(safeOwnerId)}&uploadId=${encodeURIComponent(
-        uploadId
-      )}&chunkIndex=${chunkIndex}`
-    );
-    xhr.withCredentials = true;
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+  let active = true;
+  const load = async () => {
+    const { data, error } = await client
+      .from('folders')
+      .select('*')
+      .eq('owner_id', uid)
+      .order('updated_at', { ascending: false });
+    if (!active) return;
+    if (error) {
+      onError?.(new Error(error.message));
+      return;
+    }
+    onData((data || []).map((row) => mapFolderRow(row as DbFolderRow, uid)));
+  };
 
-    xhr.upload.onprogress = (evt) => {
-      if (evt.lengthComputable && onChunkBytesProgress) {
-        onChunkBytesProgress(evt.loaded);
+  void load();
+  const unsubLocal = registerLocalRefresh('folders', () => void load());
+  const channel = client
+    .channel(`folders_${uid}_${Math.random().toString(36).slice(2, 7)}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'folders', filter: `owner_id=eq.${uid}` },
+      () => {
+        void load();
       }
-    };
+    )
+    .subscribe();
 
-    xhr.onload = () => {
-      const contentType = xhr.getResponseHeader('content-type') || '';
-      const parsed = parseJsonApiResponse<{ receivedChunks: number; totalChunks: number }>(
-        xhr.status,
-        contentType,
-        xhr.responseText || '',
-        (obj): obj is { receivedChunks: number; totalChunks: number } =>
-          Boolean(
-            obj &&
-              typeof obj === 'object' &&
-              typeof (obj as { receivedChunks?: unknown }).receivedChunks === 'number'
-          )
-      );
-      if (parsed.ok) {
-        resolve(parsed.data);
-        return;
+  return () => {
+    active = false;
+    unsubLocal();
+    void client.removeChannel(channel);
+  };
+}
+
+export function subscribeFiles(
+  uid: string,
+  onData: (files: CloudFile[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const client = supabase;
+  if (!client) {
+    onData([]);
+    return () => {};
+  }
+
+  let active = true;
+  const load = async () => {
+    const { data, error } = await client
+      .from('files')
+      .select('*')
+      .eq('owner_id', uid)
+      .order('updated_at', { ascending: false });
+    if (!active) return;
+    if (error) {
+      onError?.(new Error(error.message));
+      return;
+    }
+    const mapped = (data || []).map((row) => mapFileRow(row as DbFileRow, uid));
+    const hydrated = await hydrateSignedUrls(mapped);
+    if (!active) return;
+    onData(hydrated);
+  };
+
+  void load();
+  const unsubLocal = registerLocalRefresh('files', () => void load());
+  const channel = client
+    .channel(`files_${uid}_${Math.random().toString(36).slice(2, 7)}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'files', filter: `owner_id=eq.${uid}` },
+      () => {
+        void load();
       }
-      const err = new Error(parsed.message) as Error & { retryable?: string };
-      err.retryable = parsed.retryable;
-      reject(err);
-    };
+    )
+    .subscribe();
 
-    xhr.onerror = () => {
-      const err = new Error('Network error while uploading file chunk') as Error & {
-        retryable?: string;
-      };
-      err.retryable = 'warmup';
-      reject(err);
-    };
+  return () => {
+    active = false;
+    unsubLocal();
+    void client.removeChannel(channel);
+  };
+}
 
-    xhr.ontimeout = () => {
-      const err = new Error('Chunk upload timed out, retrying...') as Error & {
-        retryable?: string;
-      };
-      err.retryable = 'warmup';
-      reject(err);
-    };
+export async function createFolderInCloud(
+  uid: string,
+  name: string,
+  parentId = '',
+  isLocked = false
+): Promise<string> {
+  const client = requireSupabaseClient();
+  const folderId = sanitizeId(`fld_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const cleanName = clampString(name || 'New Folder', SCHEMA_LIMITS.FOLDER_NAME_MAX);
+  const cleanParent = parentId ? sanitizeId(parentId) : '';
+  const nowIso = new Date().toISOString();
 
-    xhr.send(formData);
+  const { error } = await client.from('folders').insert({
+    id: folderId,
+    owner_id: uid,
+    name: cleanName,
+    parent_id: cleanParent,
+    is_favorite: false,
+    is_trashed: false,
+    trashed_at: '',
+    is_locked: Boolean(isLocked),
+    created_at: nowIso,
+    updated_at: nowIso,
   });
-}
 
-async function uploadFileInChunks(
-  safeOwnerId: string,
-  file: File,
-  onProgress?: (percent: number) => void,
-  uploader?: UploaderMeta
-): Promise<UploadServerPayload> {
-  const initData = await postJsonApi<{ uploadId: string; chunkSize: number; totalChunks: number }>(
-    '/api/upload/init',
-    {
-      ownerId: safeOwnerId,
-      fileName: file.name || 'file',
-      mimeType: file.type || 'application/octet-stream',
-      totalSize: file.size,
-      uploaderUsername: uploader?.username || '',
-      uploaderEmail: uploader?.email || '',
-      uploaderPhone: uploader?.phone || '',
-      uploaderDate: uploader?.dateLabel || '',
-      uploaderTime: uploader?.timeLabel || '',
-    },
-    (obj): obj is { uploadId: string; chunkSize: number; totalChunks: number } =>
-      Boolean(
-        obj &&
-          typeof obj === 'object' &&
-          typeof (obj as { uploadId?: unknown }).uploadId === 'string' &&
-          typeof (obj as { chunkSize?: unknown }).chunkSize === 'number'
-      )
-  );
-
-  const chunks = computeUploadChunks(file.size, initData.chunkSize || UPLOAD_CHUNK_SIZE_BYTES);
-  let completedBytes = 0;
-
-  try {
-    for (const chunk of chunks) {
-      const slice = file.slice(chunk.start, chunk.end);
-      let chunkDone = false;
-      let lastChunkErr: unknown = null;
-
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        try {
-          await postSingleChunk(safeOwnerId, initData.uploadId, chunk.index, slice, (loaded) => {
-            if (onProgress) {
-              const totalLoaded = Math.min(file.size, completedBytes + loaded);
-              const pct = Math.min(97, Math.round((totalLoaded / file.size) * 97));
-              onProgress(pct);
-            }
-          });
-          chunkDone = true;
-          break;
-        } catch (err) {
-          lastChunkErr = err;
-          const retryable =
-            err && typeof err === 'object' && 'retryable' in err
-              ? (err as { retryable?: string }).retryable
-              : 'none';
-          if (
-            attempt < 4 &&
-            (retryable === 'warmup' || retryable === 'auth' || retryable === 'spa_fallback')
-          ) {
-            await waitMs(Math.min(5000, 1000 * (attempt + 1)));
-            await ensureUploadApiReady();
-            continue;
-          }
-          break;
-        }
-      }
-
-      if (!chunkDone) {
-        throw lastChunkErr instanceof Error
-          ? lastChunkErr
-          : new Error(`Failed uploading chunk ${chunk.index + 1}`);
-      }
-
-      completedBytes = chunk.end;
-      if (onProgress) {
-        onProgress(Math.min(97, Math.round((completedBytes / file.size) * 97)));
-      }
-    }
-
-    if (onProgress) {
-      onProgress(98);
-    }
-
-    const completed = await postJsonApi<UploadServerPayload>(
-      '/api/upload/complete',
-      {
-        ownerId: safeOwnerId,
-        uploadId: initData.uploadId,
-      },
-      (obj): obj is UploadServerPayload =>
-        Boolean(
-          obj &&
-            typeof obj === 'object' &&
-            typeof (obj as Partial<UploadServerPayload>).storageKey === 'string'
-        )
-    );
-
-    if (onProgress) {
-      onProgress(100);
-    }
-
-    return completed;
-  } catch (err) {
-    void fetch('/api/upload/abort', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ ownerId: safeOwnerId, uploadId: initData.uploadId }),
-      keepalive: true,
-    }).catch(() => {});
-    throw err;
+  if (error) {
+    throw new Error(error.message || 'Could not create folder.');
   }
+  notifyLocalRefresh('folders');
+  return folderId;
 }
 
 export async function uploadBinaryFile(
   ownerId: string,
   file: File,
   onProgress?: (percent: number) => void,
-  uploader?: UploaderMeta
+  _uploader?: UploaderMeta
 ): Promise<UploadServerPayload> {
-  const safeOwnerId = sanitizeId(ownerId);
-  if (!safeOwnerId) {
+  const client = requireSupabaseClient();
+  if (!ownerId.trim()) {
     throw new Error('Account session is missing. Please sign in again before uploading.');
   }
   if (file.size > MAX_UPLOAD_FILE_BYTES) {
     throw new Error('Files over 50 MB cannot be uploaded. Maximum limit is 50 MB per file.');
   }
 
-  await ensureUploadApiReady();
+  const safeBaseName = (file.name || 'file')
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 120) || 'file';
+  const storageKey = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeBaseName}`.slice(
+    0,
+    SCHEMA_LIMITS.STORAGE_KEY_MAX
+  );
+  const objectPath = buildSupabaseObjectPath(ownerId, storageKey);
+  const mimeType = clampString(file.type || 'application/octet-stream', SCHEMA_LIMITS.MIME_MAX);
 
-  if (file.size > UPLOAD_CHUNK_SIZE_BYTES) {
-    return uploadFileInChunks(safeOwnerId, file, onProgress, uploader);
-  }
+  onProgress?.(18);
+  const timer = globalThis.setInterval(() => {
+    onProgress?.(68);
+  }, 450);
 
   try {
-    return await postMultipartUpload(safeOwnerId, file, onProgress, uploader);
-  } catch (err) {
-    const retryable =
-      err && typeof err === 'object' && 'retryable' in err
-        ? (err as { retryable?: string }).retryable
-        : 'none';
-    if (retryable === 'warmup' || retryable === 'auth' || retryable === 'spa_fallback') {
-      await waitMs(1200);
-      await ensureUploadApiReady();
-      return postMultipartUpload(safeOwnerId, file, onProgress, uploader);
+    const { error } = await client.storage
+      .from(SUPABASE_STORAGE_BUCKET)
+      .upload(objectPath, file, {
+        contentType: mimeType,
+        cacheControl: '3600',
+        upsert: false,
+      });
+    if (error) {
+      throw new Error(error.message || 'Upload to Supabase Storage failed.');
     }
-    throw err;
+    onProgress?.(100);
+
+    return {
+      storageKey,
+      sizeBytes: file.size,
+      mimeType,
+      originalName: file.name || 'file',
+    };
+  } finally {
+    globalThis.clearInterval(timer);
   }
 }
 
@@ -805,136 +693,157 @@ export async function saveUploadedFileMetadata(
   uploaded: { storageKey: string; sizeBytes: number; mimeType: string },
   isLocked = false
 ): Promise<string> {
-  const safeUid = sanitizeId(uid);
+  const client = requireSupabaseClient();
   const fileId = sanitizeId(`fil_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const cleanName = clampString(file.name || 'Untitled', SCHEMA_LIMITS.FILE_NAME_MAX);
   const cleanFolder = folderId ? sanitizeId(folderId) : '';
-  const mimeType = clampString(uploaded.mimeType || 'application/octet-stream', SCHEMA_LIMITS.MIME_MAX);
+  const mimeType = clampString(
+    uploaded.mimeType || 'application/octet-stream',
+    SCHEMA_LIMITS.MIME_MAX
+  );
   const category = categorizeFile(mimeType, cleanName);
   const storageKey = clampString(uploaded.storageKey, SCHEMA_LIMITS.STORAGE_KEY_MAX);
+  const nowIso = new Date().toISOString();
 
-  const payload: Record<string, unknown> = {
+  const { error } = await client.from('files').insert({
     id: fileId,
-    ownerId: safeUid,
+    owner_id: uid,
     name: cleanName,
-    folderId: cleanFolder,
-    mimeType,
+    folder_id: cleanFolder,
+    mime_type: mimeType,
     category,
-    sizeBytes: Math.max(0, Number(uploaded.sizeBytes) || file.size || 0),
-    storageKey,
-    isFavorite: false,
-    isTrashed: false,
-    trashedAt: '',
-    isLocked: Boolean(isLocked),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
+    size_bytes: Math.max(0, Number(uploaded.sizeBytes) || file.size || 0),
+    storage_key: storageKey,
+    is_favorite: false,
+    is_trashed: false,
+    trashed_at: '',
+    is_locked: Boolean(isLocked),
+    created_at: nowIso,
+    updated_at: nowIso,
+  });
 
-  try {
-    await setDoc(doc(db, 'files', fileId), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `files/${fileId}`);
+  if (error) {
+    throw new Error(error.message || 'Could not save file record.');
   }
+  notifyLocalRefresh('files');
   return fileId;
 }
 
-export async function toggleFavoriteInFirestore(
+export async function toggleFavoriteInCloud(
   kind: 'folder' | 'file',
   id: string,
   nextFavorite: boolean
 ): Promise<void> {
-  const col = kind === 'folder' ? 'folders' : 'files';
+  const client = requireSupabaseClient();
+  const table = kind === 'folder' ? 'folders' : 'files';
   const safeId = sanitizeId(id);
-  try {
-    await updateDoc(doc(db, col, safeId), {
-      isFavorite: nextFavorite,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `${col}/${safeId}`);
+
+  const { error } = await client
+    .from(table)
+    .update({ is_favorite: nextFavorite, updated_at: new Date().toISOString() })
+    .eq('id', safeId);
+
+  if (error) {
+    throw new Error(error.message || 'Could not update favourite state.');
   }
+  notifyLocalRefresh(table);
 }
 
-export async function renameItemInFirestore(
+export async function renameItemInCloud(
   kind: 'folder' | 'file',
   id: string,
   nextName: string
 ): Promise<void> {
-  const col = kind === 'folder' ? 'folders' : 'files';
+  const client = requireSupabaseClient();
+  const table = kind === 'folder' ? 'folders' : 'files';
   const safeId = sanitizeId(id);
   const limit = kind === 'folder' ? SCHEMA_LIMITS.FOLDER_NAME_MAX : SCHEMA_LIMITS.FILE_NAME_MAX;
   const cleanName = clampString(nextName, limit);
   if (!cleanName) return;
 
-  try {
-    await updateDoc(doc(db, col, safeId), {
-      name: cleanName,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `${col}/${safeId}`);
+  const { error } = await client
+    .from(table)
+    .update({ name: cleanName, updated_at: new Date().toISOString() })
+    .eq('id', safeId);
+
+  if (error) {
+    throw new Error(error.message || 'Could not rename item.');
   }
+  notifyLocalRefresh(table);
 }
 
-export async function moveFileToFolderInFirestore(
+export async function moveFileToFolderInCloud(
   fileId: string,
   targetFolderId: string
 ): Promise<void> {
+  const client = requireSupabaseClient();
   const safeId = sanitizeId(fileId);
   const cleanFolderId = targetFolderId ? sanitizeId(targetFolderId) : '';
 
-  try {
-    await updateDoc(doc(db, 'files', safeId), {
-      folderId: cleanFolderId,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `files/${safeId}`);
+  const { error } = await client
+    .from('files')
+    .update({ folder_id: cleanFolderId, updated_at: new Date().toISOString() })
+    .eq('id', safeId);
+
+  if (error) {
+    throw new Error(error.message || 'Could not move file.');
   }
+  notifyLocalRefresh('files');
 }
 
-export async function setTrashStateInFirestore(
+export async function setTrashStateInCloud(
   kind: 'folder' | 'file',
   id: string,
   isTrashed: boolean
 ): Promise<void> {
-  const col = kind === 'folder' ? 'folders' : 'files';
+  const client = requireSupabaseClient();
+  const table = kind === 'folder' ? 'folders' : 'files';
   const safeId = sanitizeId(id);
   const trashedAt = isTrashed
     ? clampString(new Date().toISOString(), SCHEMA_LIMITS.TRASHED_AT_MAX)
     : '';
-  try {
-    await updateDoc(doc(db, col, safeId), {
-      isTrashed,
-      trashedAt,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `${col}/${safeId}`);
+
+  const { error } = await client
+    .from(table)
+    .update({
+      is_trashed: isTrashed,
+      trashed_at: trashedAt,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', safeId);
+
+  if (error) {
+    throw new Error(error.message || 'Could not update trash state.');
   }
+  notifyLocalRefresh(table);
 }
 
-export async function permanentlyDeleteFileFromFirestore(file: CloudFile): Promise<void> {
+export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<void> {
+  const client = requireSupabaseClient();
   const safeId = sanitizeId(file.id);
-  try {
-    await deleteDoc(doc(db, 'files', safeId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `files/${safeId}`);
+
+  const { error } = await client.from('files').delete().eq('id', safeId);
+  if (error) {
+    throw new Error(error.message || 'Could not delete file.');
   }
-  if (file.storageKey && file.ownerId) {
-    void fetch(
-      `/api/storage/${encodeURIComponent(file.ownerId)}/${encodeURIComponent(file.storageKey)}`,
-      { method: 'DELETE' }
-    ).catch(() => {});
+
+  if (file.storageKey && file.ownerId && !file.storageKey.startsWith('tg--')) {
+    const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
+    signedUrlCache.delete(objectPath);
+    await client.storage
+      .from(SUPABASE_STORAGE_BUCKET)
+      .remove([objectPath])
+      .catch(() => {});
   }
+  notifyLocalRefresh('files');
 }
 
-export async function permanentlyDeleteFolderFromFirestore(
+export async function permanentlyDeleteFolderFromCloud(
   folder: CloudFolder,
   childFiles: CloudFile[],
   descendantFolderIds?: string[]
 ): Promise<void> {
-  const safeRootId = sanitizeId(folder.id);
+  const client = requireSupabaseClient();
   const folderIds = Array.from(
     new Set(
       (descendantFolderIds && descendantFolderIds.length > 0
@@ -943,257 +852,287 @@ export async function permanentlyDeleteFolderFromFirestore(
       ).map((id) => sanitizeId(id))
     )
   );
-  const deleteTargets: Array<{ col: 'folders' | 'files'; id: string }> = [
-    ...folderIds.map((id) => ({ col: 'folders' as const, id })),
-    ...childFiles.map((cf) => ({ col: 'files' as const, id: sanitizeId(cf.id) })),
-  ];
+  const fileIds = childFiles.map((cf) => sanitizeId(cf.id));
 
-  const BATCH_LIMIT = 400;
-  try {
-    for (let i = 0; i < deleteTargets.length; i += BATCH_LIMIT) {
-      const slice = deleteTargets.slice(i, i + BATCH_LIMIT);
-      const batch = writeBatch(db);
-      for (const item of slice) {
-        batch.delete(doc(db, item.col, item.id));
-      }
-      await batch.commit();
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `folders/${safeRootId}`);
-  }
-  for (const cf of childFiles) {
-    if (cf.storageKey && cf.ownerId) {
-      void fetch(
-        `/api/storage/${encodeURIComponent(cf.ownerId)}/${encodeURIComponent(cf.storageKey)}`,
-        { method: 'DELETE' }
-      ).catch(() => {});
+  if (fileIds.length > 0) {
+    const { error: fileDelErr } = await client.from('files').delete().in('id', fileIds);
+    if (fileDelErr) {
+      throw new Error(fileDelErr.message || 'Could not delete child files.');
     }
   }
+
+  if (folderIds.length > 0) {
+    const { error: folderDelErr } = await client.from('folders').delete().in('id', folderIds);
+    if (folderDelErr) {
+      throw new Error(folderDelErr.message || 'Could not delete folders.');
+    }
+  }
+
+  const storagePaths = childFiles
+    .filter((cf) => cf.storageKey && cf.ownerId && !cf.storageKey.startsWith('tg--'))
+    .map((cf) => {
+      const p = buildSupabaseObjectPath(cf.ownerId, cf.storageKey);
+      signedUrlCache.delete(p);
+      return p;
+    })
+    .filter(Boolean);
+
+  if (storagePaths.length > 0) {
+    await client.storage
+      .from(SUPABASE_STORAGE_BUCKET)
+      .remove(storagePaths)
+      .catch(() => {});
+  }
+
+  notifyLocalRefresh('files');
+  notifyLocalRefresh('folders');
 }
 
-export async function saveLockerPinInFirestore(
+export async function saveLockerPinInCloud(
   uid: string,
   lockerPinHash: string,
   lockerPinSalt: string
 ): Promise<void> {
-  const safeUid = sanitizeId(uid);
+  const client = requireSupabaseClient();
   const cleanHash = clampString(lockerPinHash, SCHEMA_LIMITS.LOCKER_PIN_HASH_MAX);
   const cleanSalt = clampString(lockerPinSalt, SCHEMA_LIMITS.LOCKER_PIN_SALT_MAX);
-  try {
-    await updateDoc(doc(db, 'users', safeUid), {
-      lockerPinHash: cleanHash,
-      lockerPinSalt: cleanSalt,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${safeUid}`);
+
+  const { error } = await client
+    .from('user_profiles')
+    .update({
+      locker_pin_hash: cleanHash,
+      locker_pin_salt: cleanSalt,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('uid', uid);
+
+  if (error) {
+    throw new Error(error.message || 'Could not save Locker PIN.');
   }
+  notifyLocalRefresh('user_profiles');
 }
 
-export async function setFileLockerStateInFirestore(
+export async function setFileLockerStateInCloud(
   fileId: string,
   isLocked: boolean,
   targetFolderId?: string
 ): Promise<void> {
+  const client = requireSupabaseClient();
   const safeId = sanitizeId(fileId);
   const payload: Record<string, unknown> = {
-    isLocked: Boolean(isLocked),
-    updatedAt: serverTimestamp(),
+    is_locked: Boolean(isLocked),
+    updated_at: new Date().toISOString(),
   };
   if (typeof targetFolderId === 'string') {
-    payload.folderId = targetFolderId ? sanitizeId(targetFolderId) : '';
+    payload.folder_id = targetFolderId ? sanitizeId(targetFolderId) : '';
   }
-  try {
-    await updateDoc(doc(db, 'files', safeId), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `files/${safeId}`);
+
+  const { error } = await client.from('files').update(payload).eq('id', safeId);
+  if (error) {
+    throw new Error(error.message || 'Could not update file lock state.');
   }
+  notifyLocalRefresh('files');
 }
 
-export async function setFolderLockerStateInFirestore(
+export async function setFolderLockerStateInCloud(
   rootFolderId: string,
   folderIds: string[],
   fileIds: string[],
   isLocked: boolean,
   newRootParentId?: string
 ): Promise<void> {
+  const client = requireSupabaseClient();
   const safeRootId = sanitizeId(rootFolderId);
-  const uniqueFolders = Array.from(new Set([safeRootId, ...folderIds.map((id) => sanitizeId(id))]));
+  const uniqueFolders = Array.from(
+    new Set([safeRootId, ...folderIds.map((id) => sanitizeId(id))])
+  );
+  const otherFolderIds = uniqueFolders.filter((id) => id !== safeRootId);
   const uniqueFiles = Array.from(new Set(fileIds.map((id) => sanitizeId(id))));
+  const nowIso = new Date().toISOString();
 
-  const updates: Array<{ col: 'folders' | 'files'; id: string; data: Record<string, unknown> }> = [
-    ...uniqueFolders.map((id) => ({
-      col: 'folders' as const,
-      id,
-      data:
-        id === safeRootId && typeof newRootParentId === 'string'
-          ? {
-              isLocked: Boolean(isLocked),
-              parentId: newRootParentId ? sanitizeId(newRootParentId) : '',
-              updatedAt: serverTimestamp(),
-            }
-          : {
-              isLocked: Boolean(isLocked),
-              updatedAt: serverTimestamp(),
-            },
-    })),
-    ...uniqueFiles.map((id) => ({
-      col: 'files' as const,
-      id,
-      data: {
-        isLocked: Boolean(isLocked),
-        updatedAt: serverTimestamp(),
-      },
-    })),
-  ];
-
-  const BATCH_LIMIT = 400;
-  try {
-    for (let i = 0; i < updates.length; i += BATCH_LIMIT) {
-      const slice = updates.slice(i, i + BATCH_LIMIT);
-      const batch = writeBatch(db);
-      for (const item of slice) {
-        batch.update(doc(db, item.col, item.id), item.data);
-      }
-      await batch.commit();
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `folders/${safeRootId}`);
+  const rootPayload: Record<string, unknown> = {
+    is_locked: Boolean(isLocked),
+    updated_at: nowIso,
+  };
+  if (typeof newRootParentId === 'string') {
+    rootPayload.parent_id = newRootParentId ? sanitizeId(newRootParentId) : '';
   }
+
+  const { error: rootErr } = await client
+    .from('folders')
+    .update(rootPayload)
+    .eq('id', safeRootId);
+  if (rootErr) {
+    throw new Error(rootErr.message || 'Could not update folder lock state.');
+  }
+
+  if (otherFolderIds.length > 0) {
+    const { error: childFoldersErr } = await client
+      .from('folders')
+      .update({ is_locked: Boolean(isLocked), updated_at: nowIso })
+      .in('id', otherFolderIds);
+    if (childFoldersErr) {
+      throw new Error(childFoldersErr.message || 'Could not update subfolders.');
+    }
+  }
+
+  if (uniqueFiles.length > 0) {
+    const { error: childFilesErr } = await client
+      .from('files')
+      .update({ is_locked: Boolean(isLocked), updated_at: nowIso })
+      .in('id', uniqueFiles);
+    if (childFilesErr) {
+      throw new Error(childFilesErr.message || 'Could not update folder files.');
+    }
+  }
+
+  notifyLocalRefresh('folders');
+  notifyLocalRefresh('files');
 }
 
 export function subscribeAllUsersForAdmin(
   onData: (users: UserProfile[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  return onSnapshot(
-    collection(db, 'users'),
-    (snap) => {
-      const list: UserProfile[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          uid: String(d.uid || docSnap.id),
-          username: String(d.username || ''),
-          usernameKey: d.usernameKey ? String(d.usernameKey) : undefined,
-          email: String(d.email || ''),
-          phone: String(d.phone || ''),
-          photoURL: String(d.photoURL || ''),
-          lockerPinHash: typeof d.lockerPinHash === 'string' ? d.lockerPinHash : '',
-          lockerPinSalt: typeof d.lockerPinSalt === 'string' ? d.lockerPinSalt : '',
-          isBanned: Boolean(d.isBanned),
-          bannedAt: typeof d.bannedAt === 'string' ? d.bannedAt : '',
-          createdAtMs: toMillis(d.createdAt),
-          updatedAtMs: toMillis(d.updatedAt),
-        };
-      });
-      onData(list);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, 'users');
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) {
-          onError(wrapped);
-        }
-      }
+  const client = supabase;
+  if (!client) {
+    onData([]);
+    return () => {};
+  }
+
+  let active = true;
+  const load = async () => {
+    const { data, error } = await client
+      .from('user_profiles')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (!active) return;
+    if (error) {
+      onError?.(new Error(error.message));
+      return;
     }
-  );
+    onData((data || []).map((row) => mapUserProfileRow(row as DbUserProfileRow)));
+  };
+
+  void load();
+  const unsubLocal = registerLocalRefresh('user_profiles', () => void load());
+  const channel = client
+    .channel(`admin_users_${Math.random().toString(36).slice(2, 7)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'user_profiles' }, () => {
+      void load();
+    })
+    .subscribe();
+
+  return () => {
+    active = false;
+    unsubLocal();
+    void client.removeChannel(channel);
+  };
 }
 
 export function subscribeAllFoldersForAdmin(
   onData: (folders: CloudFolder[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  return onSnapshot(
-    collection(db, 'folders'),
-    (snap) => {
-      const items: CloudFolder[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: String(d.id || docSnap.id),
-          ownerId: String(d.ownerId || ''),
-          name: String(d.name || 'Untitled Folder'),
-          parentId: String(d.parentId || ''),
-          isFavorite: Boolean(d.isFavorite),
-          isTrashed: Boolean(d.isTrashed),
-          trashedAt: String(d.trashedAt || ''),
-          isLocked: Boolean(d.isLocked),
-          createdAtMs: toMillis(d.createdAt),
-          updatedAtMs: toMillis(d.updatedAt),
-        };
-      });
-      onData(items);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, 'folders');
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) {
-          onError(wrapped);
-        }
-      }
+  const client = supabase;
+  if (!client) {
+    onData([]);
+    return () => {};
+  }
+
+  let active = true;
+  const load = async () => {
+    const { data, error } = await client
+      .from('folders')
+      .select('*')
+      .order('updated_at', { ascending: false });
+    if (!active) return;
+    if (error) {
+      onError?.(new Error(error.message));
+      return;
     }
-  );
+    onData((data || []).map((row) => mapFolderRow(row as DbFolderRow)));
+  };
+
+  void load();
+  const unsubLocal = registerLocalRefresh('folders', () => void load());
+  const channel = client
+    .channel(`admin_folders_${Math.random().toString(36).slice(2, 7)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'folders' }, () => {
+      void load();
+    })
+    .subscribe();
+
+  return () => {
+    active = false;
+    unsubLocal();
+    void client.removeChannel(channel);
+  };
 }
 
 export function subscribeAllFilesForAdmin(
   onData: (files: CloudFile[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  return onSnapshot(
-    collection(db, 'files'),
-    (snap) => {
-      const items: CloudFile[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: String(d.id || docSnap.id),
-          ownerId: String(d.ownerId || ''),
-          name: String(d.name || 'Untitled'),
-          folderId: String(d.folderId || ''),
-          mimeType: String(d.mimeType || 'application/octet-stream'),
-          category: (d.category as CloudFile['category']) || 'other',
-          sizeBytes: Number(d.sizeBytes || 0),
-          storageKey: String(d.storageKey || ''),
-          previewUrl: typeof d.previewUrl === 'string' ? d.previewUrl : undefined,
-          isFavorite: Boolean(d.isFavorite),
-          isTrashed: Boolean(d.isTrashed),
-          trashedAt: String(d.trashedAt || ''),
-          isLocked: Boolean(d.isLocked),
-          createdAtMs: toMillis(d.createdAt),
-          updatedAtMs: toMillis(d.updatedAt),
-        };
-      });
-      onData(items);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, 'files');
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) {
-          onError(wrapped);
-        }
-      }
+  const client = supabase;
+  if (!client) {
+    onData([]);
+    return () => {};
+  }
+
+  let active = true;
+  const load = async () => {
+    const { data, error } = await client
+      .from('files')
+      .select('*')
+      .order('updated_at', { ascending: false });
+    if (!active) return;
+    if (error) {
+      onError?.(new Error(error.message));
+      return;
     }
-  );
+    const mapped = (data || []).map((row) => mapFileRow(row as DbFileRow));
+    const hydrated = await hydrateSignedUrls(mapped);
+    if (!active) return;
+    onData(hydrated);
+  };
+
+  void load();
+  const unsubLocal = registerLocalRefresh('files', () => void load());
+  const channel = client
+    .channel(`admin_files_${Math.random().toString(36).slice(2, 7)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'files' }, () => {
+      void load();
+    })
+    .subscribe();
+
+  return () => {
+    active = false;
+    unsubLocal();
+    void client.removeChannel(channel);
+  };
 }
 
-export async function setUserBanStatusInFirestore(
+export async function setUserBanStatusInCloud(
   targetUid: string,
   nextBanned: boolean
 ): Promise<void> {
-  const safeUid = sanitizeId(targetUid);
+  const client = requireSupabaseClient();
   const bannedAt = nextBanned
     ? clampString(new Date().toISOString(), SCHEMA_LIMITS.BANNED_AT_MAX)
     : '';
-  try {
-    await updateDoc(doc(db, 'users', safeUid), {
-      isBanned: Boolean(nextBanned),
-      bannedAt,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${safeUid}`);
+
+  const { error } = await client
+    .from('user_profiles')
+    .update({
+      is_banned: Boolean(nextBanned),
+      banned_at: bannedAt,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('uid', targetUid);
+
+  if (error) {
+    throw new Error(error.message || 'Could not update account ban status.');
   }
+  notifyLocalRefresh('user_profiles');
 }
-
-

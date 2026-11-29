@@ -53,7 +53,7 @@ interface ManifestPart {
 
 const TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
 const MAX_JSON_BODY_BYTES = 256 * 1024;
-const MAX_PART_BYTES = 4 * 1024 * 1024;
+const MAX_PART_BYTES = 4_250_000;
 const MAX_MANIFEST_BYTES = 100 * 1024 * 1024;
 const MAX_PARTS = 40;
 const SAFE_OWNER_RE = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -252,7 +252,16 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   const botToken = cleanValue(process.env.TELEGRAM_BOT_TOKEN);
   const channelId = cleanValue(process.env.TELEGRAM_CHANNEL_ID);
   if (!botToken || !channelId) {
-    sendJson(res, 503, { error: 'Telegram channel storage is not configured on the server.' });
+    const missing =
+      !botToken && !channelId
+        ? 'TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID'
+        : !botToken
+        ? 'TELEGRAM_BOT_TOKEN'
+        : 'TELEGRAM_CHANNEL_ID';
+    sendJson(res, 503, {
+      synced: false,
+      error: `Telegram channel storage is not configured on this server (missing ${missing} in Environment Variables).`,
+    });
     return;
   }
 

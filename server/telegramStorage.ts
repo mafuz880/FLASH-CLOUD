@@ -23,7 +23,16 @@ export const TELEGRAM_GET_FILE_MAX_BYTES = 20 * 1024 * 1024;
 // Telegram Bot API sendDocument supports uploads up to 50 MB.
 export const TELEGRAM_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 // Maximum raw chunk size accepted by direct chunk uploads (fits safely beneath Vercel's 4.5 MB limit).
-export const TELEGRAM_DIRECT_PART_MAX_BYTES = 4 * 1024 * 1024;
+export const TELEGRAM_DIRECT_PART_MAX_BYTES = 4_250_000;
+
+export class TelegramRateLimitError extends Error {
+  retryAfterSeconds: number;
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message);
+    this.name = 'TelegramRateLimitError';
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
 // Maximum manifest-backed file size and part count stored across Telegram chunks.
 export const TELEGRAM_MANIFEST_MAX_BYTES = 100 * 1024 * 1024;
 export const TELEGRAM_MANIFEST_MAX_PARTS = 40;
@@ -780,13 +789,13 @@ async function sendBlobToTelegramChannel(params: {
       : formatTelegramCaption(params.ownerId, params.originalName, params.uploader);
 
   let lastError: Error | null = null;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     const form = new FormData();
     form.append('chat_id', params.chatId);
     form.append('document', params.blob, safeBaseName);
     form.append('caption', caption);
 
-    let waitMs = 800 * (attempt + 1);
+    let waitMs = 450;
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -811,18 +820,22 @@ async function sendBlobToTelegramChannel(params: {
 
       const detail = payload?.description || `Telegram upload failed (${res.status})`;
       lastError = new Error(detail);
-      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+      if (res.status === 429) {
+        const retryAfter = Math.max(1, Number(payload?.parameters?.retry_after || 2));
+        if (attempt === 0 && retryAfter <= 2) {
+          waitMs = (retryAfter + 0.25) * 1000;
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+          continue;
+        }
+        throw new TelegramRateLimitError(detail, retryAfter);
+      }
+      if (res.status >= 400 && res.status < 500) {
         throw lastError;
       }
-      if (res.status === 429) {
-        const retryAfter = Number(payload?.parameters?.retry_after || 0);
-        if (Number.isFinite(retryAfter) && retryAfter > 0) {
-          waitMs = Math.min(15000, (retryAfter + 0.5) * 1000);
-        } else {
-          waitMs = Math.min(12000, 2000 * (attempt + 1));
-        }
-      }
     } catch (err) {
+      if (err instanceof TelegramRateLimitError) {
+        throw err;
+      }
       lastError = err instanceof Error ? err : new Error('Telegram upload request failed');
       if (
         lastError.message.includes('Telegram did not return') ||
@@ -833,7 +846,7 @@ async function sendBlobToTelegramChannel(params: {
       }
     }
 
-    if (attempt < 3) {
+    if (attempt === 0) {
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
   }
@@ -863,7 +876,13 @@ export async function uploadBufferToTelegramChannel(params: {
 
   const state = getTelegramConfigState();
   if (state.status !== 'ready') {
-    throw new Error('Telegram channel storage is not configured on the server.');
+    const missing =
+      state.status === 'partial'
+        ? state.missingVar
+        : 'TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID';
+    throw new Error(
+      `Telegram channel storage is not configured on this server (missing ${missing} in Environment Variables).`
+    );
   }
   const chatId = await resolveEffectiveTelegramChatId(state.config);
   const safeBaseName = path.basename(params.originalName || 'file').replace(/[\r\n\t\0]+/g, ' ').trim() || 'file';
@@ -931,7 +950,13 @@ export async function commitTelegramManifest(params: {
 }): Promise<{ synced: true; storageKey: string; telegramMessageId: number }> {
   const state = getTelegramConfigState();
   if (state.status !== 'ready') {
-    throw new Error('Telegram channel storage is not configured on the server.');
+    const missing =
+      state.status === 'partial'
+        ? state.missingVar
+        : 'TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID';
+    throw new Error(
+      `Telegram channel storage is not configured on this server (missing ${missing} in Environment Variables).`
+    );
   }
 
   const totalSize = Number(params.totalSize);

@@ -532,7 +532,7 @@ export function buildGalleryThumbnailUrl(file: CloudFile): string {
 
 export const MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per file (Telegram chunked storage)
 export const UPLOAD_CHUNK_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB per chunk
-export const TELEGRAM_DIRECT_PART_BYTES = 3584 * 1024; // 3.5 MB per direct Telegram part (safely under 4.5 MB serverless cap)
+export const TELEGRAM_DIRECT_PART_BYTES = 4 * 1000 * 1000; // 4 MB decimal per direct Telegram part (safely under 4.5 MB serverless cap)
 
 export interface UploadChunkRange {
   index: number;

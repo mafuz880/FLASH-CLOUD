@@ -14,6 +14,7 @@ import {
   DEFAULT_TG_CACHE_DIR,
   TELEGRAM_DIRECT_PART_MAX_BYTES,
   TELEGRAM_UPLOAD_MAX_BYTES,
+  TelegramRateLimitError,
   type TelegramUploaderInfo,
   commitTelegramManifest,
   deleteTelegramManifest,
@@ -210,7 +211,7 @@ function decodeHeaderSafe(raw: string | string[] | undefined, fallback = ''): st
 
 app.post(
   '/api/telegram/chunk',
-  express.raw({ type: 'application/octet-stream', limit: '4mb' }),
+  express.raw({ type: 'application/octet-stream', limit: '5mb' }),
   async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
@@ -219,7 +220,7 @@ app.post(
         return;
       }
       if (req.body.byteLength > TELEGRAM_DIRECT_PART_MAX_BYTES) {
-        res.status(413).json({ error: 'Chunk payload exceeds the 4 MB serverless limit.' });
+        res.status(413).json({ error: 'Chunk payload exceeds the serverless chunk size limit.' });
         return;
       }
 
@@ -270,6 +271,14 @@ app.post(
         ...(uploaded.mode === 'single' ? { telegramMessageId: uploaded.messageId } : {}),
       });
     } catch (err) {
+      if (err instanceof TelegramRateLimitError) {
+        res.status(429).json({
+          synced: false,
+          retryAfter: err.retryAfterSeconds,
+          error: err.message,
+        });
+        return;
+      }
       res.status(400).json({
         synced: false,
         error: err instanceof Error ? err.message : 'Telegram chunk upload failed.',

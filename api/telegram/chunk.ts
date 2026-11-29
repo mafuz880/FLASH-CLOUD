@@ -54,11 +54,12 @@ interface UploaderMeta {
 }
 
 const TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
-const MAX_PART_BYTES = 4 * 1024 * 1024;
+const MAX_PART_BYTES = 4_250_000;
 const MAX_PARTS = 40;
 const SAFE_OWNER_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const RESERVED_OWNER_DIRS = new Set(['_tg_cache', '_chunks', '_incoming']);
 const TELEGRAM_FILE_ID_RE = /^[a-zA-Z0-9_-]{8,180}$/;
+const discoveredChatCache = new Map<string, { chatId: string; expiresAt: number }>();
 
 function cleanValue(raw?: string): string {
   if (typeof raw !== 'string') return '';
@@ -135,6 +136,12 @@ async function resolveEffectiveChatId(botToken: string, rawChannel: string): Pro
   const normalized = normalizeChannelRef(rawChannel);
   if (normalized.kind === 'chat_id') return normalized.chatId;
 
+  const cacheKey = `${botToken.slice(0, 12)}:${rawChannel}`;
+  const cached = discoveredChatCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.chatId;
+  }
+
   try {
     const url = `${TELEGRAM_API_ORIGIN}/bot${encodeURIComponent(botToken)}/getUpdates`;
     const res = await fetch(url, {
@@ -158,11 +165,15 @@ async function resolveEffectiveChatId(botToken: string, rawChannel: string): Pro
         typeof memberChat.id === 'number' &&
         u.my_chat_member?.new_chat_member?.status === 'administrator'
       ) {
-        return String(memberChat.id);
+        const chatId = String(memberChat.id);
+        discoveredChatCache.set(cacheKey, { chatId, expiresAt: Date.now() + 10 * 60 * 1000 });
+        return chatId;
       }
       const postChat = u.channel_post?.chat || u.edited_channel_post?.chat;
       if (postChat?.type === 'channel' && typeof postChat.id === 'number') {
-        return String(postChat.id);
+        const chatId = String(postChat.id);
+        discoveredChatCache.set(cacheKey, { chatId, expiresAt: Date.now() + 10 * 60 * 1000 });
+        return chatId;
       }
     }
   } catch {
@@ -275,7 +286,16 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   const botToken = cleanValue(process.env.TELEGRAM_BOT_TOKEN);
   const channelId = cleanValue(process.env.TELEGRAM_CHANNEL_ID);
   if (!botToken || !channelId) {
-    sendJson(res, 503, { error: 'Telegram channel storage is not configured on the server.' });
+    const missing =
+      !botToken && !channelId
+        ? 'TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID'
+        : !botToken
+        ? 'TELEGRAM_BOT_TOKEN'
+        : 'TELEGRAM_CHANNEL_ID';
+    sendJson(res, 503, {
+      synced: false,
+      error: `Telegram channel storage is not configured on this server (missing ${missing} in Environment Variables).`,
+    });
     return;
   }
 
@@ -365,13 +385,13 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     });
 
     let lastError: Error | null = null;
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       const form = new FormData();
       form.append('chat_id', resolvedChatId);
       form.append('document', blob, docName);
       form.append('caption', caption);
 
-      let waitMs = 800 * (attempt + 1);
+      let waitMs = 450;
       const tgRes = await fetch(sendUrl, {
         method: 'POST',
         body: form,
@@ -412,18 +432,26 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
 
       const detail = tgPayload?.description || `Telegram upload failed (${tgRes.status})`;
       lastError = new Error(detail);
-      if (tgRes.status >= 400 && tgRes.status < 500 && tgRes.status !== 429) {
+
+      if (tgRes.status === 429) {
+        const retryAfter = Math.max(1, Number(tgPayload?.parameters?.retry_after || 2));
+        if (attempt === 0 && retryAfter <= 2) {
+          waitMs = (retryAfter + 0.25) * 1000;
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+          continue;
+        }
+        sendJson(res, 429, {
+          synced: false,
+          retryAfter,
+          error: detail,
+        });
+        return;
+      }
+
+      if (tgRes.status >= 400 && tgRes.status < 500) {
         break;
       }
-      if (tgRes.status === 429) {
-        const retryAfter = Number(tgPayload?.parameters?.retry_after || 0);
-        if (Number.isFinite(retryAfter) && retryAfter > 0) {
-          waitMs = Math.min(12000, (retryAfter + 0.5) * 1000);
-        } else {
-          waitMs = Math.min(10000, 2000 * (attempt + 1));
-        }
-      }
-      if (attempt < 3) {
+      if (attempt === 0) {
         await new Promise((resolve) => setTimeout(resolve, waitMs));
       }
     }

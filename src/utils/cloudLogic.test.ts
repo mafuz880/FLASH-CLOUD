@@ -411,10 +411,10 @@ test('parseUploadServerResponse parses valid JSON and classifies HTML/proxy fail
   }
 });
 
-test('computeUploadChunks splits up to 100 MB files cleanly for 16 MB and 3.5 MB parts', () => {
+test('computeUploadChunks splits up to 100 MB files cleanly for 16 MB and 4 MB parts', () => {
   assert.equal(MAX_UPLOAD_FILE_BYTES, 100 * 1024 * 1024);
   assert.equal(UPLOAD_CHUNK_SIZE_BYTES, 16 * 1024 * 1024);
-  assert.equal(TELEGRAM_DIRECT_PART_BYTES, 3584 * 1024);
+  assert.equal(TELEGRAM_DIRECT_PART_BYTES, 4 * 1000 * 1000);
 
   const chunks100Mb = computeUploadChunks(MAX_UPLOAD_FILE_BYTES, UPLOAD_CHUNK_SIZE_BYTES);
   assert.equal(chunks100Mb.length, 7);
@@ -426,8 +426,8 @@ test('computeUploadChunks splits up to 100 MB files cleanly for 16 MB and 3.5 MB
   });
 
   const tgParts100Mb = computeUploadChunks(MAX_UPLOAD_FILE_BYTES, TELEGRAM_DIRECT_PART_BYTES);
-  assert.equal(tgParts100Mb.length, 29);
-  assert.equal(tgParts100Mb[28].end, MAX_UPLOAD_FILE_BYTES);
+  assert.equal(tgParts100Mb.length, 27);
+  assert.equal(tgParts100Mb[26].end, MAX_UPLOAD_FILE_BYTES);
 
   const uneven = computeUploadChunks(40, 16);
   assert.deepEqual(uneven, [

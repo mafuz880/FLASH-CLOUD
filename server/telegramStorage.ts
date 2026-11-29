@@ -22,8 +22,17 @@ const TELEGRAM_UNSAFE_INLINE_MIMES = new Set([
 export const TELEGRAM_GET_FILE_MAX_BYTES = 20 * 1024 * 1024;
 // Telegram Bot API sendDocument supports uploads up to 50 MB.
 export const TELEGRAM_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
-// Maximum raw chunk size accepted by direct chunk uploads (fits safely beneath Vercel's 4.5 MB limit).
-export const TELEGRAM_DIRECT_PART_MAX_BYTES = 4_250_000;
+// Maximum raw chunk size accepted by direct Express uploads (20 MiB ceiling matches Telegram getFile streaming limit).
+export const TELEGRAM_DIRECT_PART_MAX_BYTES = TELEGRAM_GET_FILE_MAX_BYTES;
+
+export function getExpressUploadCapabilities() {
+  return {
+    runtime: 'express' as const,
+    maxDirectPartBytes: 20 * 1000 * 1000,
+    recommendedLargeChunkBytes: 20 * 1000 * 1000,
+    largeChunkThresholdBytes: 20 * 1000 * 1000,
+  };
+}
 
 export class TelegramRateLimitError extends Error {
   retryAfterSeconds: number;
@@ -644,10 +653,16 @@ export async function verifyTelegramConnection(): Promise<{
   botUsername?: string;
   channelTitle?: string;
   error?: string;
+  runtime: 'express';
+  maxDirectPartBytes: number;
+  recommendedLargeChunkBytes: number;
+  largeChunkThresholdBytes: number;
 }> {
+  const caps = getExpressUploadCapabilities();
   const state = getTelegramConfigState();
   if (state.status === 'unconfigured') {
     return {
+      ...caps,
       configured: false,
       connected: false,
       error: 'Telegram Bot Token and Channel ID are not configured yet.',
@@ -655,6 +670,7 @@ export async function verifyTelegramConnection(): Promise<{
   }
   if (state.status === 'partial') {
     return {
+      ...caps,
       configured: false,
       connected: false,
       error: `Missing ${state.missingVar} in server environment configuration.`,
@@ -670,6 +686,7 @@ export async function verifyTelegramConnection(): Promise<{
       { chat_id: chatId }
     );
     return {
+      ...caps,
       configured: true,
       connected: true,
       botUsername: me.username,
@@ -677,6 +694,7 @@ export async function verifyTelegramConnection(): Promise<{
     };
   } catch (err) {
     return {
+      ...caps,
       configured: true,
       connected: false,
       error: err instanceof Error ? err.message : 'Unable to reach Telegram API',
@@ -800,7 +818,7 @@ async function sendBlobToTelegramChannel(params: {
       const res = await fetch(url, {
         method: 'POST',
         body: form,
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(180000),
       });
 
       const payload = (await res.json().catch(() => null)) as
@@ -871,7 +889,7 @@ export async function uploadBufferToTelegramChannel(params: {
     throw new Error('Uploaded payload is empty.');
   }
   if (params.buffer.byteLength > TELEGRAM_DIRECT_PART_MAX_BYTES) {
-    throw new Error('Chunk payload exceeds the 4 MB serverless limit.');
+    throw new Error('Chunk payload exceeds the 20 MB Telegram streaming chunk limit.');
   }
 
   const state = getTelegramConfigState();

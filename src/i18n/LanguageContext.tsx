@@ -225,6 +225,16 @@ interface Translations {
   errChooseDiffFolder: string;
   errCouldNotTransfer: string;
 
+  // Multi-select & Bulk Actions
+  selectItems: string;
+  cancelSelection: string;
+  selectAll: string;
+  deselectAll: string;
+  moveSelectedFolder: string;
+  bulkTrashConfirmMsg: string;
+  bulkPermDeleteConfirmMsg: string;
+  bulkTransferSubtitle: string;
+
   // Locker PIN Modal
   createLockerPinTitle: string;
   unlockPrivateLockerTitle: string;
@@ -406,6 +416,15 @@ const EN: Translations = {
   itemsShort: 'ITEMS',
   totalItemsLabel: 'TOTAL ITEM :',
   updatedLabel: 'UPDATED :',
+
+  selectItems: 'Select',
+  cancelSelection: 'Cancel',
+  selectAll: 'Select All',
+  deselectAll: 'Clear',
+  moveSelectedFolder: 'Transfer',
+  bulkTrashConfirmMsg: 'Move the selected items to Trash? You can recover them later from Trash.',
+  bulkPermDeleteConfirmMsg: 'Permanently delete the selected items and all their contents? This cannot be undone.',
+  bulkTransferSubtitle: 'Choose a destination folder for the selected files',
 
   lockedTitle: 'Private Locker is Locked',
   lockedDesc: 'Enter your 6-character PIN to access your protected files and folders.',
@@ -738,6 +757,15 @@ const BN: Translations = {
   errChooseDiffFolder: 'অনুগ্রহ করে ভিন্ন একটি গন্তব্য ফোল্ডার বাছাই করুন।',
   errCouldNotTransfer: 'ফাইল স্থানান্তর করা যায়নি',
 
+  selectItems: 'সিলেক্ট',
+  cancelSelection: 'বাতিল',
+  selectAll: 'সব সিলেক্ট',
+  deselectAll: 'মুছুন',
+  moveSelectedFolder: 'সরান',
+  bulkTrashConfirmMsg: 'বাছাই করা আইটেমগুলো কি ট্র্যাশে পাঠাতে চান? পরে ট্র্যাশ থেকে পুনরুদ্ধার করতে পারবেন।',
+  bulkPermDeleteConfirmMsg: 'বাছাই করা আইটেম ও এর ভেতরের সব ফাইল স্থায়ীভাবে মুছবেন? এটি আর ফিরিয়ে আনা যাবে না।',
+  bulkTransferSubtitle: 'বাছাই করা ফাইলগুলোর জন্য গন্তব্য ফোল্ডার বাছাই করুন',
+
   createLockerPinTitle: 'লকার পিন তৈরি করুন',
   unlockPrivateLockerTitle: 'প্রাইভেট লকার আনলক করুন',
   setupPinDesc: 'নিচের ফ্ল্যাশ ক্লাউড কিপ্যাড দিয়ে ৬-অক্ষরের গোপন পিন সেট করুন।',
@@ -1040,4 +1068,52 @@ export function localizeUploadNotice(lang: AppLanguage, notice: string): string 
   }
   return notice;
 }
+
+export function formatSelectedCount(lang: AppLanguage, count: number): string {
+  return lang === 'bn' ? `${count}টি বাছাই করা` : `${count} selected`;
+}
+
+export function formatSelectedFilesSummary(lang: AppLanguage, count: number): string {
+  return lang === 'bn'
+    ? `${count}টি ফাইল বাছাই করা হয়েছে`
+    : `${count} ${count === 1 ? 'file' : 'files'} selected`;
+}
+
+export function formatBulkDeleteTitle(
+  lang: AppLanguage,
+  count: number,
+  permanent = false
+): string {
+  if (lang === 'bn') {
+    return permanent
+      ? `${count}টি আইটেম স্থায়ীভাবে মুছবেন?`
+      : `${count}টি আইটেম ট্র্যাশে পাঠাবেন?`;
+  }
+  return permanent
+    ? `Permanently delete ${count} ${count === 1 ? 'item' : 'items'}?`
+    : `Move ${count} ${count === 1 ? 'item' : 'items'} to Trash?`;
+}
+
+export function formatBulkLockerContext(
+  lang: AppLanguage,
+  hasPin: boolean,
+  action: 'lock' | 'unlock',
+  count: number
+): string {
+  if (lang === 'bn') {
+    if (!hasPin) {
+      return `${count}টি আইটেম প্রাইভেট ভল্টে নেওয়ার আগে ৬-অক্ষরের একটি লকার পিন তৈরি করুন।`;
+    }
+    return action === 'lock'
+      ? `${count}টি আইটেম প্রাইভেট লকারে নিতে আপনার ৬-অক্ষরের লকার পিন দিন।`
+      : `${count}টি আইটেম প্রাইভেট লকার থেকে বের করতে আপনার ৬-অক্ষরের লকার পিন দিন।`;
+  }
+  if (!hasPin) {
+    return `Create a 6-character Locker PIN before moving ${count} selected items to your private vault.`;
+  }
+  return action === 'lock'
+    ? `Enter your 6-character Locker PIN to transfer ${count} selected items to Private Locker.`
+    : `Enter your 6-character Locker PIN to transfer ${count} selected items out of Private Locker.`;
+}
+
 

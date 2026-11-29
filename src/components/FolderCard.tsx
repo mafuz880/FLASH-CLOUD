@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Check,
   Clock,
   Edit3,
   FolderOpen,
@@ -22,6 +23,10 @@ interface FolderCardProps {
   lastUpdatedLabel: string;
   isTrashView?: boolean;
   readOnly?: boolean;
+  selectable?: boolean;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (folder: CloudFolder) => void;
   onOpen: (folder: CloudFolder) => void;
   onRename: (folder: CloudFolder) => void;
   onToggleFavorite: (folder: CloudFolder) => void;
@@ -37,6 +42,10 @@ export function FolderCard({
   lastUpdatedLabel,
   isTrashView = false,
   readOnly = false,
+  selectable = false,
+  selectionMode = false,
+  selected = false,
+  onToggleSelect,
   onOpen,
   onRename,
   onToggleFavorite,
@@ -55,14 +64,30 @@ export function FolderCard({
     cardInteractionProps,
   } = useCardContextMenu();
   const isLocked = Boolean(folder.isLocked);
+  const isCardSelectionActive = Boolean(selectionMode && selectable && !readOnly);
 
   return (
     <article
       data-testid={`folder-card-${folder.id}`}
       {...cardInteractionProps}
-      className="relative rounded-xl sm:rounded-2xl bg-white border border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA] transition-all p-2 sm:p-3 lg:p-4 flex flex-col min-w-0 select-none"
+      onClick={() => {
+        if (isCardSelectionActive) {
+          onToggleSelect?.(folder);
+          return;
+        }
+        if (!isTrashView) {
+          onOpen(folder);
+        }
+      }}
+      className={`relative rounded-xl sm:rounded-2xl transition-all p-2 sm:p-3 lg:p-4 flex flex-col group min-w-0 select-none border ${
+        isCardSelectionActive || !isTrashView ? 'cursor-pointer ' : ''
+      }${
+        selected
+          ? 'bg-[#FAF8FF] border-[#5423B8] ring-2 ring-[#5423B8]/25 shadow-[0_10px_28px_rgba(84,35,184,0.16)]'
+          : 'bg-white border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA]'
+      }`}
     >
-      {/* Top-right favourite/locker badge & three-dots menu */}
+      {/* Top Action Strip: Star/Lock (pinned left) + Select Checkbox & Menu (right) */}
       <div className="flex items-center justify-between mb-0.5 sm:mb-1">
         {isLocked ? (
           <span
@@ -83,9 +108,20 @@ export function FolderCard({
         ) : (
           <button
             type="button"
-            onClick={() => onToggleFavorite(folder)}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCardSelectionActive) {
+                onToggleSelect?.(folder);
+                return;
+              }
+              onToggleFavorite(folder);
+            }}
             aria-label={
-              folder.isFavorite
+              isCardSelectionActive
+                ? selected
+                  ? `Deselect ${folder.name}`
+                  : `Select ${folder.name}`
+                : folder.isFavorite
                 ? `Remove ${folder.name} from favourite`
                 : `Add ${folder.name} to favourite`
             }
@@ -99,8 +135,31 @@ export function FolderCard({
           </button>
         )}
 
-        {(!readOnly || !isTrashView) && (
-        <div className="relative" ref={menuRef}>
+        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {selectable && !readOnly && (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={selected}
+              aria-label={selected ? `Deselect ${folder.name}` : `Select ${folder.name}`}
+              data-testid={`folder-select-${folder.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSelect?.(folder);
+              }}
+              className={`w-4.5 h-4.5 sm:w-5 sm:h-5 rounded-md border flex items-center justify-center transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ${
+                selected
+                  ? 'bg-[#5423B8] border-[#5423B8] text-white opacity-100 pointer-events-auto shadow-xs'
+                  : selectionMode
+                  ? 'bg-white border-[#C4B5FD] text-transparent hover:border-[#5423B8] opacity-100 pointer-events-auto'
+                  : 'bg-white/95 border-[#D8CCF9] text-transparent hover:border-[#5423B8] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'
+              }`}
+            >
+              <Check className="w-3 h-3 stroke-[2.75]" />
+            </button>
+          )}
+          {(!readOnly || !isTrashView) && (
+          <div className="relative" ref={menuRef}>
           <button
             type="button"
             onClick={toggleMenu}
@@ -246,21 +305,35 @@ export function FolderCard({
               )}
             </div>
           )}
-        </div>
+          </div>
         )}
+        </div>
       </div>
 
       {/* Centered Solid Purple Folder SVG matching screenshot */}
       <button
         type="button"
-        onClick={() => {
+        onClick={(e) => {
+          e.stopPropagation();
+          if (isCardSelectionActive) {
+            onToggleSelect?.(folder);
+            return;
+          }
           if (!isTrashView) onOpen(folder);
         }}
-        disabled={isTrashView}
+        disabled={isTrashView && !isCardSelectionActive}
         className={`mx-auto my-1 sm:my-2 flex items-center justify-center focus:outline-none ${
-          isTrashView ? 'opacity-75 cursor-default' : 'cursor-pointer hover:scale-105 transition-transform'
+          isTrashView && !isCardSelectionActive
+            ? 'opacity-75 cursor-default'
+            : 'cursor-pointer hover:scale-105 transition-transform'
         }`}
-        aria-label={`Open folder ${folder.name}`}
+        aria-label={
+          isCardSelectionActive
+            ? selected
+              ? `Deselect ${folder.name}`
+              : `Select ${folder.name}`
+            : `Open folder ${folder.name}`
+        }
       >
         <svg viewBox="0 0 88 72" className="w-11 h-9 sm:w-16 sm:h-14 lg:w-20 lg:h-16" fill="none" aria-hidden="true">
           <path
@@ -309,16 +382,34 @@ export function FolderCard({
         <div className="mt-2 sm:mt-3 pt-2 border-t border-[#F2EDFF] flex flex-col sm:flex-row items-stretch sm:items-center gap-1 sm:gap-2">
           <button
             type="button"
-            onClick={() => onRestore(folder)}
-            className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCardSelectionActive) {
+                onToggleSelect?.(folder);
+                return;
+              }
+              onRestore(folder);
+            }}
+            className={`flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+              isCardSelectionActive ? 'opacity-65' : ''
+            }`}
           >
             <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
             <span>{t.recover}</span>
           </button>
           <button
             type="button"
-            onClick={() => onDeleteForever(folder)}
-            className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCardSelectionActive) {
+                onToggleSelect?.(folder);
+                return;
+              }
+              onDeleteForever(folder);
+            }}
+            className={`flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+              isCardSelectionActive ? 'opacity-65' : ''
+            }`}
           >
             <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
             <span>{t.delete}</span>

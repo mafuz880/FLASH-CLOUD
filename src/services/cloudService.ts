@@ -6,15 +6,19 @@ import {
 } from '../lib/supabase';
 import type { CloudFile, CloudFolder, UserProfile } from '../types/cloud';
 import {
+  DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES,
   MAX_UPLOAD_FILE_BYTES,
   SCHEMA_LIMITS,
   TELEGRAM_DIRECT_PART_BYTES,
+  type TelegramUploadCapabilities,
   type UploadServerPayload,
   categorizeFile,
   clampString,
   computeUploadChunks,
   hashUsernameKey,
+  normalizeTelegramUploadCapabilities,
   parseJsonApiResponse,
+  resolveTelegramUploadPlan,
   sanitizeId,
 } from '../utils/cloudLogic';
 
@@ -661,13 +665,69 @@ interface TelegramManifestApiResponse {
   error?: string;
 }
 
-const CHUNK_UPLOAD_CONCURRENCY = 4;
+const UPLOAD_CAPS_TTL_MS = 5 * 60 * 1000;
+const UPLOAD_CAPS_FALLBACK_TTL_MS = 30 * 1000;
+let cachedUploadCaps: { value: TelegramUploadCapabilities; expiresAtMs: number } | null = null;
+let inFlightUploadCaps: Promise<TelegramUploadCapabilities> | null = null;
+
+export async function fetchTelegramUploadCapabilities(
+  forceRefresh = false
+): Promise<TelegramUploadCapabilities> {
+  const now = Date.now();
+  if (!forceRefresh && cachedUploadCaps && cachedUploadCaps.expiresAtMs > now) {
+    return cachedUploadCaps.value;
+  }
+  if (!forceRefresh && inFlightUploadCaps) {
+    return inFlightUploadCaps;
+  }
+
+  const probePromise = (async (): Promise<TelegramUploadCapabilities> => {
+    try {
+      const res = await fetch('/api/telegram/status?caps=1', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) {
+        throw new Error(`Status probe returned ${res.status}`);
+      }
+      const payload = (await res.json().catch(() => null)) as unknown;
+      const caps = normalizeTelegramUploadCapabilities(payload);
+      cachedUploadCaps = {
+        value: caps,
+        expiresAtMs: Date.now() + UPLOAD_CAPS_TTL_MS,
+      };
+      return caps;
+    } catch {
+      cachedUploadCaps = {
+        value: DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES,
+        expiresAtMs: Date.now() + UPLOAD_CAPS_FALLBACK_TTL_MS,
+      };
+      return DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES;
+    } finally {
+      inFlightUploadCaps = null;
+    }
+  })();
+
+  inFlightUploadCaps = probePromise;
+  return probePromise;
+}
+
+class PayloadLimitDowngradeError extends Error {
+  constructor(message = 'Chunk exceeded server proxy payload limit; switching to 4 MB chunks.') {
+    super(message);
+    this.name = 'PayloadLimitDowngradeError';
+  }
+}
 
 function sendBinarySliceRaw(
   blob: Blob,
   headers: Record<string, string>,
   onUploadBytes?: (loadedBytes: number) => void
 ): Promise<{ status: number; contentType: string; rawText: string }> {
+  const timeoutMs = blob.size > 6 * 1024 * 1024 ? 240_000 : 90_000;
+
   if (typeof XMLHttpRequest === 'undefined') {
     return fetch('/api/telegram/chunk', {
       method: 'POST',
@@ -677,6 +737,7 @@ function sendBinarySliceRaw(
         ...headers,
       },
       body: blob,
+      signal: AbortSignal.timeout(timeoutMs),
     }).then(async (res) => ({
       status: res.status,
       contentType: res.headers.get('content-type') || '',
@@ -687,7 +748,7 @@ function sendBinarySliceRaw(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/telegram/chunk', true);
-    xhr.timeout = 90_000;
+    xhr.timeout = timeoutMs;
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.setRequestHeader('Accept', 'application/json');
     for (const [key, value] of Object.entries(headers)) {
@@ -723,9 +784,12 @@ async function postTelegramBinarySlice(
   blob: Blob,
   headers: Record<string, string>,
   onUploadBytes?: (loadedBytes: number) => void,
-  cooldown?: { getUntil: () => number; bump: (msFromNow: number) => void }
+  cooldown?: { getUntil: () => number; bump: (msFromNow: number) => void },
+  onTransientLargeChunkIssue?: () => void
 ): Promise<TelegramChunkApiResponse> {
+  const isLargeSlice = blob.size > 6 * 1024 * 1024;
   let lastError: Error | null = null;
+
   for (let attempt = 0; attempt < 6; attempt += 1) {
     if (cooldown) {
       const waitMs = cooldown.getUntil() - Date.now();
@@ -740,6 +804,11 @@ async function postTelegramBinarySlice(
         headers,
         onUploadBytes
       );
+
+      if (status === 413 && blob.size > TELEGRAM_DIRECT_PART_BYTES) {
+        throw new PayloadLimitDowngradeError();
+      }
+
       const parsed = parseJsonApiResponse<TelegramChunkApiResponse>(
         status,
         contentType,
@@ -775,24 +844,217 @@ async function postTelegramBinarySlice(
       if (parsed.retryable === 'none' && !isTransientStatus) {
         throw lastError;
       }
+      if (isLargeSlice && isTransientStatus) {
+        onTransientLargeChunkIssue?.();
+      }
     } catch (err) {
+      if (err instanceof PayloadLimitDowngradeError) {
+        throw err;
+      }
       const errObj = err instanceof Error ? err : new Error('Telegram upload request failed.');
       if (
         errObj !== lastError &&
-        !/network|timed out|failed to fetch/i.test(errObj.message)
+        !/network|timed out|failed to fetch|timeout/i.test(errObj.message)
       ) {
         throw errObj;
       }
       lastError = errObj;
+      if (isLargeSlice) {
+        onTransientLargeChunkIssue?.();
+      }
     }
 
     onUploadBytes?.(0);
     if (attempt < 5) {
-      await new Promise((resolve) => globalThis.setTimeout(resolve, 600 * (attempt + 1)));
+      const jitterMs = Math.floor(Math.random() * 400);
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 650 * (attempt + 1) + jitterMs));
     }
   }
 
   throw lastError || new Error('Telegram upload failed. Your file was not stored.');
+}
+
+async function executeChunkedTelegramUpload(params: {
+  cleanOwnerId: string;
+  file: File;
+  originalName: string;
+  mimeType: string;
+  commonHeaders: Record<string, string>;
+  chunkSizeBytes: number;
+  maxConcurrency: number;
+  onProgress?: (percent: number) => void;
+  uploader?: UploaderMeta;
+}): Promise<UploadServerPayload> {
+  const {
+    cleanOwnerId,
+    file,
+    originalName,
+    mimeType,
+    commonHeaders,
+    chunkSizeBytes,
+    maxConcurrency,
+    onProgress,
+    uploader,
+  } = params;
+
+  const chunks = computeUploadChunks(file.size, chunkSizeBytes);
+  const uploadedParts: Array<{ index: number; size: number; messageId: number; fileId: string }> =
+    new Array(chunks.length);
+  const uploadedMessageIds: number[] = [];
+  const loadedByChunk = new Array<number>(chunks.length).fill(0);
+
+  let cooldownUntilMs = 0;
+  const cooldown = {
+    getUntil: () => cooldownUntilMs,
+    bump: (msFromNow: number) => {
+      cooldownUntilMs = Math.max(cooldownUntilMs, Date.now() + msFromNow);
+    },
+  };
+
+  let targetConcurrency = Math.max(1, Math.min(maxConcurrency, chunks.length));
+  const downgradeConcurrency = () => {
+    if (targetConcurrency > 2) {
+      targetConcurrency = 2;
+    }
+  };
+
+  let lastEmittedPct = 2;
+  const emitAggregateProgress = () => {
+    if (!onProgress) return;
+    let totalLoaded = 0;
+    for (let i = 0; i < loadedByChunk.length; i += 1) {
+      totalLoaded += loadedByChunk[i];
+    }
+    const pct = Math.min(93, Math.max(2, Math.round((totalLoaded / file.size) * 92)));
+    if (pct !== lastEmittedPct) {
+      lastEmittedPct = pct;
+      onProgress(pct);
+    }
+  };
+
+  onProgress?.(2);
+  try {
+    let cursor = 0;
+    let abortedError: unknown = null;
+    const workerCount = targetConcurrency;
+
+    await Promise.all(
+      Array.from({ length: workerCount }, async (_, workerIndex) => {
+        while (!abortedError && cursor < chunks.length) {
+          // Adaptive throttle: if network hiccups occur on 20 MB chunks, extra workers gracefully step back.
+          if (workerIndex >= targetConcurrency) {
+            break;
+          }
+          const range = chunks[cursor];
+          cursor += 1;
+          const slice = file.slice(range.start, range.end);
+          try {
+            const partRes = await postTelegramBinarySlice(
+              slice,
+              {
+                ...commonHeaders,
+                'x-fc-mode': 'chunk',
+                'x-fc-part-index': String(range.index),
+                'x-fc-total-parts': String(chunks.length),
+              },
+              (loaded) => {
+                loadedByChunk[range.index] = loaded;
+                emitAggregateProgress();
+              },
+              cooldown,
+              downgradeConcurrency
+            );
+
+            if (
+              typeof partRes.messageId !== 'number' ||
+              typeof partRes.fileId !== 'string' ||
+              typeof partRes.size !== 'number'
+            ) {
+              throw new Error(
+                partRes.error || 'Telegram chunk upload returned an incomplete response.'
+              );
+            }
+
+            loadedByChunk[range.index] = slice.size;
+            uploadedMessageIds.push(partRes.messageId);
+            uploadedParts[range.index] = {
+              index: range.index,
+              size: partRes.size,
+              messageId: partRes.messageId,
+              fileId: partRes.fileId,
+            };
+            emitAggregateProgress();
+          } catch (workerErr) {
+            abortedError = workerErr;
+            break;
+          }
+        }
+      })
+    );
+
+    if (abortedError) {
+      throw abortedError;
+    }
+
+    onProgress?.(96);
+    const manifestRes = await fetch('/api/telegram/manifest', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        ownerId: cleanOwnerId,
+        fileName: originalName,
+        mimeType,
+        totalSize: file.size,
+        parts: uploadedParts,
+        uploader,
+      }),
+    });
+
+    const manifestText = await manifestRes.text();
+    const manifestParsed = parseJsonApiResponse<TelegramManifestApiResponse>(
+      manifestRes.status,
+      manifestRes.headers.get('content-type') || '',
+      manifestText,
+      (obj): obj is TelegramManifestApiResponse =>
+        Boolean(obj && typeof obj === 'object' && (obj as TelegramManifestApiResponse).synced === true)
+    );
+
+    if (
+      !manifestParsed.ok ||
+      typeof manifestParsed.data.storageKey !== 'string' ||
+      !manifestParsed.data.storageKey.startsWith('tgm--')
+    ) {
+      throw new Error(
+        !manifestParsed.ok
+          ? manifestParsed.message
+          : manifestParsed.data.error || 'Could not commit multi-part file manifest.'
+      );
+    }
+
+    onProgress?.(100);
+    return {
+      storageKey: manifestParsed.data.storageKey,
+      sizeBytes: file.size,
+      mimeType,
+      originalName,
+      storageProvider: 'telegram',
+      ...(typeof manifestParsed.data.telegramMessageId === 'number'
+        ? { telegramMessageId: manifestParsed.data.telegramMessageId }
+        : {}),
+    };
+  } catch (err) {
+    if (uploadedMessageIds.length > 0) {
+      void fetch('/api/telegram/cleanup-parts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageIds: uploadedMessageIds }),
+      }).catch(() => {});
+    }
+    throw err;
+  }
 }
 
 export async function uploadBinaryFile(
@@ -856,137 +1118,47 @@ export async function uploadBinaryFile(
     };
   }
 
-  // Parallel multi-part direct Telegram upload (<= 4 MB chunks -> tgm-- manifest) up to 100 MB
-  const chunks = computeUploadChunks(file.size, TELEGRAM_DIRECT_PART_BYTES);
-  const uploadedParts: Array<{ index: number; size: number; messageId: number; fileId: string }> =
-    new Array(chunks.length);
-  const uploadedMessageIds: number[] = [];
-  const loadedByChunk = new Array<number>(chunks.length).fill(0);
+  // Hybrid multi-part upload: 20 MB chunks above 20 MB on Node/Express (3 parallel workers),
+  // 4 MB chunks under 20 MB or on Vercel Serverless (4 parallel workers).
+  const caps = await fetchTelegramUploadCapabilities();
+  const plan = resolveTelegramUploadPlan(file.size, caps);
 
-  let cooldownUntilMs = 0;
-  const cooldown = {
-    getUntil: () => cooldownUntilMs,
-    bump: (msFromNow: number) => {
-      cooldownUntilMs = Math.max(cooldownUntilMs, Date.now() + msFromNow);
-    },
-  };
-
-  let lastEmittedPct = 2;
-  const emitAggregateProgress = () => {
-    if (!onProgress) return;
-    let totalLoaded = 0;
-    for (let i = 0; i < loadedByChunk.length; i += 1) {
-      totalLoaded += loadedByChunk[i];
-    }
-    const pct = Math.min(93, Math.max(2, Math.round((totalLoaded / file.size) * 92)));
-    if (pct !== lastEmittedPct) {
-      lastEmittedPct = pct;
-      onProgress(pct);
-    }
-  };
-
-  onProgress?.(2);
   try {
-    let cursor = 0;
-    const workerCount = Math.min(CHUNK_UPLOAD_CONCURRENCY, chunks.length);
-    await Promise.all(
-      Array.from({ length: workerCount }, async () => {
-        while (cursor < chunks.length) {
-          const range = chunks[cursor];
-          cursor += 1;
-          const slice = file.slice(range.start, range.end);
-          const partRes = await postTelegramBinarySlice(
-            slice,
-            {
-              ...commonHeaders,
-              'x-fc-mode': 'chunk',
-              'x-fc-part-index': String(range.index),
-              'x-fc-total-parts': String(chunks.length),
-            },
-            (loaded) => {
-              loadedByChunk[range.index] = loaded;
-              emitAggregateProgress();
-            },
-            cooldown
-          );
-
-          if (
-            typeof partRes.messageId !== 'number' ||
-            typeof partRes.fileId !== 'string' ||
-            typeof partRes.size !== 'number'
-          ) {
-            throw new Error(partRes.error || 'Telegram chunk upload returned an incomplete response.');
-          }
-
-          loadedByChunk[range.index] = slice.size;
-          uploadedMessageIds.push(partRes.messageId);
-          uploadedParts[range.index] = {
-            index: range.index,
-            size: partRes.size,
-            messageId: partRes.messageId,
-            fileId: partRes.fileId,
-          };
-          emitAggregateProgress();
-        }
-      })
-    );
-
-    onProgress?.(96);
-    const manifestRes = await fetch('/api/telegram/manifest', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        ownerId: cleanOwnerId,
-        fileName: originalName,
-        mimeType,
-        totalSize: file.size,
-        parts: uploadedParts,
-        uploader,
-      }),
-    });
-
-    const manifestText = await manifestRes.text();
-    const manifestParsed = parseJsonApiResponse<TelegramManifestApiResponse>(
-      manifestRes.status,
-      manifestRes.headers.get('content-type') || '',
-      manifestText,
-      (obj): obj is TelegramManifestApiResponse =>
-        Boolean(obj && typeof obj === 'object' && (obj as TelegramManifestApiResponse).synced === true)
-    );
-
-    if (
-      !manifestParsed.ok ||
-      typeof manifestParsed.data.storageKey !== 'string' ||
-      !manifestParsed.data.storageKey.startsWith('tgm--')
-    ) {
-      throw new Error(
-        !manifestParsed.ok
-          ? manifestParsed.message
-          : manifestParsed.data.error || 'Could not commit multi-part file manifest.'
-      );
-    }
-
-    onProgress?.(100);
-    return {
-      storageKey: manifestParsed.data.storageKey,
-      sizeBytes: file.size,
-      mimeType,
+    return await executeChunkedTelegramUpload({
+      cleanOwnerId,
+      file,
       originalName,
-      storageProvider: 'telegram',
-      ...(typeof manifestParsed.data.telegramMessageId === 'number'
-        ? { telegramMessageId: manifestParsed.data.telegramMessageId }
-        : {}),
-    };
+      mimeType,
+      commonHeaders,
+      chunkSizeBytes: plan.chunkSizeBytes,
+      maxConcurrency: plan.concurrency,
+      onProgress,
+      uploader,
+    });
   } catch (err) {
-    if (uploadedMessageIds.length > 0) {
-      void fetch('/api/telegram/cleanup-parts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messageIds: uploadedMessageIds }),
-      }).catch(() => {});
+    if (
+      err instanceof PayloadLimitDowngradeError &&
+      plan.chunkSizeBytes > TELEGRAM_DIRECT_PART_BYTES
+    ) {
+      cachedUploadCaps = {
+        value: DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES,
+        expiresAtMs: Date.now() + UPLOAD_CAPS_TTL_MS,
+      };
+      const fallbackPlan = resolveTelegramUploadPlan(
+        file.size,
+        DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES
+      );
+      return executeChunkedTelegramUpload({
+        cleanOwnerId,
+        file,
+        originalName,
+        mimeType,
+        commonHeaders,
+        chunkSizeBytes: fallbackPlan.chunkSizeBytes,
+        maxConcurrency: fallbackPlan.concurrency,
+        onProgress,
+        uploader,
+      });
     }
     throw err;
   }

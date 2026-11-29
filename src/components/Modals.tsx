@@ -36,7 +36,11 @@ import {
   formatShortDate,
   validateLockerPin,
 } from '../utils/cloudLogic';
-import { localizeLockerPinError, useLanguage } from '../i18n/LanguageContext';
+import {
+  formatSelectedFilesSummary,
+  localizeLockerPinError,
+  useLanguage,
+} from '../i18n/LanguageContext';
 
 interface UploadModalProps {
   open: boolean;
@@ -860,24 +864,24 @@ export function ConfirmModal({
 
 interface TransferFolderModalProps {
   open: boolean;
-  file: CloudFile | null;
+  files: CloudFile[];
   folders: CloudFolder[];
   unlockFromLocker?: boolean;
   onClose: () => void;
-  onTransfer: (file: CloudFile, targetFolderId: string) => Promise<void>;
+  onTransfer: (files: CloudFile[], targetFolderId: string) => Promise<void>;
   onCreateFolderInline: (name: string) => Promise<string>;
 }
 
 export function TransferFolderModal({
   open,
-  file,
+  files,
   folders,
   unlockFromLocker = false,
   onClose,
   onTransfer,
   onCreateFolderInline,
 }: TransferFolderModalProps) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const activeFolders = folders.filter((f) => !f.isTrashed && !f.isLocked);
   const [selectedFolderId, setSelectedFolderId] = useState('');
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -885,17 +889,22 @@ export function TransferFolderModal({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const singleFile = files.length === 1 ? files[0] : null;
+  const allAlreadyInFolder = (folderId: string) =>
+    files.length > 0 && files.every((f) => f.folderId === folderId);
+  const filesKey = files.map((f) => f.id).join(',');
+
   React.useEffect(() => {
-    if (!open || !file) return;
+    if (!open || files.length === 0) return;
     const available = folders.filter(
-      (f) => !f.isTrashed && !f.isLocked && (unlockFromLocker || f.id !== file.folderId)
+      (f) => !f.isTrashed && !f.isLocked && (unlockFromLocker || !allAlreadyInFolder(f.id))
     );
     setSelectedFolderId(available[0]?.id || '');
     setShowNewFolder(available.length === 0);
     setNewFolderName('');
     setErrorMsg(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, file?.id, unlockFromLocker]);
+  }, [open, filesKey, unlockFromLocker]);
 
   React.useEffect(() => {
     if (!open || busy) return;
@@ -908,9 +917,11 @@ export function TransferFolderModal({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, busy, onClose]);
 
-  if (!open || !file) return null;
+  if (!open || files.length === 0) return null;
 
-  const currentFolder = folders.find((f) => f.id === file.folderId && !f.isTrashed);
+  const currentFolder = singleFile
+    ? folders.find((f) => f.id === singleFile.folderId && !f.isTrashed)
+    : null;
 
   const handleCreateAndSelect = async () => {
     const trimmed = newFolderName.trim();
@@ -938,14 +949,14 @@ export function TransferFolderModal({
       if (showNewFolder && newFolderName.trim()) {
         targetId = await onCreateFolderInline(newFolderName.trim());
       }
-      if (!targetId || (!unlockFromLocker && targetId === file.folderId)) {
+      if (!targetId || (!unlockFromLocker && allAlreadyInFolder(targetId))) {
         setErrorMsg(
           unlockFromLocker ? t.errChooseUnlockedFolder : t.errChooseDiffFolder
         );
         setBusy(false);
         return;
       }
-      await onTransfer(file, targetId);
+      await onTransfer(files, targetId);
       onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : t.errCouldNotTransfer);
@@ -986,12 +997,16 @@ export function TransferFolderModal({
         <div className="p-5 space-y-4 overflow-y-auto">
           <div className="rounded-2xl border border-[#EDE7FD] bg-[#FAF8FF] px-3.5 py-2.5">
             <p className="text-xs font-bold text-[#1E1B4B] leading-snug line-clamp-2 [overflow-wrap:anywhere]">
-              {file.name}
+              {singleFile
+                ? singleFile.name
+                : formatSelectedFilesSummary(lang, files.length)}
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
               {unlockFromLocker
                 ? t.transferLockerSubtitle
-                : `${t.currentFolderPrefix} ${currentFolder ? currentFolder.name : t.unassigned}`}
+                : singleFile
+                ? `${t.currentFolderPrefix} ${currentFolder ? currentFolder.name : t.unassigned}`
+                : t.bulkTransferSubtitle}
             </p>
           </div>
 
@@ -1042,7 +1057,7 @@ export function TransferFolderModal({
                 </p>
               ) : (
                 activeFolders.map((folder) => {
-                  const isCurrent = !unlockFromLocker && folder.id === file.folderId;
+                  const isCurrent = !unlockFromLocker && allAlreadyInFolder(folder.id);
                   const isSelected = selectedFolderId === folder.id;
                   return (
                     <button
@@ -1111,7 +1126,7 @@ export function TransferFolderModal({
             type="submit"
             disabled={
               busy ||
-              ((!selectedFolderId || (!unlockFromLocker && selectedFolderId === file.folderId)) &&
+              ((!selectedFolderId || (!unlockFromLocker && allAlreadyInFolder(selectedFolderId))) &&
                 !(showNewFolder && newFolderName.trim()))
             }
             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"

@@ -53,7 +53,7 @@ interface ManifestPart {
 
 const TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
 const MAX_JSON_BODY_BYTES = 256 * 1024;
-const MAX_PART_BYTES = 4_250_000;
+const MAX_PART_BYTES = 20 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 100 * 1024 * 1024;
 const MAX_PARTS = 40;
 const SAFE_OWNER_RE = /^[a-zA-Z0-9_-]{1,128}$/;

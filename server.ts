@@ -21,6 +21,7 @@ import {
   deleteTelegramMessage,
   deleteTelegramMessagesBestEffort,
   evictTelegramCacheEntry,
+  getExpressUploadCapabilities,
   getTelegramConfigState,
   isMatchingEtagHeader,
   parseTelegramManifestKey,
@@ -156,8 +157,16 @@ app.get('/api/public-config', (_req, res) => {
   });
 });
 
-app.get('/api/telegram/status', async (_req, res) => {
+app.get('/api/telegram/status', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  if (req.query.caps === '1') {
+    const state = getTelegramConfigState();
+    res.json({
+      ...getExpressUploadCapabilities(),
+      configured: state.status === 'ready',
+    });
+    return;
+  }
   const status = await verifyTelegramConnection();
   res.json(status);
 });
@@ -211,7 +220,7 @@ function decodeHeaderSafe(raw: string | string[] | undefined, fallback = ''): st
 
 app.post(
   '/api/telegram/chunk',
-  express.raw({ type: 'application/octet-stream', limit: '5mb' }),
+  express.raw({ type: 'application/octet-stream', limit: '22mb' }),
   async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
@@ -220,7 +229,7 @@ app.post(
         return;
       }
       if (req.body.byteLength > TELEGRAM_DIRECT_PART_MAX_BYTES) {
-        res.status(413).json({ error: 'Chunk payload exceeds the serverless chunk size limit.' });
+        res.status(413).json({ error: 'Chunk payload exceeds the 20 MB server chunk size limit.' });
         return;
       }
 

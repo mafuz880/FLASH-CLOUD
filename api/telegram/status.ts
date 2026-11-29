@@ -1,5 +1,7 @@
 interface ServerlessReq {
   method?: string;
+  url?: string;
+  query?: Record<string, string | string[] | undefined>;
 }
 
 interface ServerlessRes {
@@ -24,6 +26,25 @@ interface TelegramUpdateItem {
 }
 
 const TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
+const VERCEL_UPLOAD_CAPABILITIES = {
+  runtime: 'vercel' as const,
+  maxDirectPartBytes: 4 * 1000 * 1000,
+  recommendedLargeChunkBytes: 4 * 1000 * 1000,
+  largeChunkThresholdBytes: 20 * 1000 * 1000,
+};
+
+function isCapsOnlyRequest(req: ServerlessReq): boolean {
+  const q = req.query?.caps;
+  if (q === '1' || (Array.isArray(q) && q[0] === '1')) return true;
+  if (req.url) {
+    try {
+      return new URL(req.url, 'https://localhost').searchParams.get('caps') === '1';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 function cleanValue(raw?: string): string {
   if (typeof raw !== 'string') return '';
@@ -153,10 +174,22 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   const botToken = cleanValue(process.env.TELEGRAM_BOT_TOKEN);
   const channelId = cleanValue(process.env.TELEGRAM_CHANNEL_ID);
 
+  if (isCapsOnlyRequest(req)) {
+    res.statusCode = 200;
+    res.end(
+      JSON.stringify({
+        ...VERCEL_UPLOAD_CAPABILITIES,
+        configured: Boolean(botToken && channelId),
+      })
+    );
+    return;
+  }
+
   if (!botToken && !channelId) {
     res.statusCode = 200;
     res.end(
       JSON.stringify({
+        ...VERCEL_UPLOAD_CAPABILITIES,
         configured: false,
         connected: false,
         error: 'Telegram Bot Token and Channel ID are not configured yet.',
@@ -170,6 +203,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     res.statusCode = 200;
     res.end(
       JSON.stringify({
+        ...VERCEL_UPLOAD_CAPABILITIES,
         configured: false,
         connected: false,
         error: `Missing ${missingVar} in server environment configuration.`,
@@ -189,6 +223,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     res.statusCode = 200;
     res.end(
       JSON.stringify({
+        ...VERCEL_UPLOAD_CAPABILITIES,
         configured: true,
         connected: true,
         botUsername: me.username,
@@ -199,6 +234,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     res.statusCode = 200;
     res.end(
       JSON.stringify({
+        ...VERCEL_UPLOAD_CAPABILITIES,
         configured: true,
         connected: false,
         error: err instanceof Error ? err.message : 'Unable to reach Telegram API',

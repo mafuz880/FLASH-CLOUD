@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   Download,
   Edit3,
   Eye,
@@ -31,6 +32,10 @@ interface FileCardProps {
   isTrashView?: boolean;
   readOnly?: boolean;
   priorityLoad?: boolean;
+  selectable?: boolean;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (file: CloudFile) => void;
   onPreview: (file: CloudFile) => void;
   onRename: (file: CloudFile) => void;
   onTransferFolder: (file: CloudFile) => void;
@@ -46,6 +51,10 @@ export function FileCard({
   isTrashView = false,
   readOnly = false,
   priorityLoad = false,
+  selectable = false,
+  selectionMode = false,
+  selected = false,
+  onToggleSelect,
   onPreview,
   onRename,
   onTransferFolder,
@@ -132,14 +141,26 @@ export function FileCard({
   };
 
   const ext = file.name.split('.').pop()?.toUpperCase().slice(0, 5) || 'FILE';
+  const isCardSelectionActive = Boolean(selectionMode && selectable && !readOnly);
 
   return (
     <article
       data-testid={`file-card-${file.id}`}
       {...cardInteractionProps}
-      className="relative rounded-xl sm:rounded-2xl bg-white border border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA] transition-all p-2 sm:p-3 lg:p-3.5 flex flex-col group min-w-0 select-none"
+      onClick={() => {
+        if (isCardSelectionActive) {
+          onToggleSelect?.(file);
+          return;
+        }
+        onPreview(file);
+      }}
+      className={`relative rounded-xl sm:rounded-2xl transition-all p-2 sm:p-3 lg:p-3.5 flex flex-col group min-w-0 select-none border cursor-pointer ${
+        selected
+          ? 'bg-[#FAF8FF] border-[#5423B8] ring-2 ring-[#5423B8]/25 shadow-[0_10px_28px_rgba(84,35,184,0.16)]'
+          : 'bg-white border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA]'
+      }`}
     >
-      {/* Top Action Strip: Star/Lock + Menu */}
+      {/* Top Action Strip: Star/Lock (pinned left) + Select Checkbox & Menu (right) */}
       <div className="flex items-center justify-between mb-1 sm:mb-2">
         {isLocked ? (
           <span
@@ -160,9 +181,20 @@ export function FileCard({
         ) : (
           <button
             type="button"
-            onClick={() => onToggleFavorite(file)}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCardSelectionActive) {
+                onToggleSelect?.(file);
+                return;
+              }
+              onToggleFavorite(file);
+            }}
             aria-label={
-              file.isFavorite
+              isCardSelectionActive
+                ? selected
+                  ? `Deselect ${file.name}`
+                  : `Select ${file.name}`
+                : file.isFavorite
                 ? `Remove ${file.name} from favourite`
                 : `Add ${file.name} to favourite`
             }
@@ -176,7 +208,30 @@ export function FileCard({
           </button>
         )}
 
-        <div className="relative" ref={menuRef}>
+        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {selectable && !readOnly && (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={selected}
+              aria-label={selected ? `Deselect ${file.name}` : `Select ${file.name}`}
+              data-testid={`file-select-${file.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSelect?.(file);
+              }}
+              className={`w-4.5 h-4.5 sm:w-5 sm:h-5 rounded-md border flex items-center justify-center transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ${
+                selected
+                  ? 'bg-[#5423B8] border-[#5423B8] text-white opacity-100 pointer-events-auto shadow-xs'
+                  : selectionMode
+                  ? 'bg-white border-[#C4B5FD] text-transparent hover:border-[#5423B8] opacity-100 pointer-events-auto'
+                  : 'bg-white/95 border-[#D8CCF9] text-transparent hover:border-[#5423B8] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'
+              }`}
+            >
+              <Check className="w-3 h-3 stroke-[2.75]" />
+            </button>
+          )}
+          <div className="relative" ref={menuRef}>
           <button
             type="button"
             onClick={toggleMenu}
@@ -358,6 +413,7 @@ export function FileCard({
               )}
             </div>
           )}
+          </div>
         </div>
       </div>
 
@@ -365,8 +421,21 @@ export function FileCard({
       <button
         ref={thumbRef}
         type="button"
-        onClick={() => onPreview(file)}
-        aria-label={`Preview ${file.name}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (isCardSelectionActive) {
+            onToggleSelect?.(file);
+            return;
+          }
+          onPreview(file);
+        }}
+        aria-label={
+          isCardSelectionActive
+            ? selected
+              ? `Deselect ${file.name}`
+              : `Select ${file.name}`
+            : `Preview ${file.name}`
+        }
         className="w-full aspect-[4/3] rounded-lg sm:rounded-xl overflow-hidden bg-[#F6F3FF] border border-[#EDE7FD] flex items-center justify-center relative mb-2 sm:mb-3 cursor-pointer"
       >
         {file.category === 'image' && !imgError && activeImgSrc ? (
@@ -456,8 +525,23 @@ export function FileCard({
           <a
             href={downloadUrl}
             download={file.name}
-            aria-label={`Download ${file.name}`}
-            className="w-full py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCardSelectionActive) {
+                e.preventDefault();
+                onToggleSelect?.(file);
+              }
+            }}
+            aria-label={
+              isCardSelectionActive
+                ? selected
+                  ? `Deselect ${file.name}`
+                  : `Select ${file.name}`
+                : `Download ${file.name}`
+            }
+            className={`w-full py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
+              isCardSelectionActive ? 'opacity-65' : ''
+            }`}
           >
             <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
             <span>{t.download}</span>
@@ -467,18 +551,48 @@ export function FileCard({
         <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] flex flex-col sm:flex-row items-stretch sm:items-center gap-1 sm:gap-2">
           <button
             type="button"
-            onClick={() => onRestore(file)}
-            aria-label={`${t.recover} ${file.name}`}
-            className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCardSelectionActive) {
+                onToggleSelect?.(file);
+                return;
+              }
+              onRestore(file);
+            }}
+            aria-label={
+              isCardSelectionActive
+                ? selected
+                  ? `Deselect ${file.name}`
+                  : `Select ${file.name}`
+                : `${t.recover} ${file.name}`
+            }
+            className={`flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+              isCardSelectionActive ? 'opacity-65' : ''
+            }`}
           >
             <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
             <span>{t.recover}</span>
           </button>
           <button
             type="button"
-            onClick={() => onDeleteForever(file)}
-            aria-label={`${t.permanentDelete} ${file.name}`}
-            className="flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCardSelectionActive) {
+                onToggleSelect?.(file);
+                return;
+              }
+              onDeleteForever(file);
+            }}
+            aria-label={
+              isCardSelectionActive
+                ? selected
+                  ? `Deselect ${file.name}`
+                  : `Select ${file.name}`
+                : `${t.permanentDelete} ${file.name}`
+            }
+            className={`flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+              isCardSelectionActive ? 'opacity-65' : ''
+            }`}
           >
             <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
             <span>{t.delete}</span>

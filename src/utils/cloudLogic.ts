@@ -531,8 +531,106 @@ export function buildGalleryThumbnailUrl(file: CloudFile): string {
 }
 
 export const MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per file (Telegram chunked storage)
-export const UPLOAD_CHUNK_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB per chunk
-export const TELEGRAM_DIRECT_PART_BYTES = 4 * 1000 * 1000; // 4 MB decimal per direct Telegram part (safely under 4.5 MB serverless cap)
+export const UPLOAD_CHUNK_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB per chunk (disk session fallback)
+export const TELEGRAM_DIRECT_PART_BYTES = 4 * 1000 * 1000; // 4 MB decimal per serverless chunk (safely under 4.5 MB Vercel cap)
+export const TELEGRAM_LARGE_PART_BYTES = 20 * 1000 * 1000; // 20 MB decimal per Node chunk (safely under 20 MiB Telegram getFile cap)
+export const TELEGRAM_LARGE_CHUNK_THRESHOLD_BYTES = 20 * 1000 * 1000; // Switch to 20 MB chunks above 20 MB when Node server allows
+
+export interface TelegramUploadCapabilities {
+  runtime: 'express' | 'vercel';
+  maxDirectPartBytes: number;
+  recommendedLargeChunkBytes: number;
+  largeChunkThresholdBytes: number;
+}
+
+export const DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES: TelegramUploadCapabilities = {
+  runtime: 'vercel',
+  maxDirectPartBytes: TELEGRAM_DIRECT_PART_BYTES,
+  recommendedLargeChunkBytes: TELEGRAM_DIRECT_PART_BYTES,
+  largeChunkThresholdBytes: TELEGRAM_LARGE_CHUNK_THRESHOLD_BYTES,
+};
+
+export const EXPRESS_UPLOAD_CAPABILITIES: TelegramUploadCapabilities = {
+  runtime: 'express',
+  maxDirectPartBytes: TELEGRAM_LARGE_PART_BYTES,
+  recommendedLargeChunkBytes: TELEGRAM_LARGE_PART_BYTES,
+  largeChunkThresholdBytes: TELEGRAM_LARGE_CHUNK_THRESHOLD_BYTES,
+};
+
+export function normalizeTelegramUploadCapabilities(raw: unknown): TelegramUploadCapabilities {
+  if (!raw || typeof raw !== 'object') {
+    return DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES;
+  }
+  const rec = raw as Record<string, unknown>;
+  const runtime = rec.runtime === 'express' ? 'express' : 'vercel';
+  const rawMax = Number(rec.maxDirectPartBytes);
+  const maxDirectPartBytes =
+    Number.isFinite(rawMax) && rawMax >= TELEGRAM_DIRECT_PART_BYTES
+      ? Math.min(20 * 1024 * 1024, Math.floor(rawMax))
+      : TELEGRAM_DIRECT_PART_BYTES;
+
+  const rawLarge = Number(rec.recommendedLargeChunkBytes);
+  const recommendedLargeChunkBytes =
+    Number.isFinite(rawLarge) && rawLarge >= TELEGRAM_DIRECT_PART_BYTES
+      ? Math.min(maxDirectPartBytes, Math.floor(rawLarge))
+      : maxDirectPartBytes >= TELEGRAM_LARGE_PART_BYTES
+      ? TELEGRAM_LARGE_PART_BYTES
+      : TELEGRAM_DIRECT_PART_BYTES;
+
+  const rawThreshold = Number(rec.largeChunkThresholdBytes);
+  const largeChunkThresholdBytes =
+    Number.isFinite(rawThreshold) && rawThreshold >= TELEGRAM_DIRECT_PART_BYTES
+      ? Math.floor(rawThreshold)
+      : TELEGRAM_LARGE_CHUNK_THRESHOLD_BYTES;
+
+  return {
+    runtime,
+    maxDirectPartBytes,
+    recommendedLargeChunkBytes,
+    largeChunkThresholdBytes,
+  };
+}
+
+export interface ResolvedUploadPlan {
+  mode: 'single' | 'chunk';
+  chunkSizeBytes: number;
+  concurrency: number;
+  chunkCount: number;
+}
+
+export function resolveTelegramUploadPlan(
+  fileSizeBytes: number,
+  caps?: Partial<TelegramUploadCapabilities> | null
+): ResolvedUploadPlan {
+  const safeSize = Number.isFinite(fileSizeBytes) && fileSizeBytes > 0 ? fileSizeBytes : 1;
+  if (safeSize <= TELEGRAM_DIRECT_PART_BYTES) {
+    return {
+      mode: 'single',
+      chunkSizeBytes: safeSize,
+      concurrency: 1,
+      chunkCount: 1,
+    };
+  }
+
+  const normalizedCaps = normalizeTelegramUploadCapabilities(caps);
+  const canUseLargeChunks =
+    safeSize > normalizedCaps.largeChunkThresholdBytes &&
+    normalizedCaps.maxDirectPartBytes >= TELEGRAM_LARGE_PART_BYTES &&
+    normalizedCaps.recommendedLargeChunkBytes > TELEGRAM_DIRECT_PART_BYTES;
+
+  const chunkSizeBytes = canUseLargeChunks
+    ? normalizedCaps.recommendedLargeChunkBytes
+    : TELEGRAM_DIRECT_PART_BYTES;
+  const chunkCount = Math.ceil(safeSize / chunkSizeBytes);
+  const concurrency = canUseLargeChunks ? Math.min(3, chunkCount) : Math.min(4, chunkCount);
+
+  return {
+    mode: 'chunk',
+    chunkSizeBytes,
+    concurrency,
+    chunkCount,
+  };
+}
 
 export interface UploadChunkRange {
   index: number;
@@ -1586,3 +1684,66 @@ export function formatSupabaseAuthError(
     message: rawMessage || 'Google Sign-In with Supabase failed.',
   };
 }
+
+export function toggleIdInSet(current: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(current);
+  if (next.has(id)) {
+    next.delete(id);
+  } else {
+    next.add(id);
+  }
+  return next;
+}
+
+export function pruneSelectedIds<T extends { id: string }>(
+  selectedIds: ReadonlySet<string>,
+  visibleItems: readonly T[]
+): Set<string> {
+  if (selectedIds.size === 0) return new Set();
+  const visibleSet = new Set(visibleItems.map((item) => item.id));
+  const next = new Set<string>();
+  for (const id of selectedIds) {
+    if (visibleSet.has(id)) {
+      next.add(id);
+    }
+  }
+  return next;
+}
+
+export function buildBulkDeletePlan(
+  selectedFolders: readonly CloudFolder[],
+  selectedFiles: readonly CloudFile[],
+  allFolders: readonly CloudFolder[],
+  allFiles: readonly CloudFile[]
+): {
+  foldersToDelete: Array<{
+    folder: CloudFolder;
+    subtreeFiles: CloudFile[];
+    subtreeFolderIds: string[];
+  }>;
+  standaloneFilesToDelete: CloudFile[];
+} {
+  const coveredFolderIds = new Set<string>();
+  const coveredFileIds = new Set<string>();
+  const foldersToDelete: Array<{
+    folder: CloudFolder;
+    subtreeFiles: CloudFile[];
+    subtreeFolderIds: string[];
+  }> = [];
+
+  for (const folder of selectedFolders) {
+    if (coveredFolderIds.has(folder.id)) continue;
+    const subtree = collectFolderSubtree(folder.id, [...allFolders], [...allFiles]);
+    for (const id of subtree.folderIds) coveredFolderIds.add(id);
+    for (const f of subtree.files) coveredFileIds.add(f.id);
+    foldersToDelete.push({
+      folder,
+      subtreeFiles: subtree.files,
+      subtreeFolderIds: subtree.folderIds,
+    });
+  }
+
+  const standaloneFilesToDelete = selectedFiles.filter((file) => !coveredFileIds.has(file.id));
+  return { foldersToDelete, standaloneFilesToDelete };
+}
+

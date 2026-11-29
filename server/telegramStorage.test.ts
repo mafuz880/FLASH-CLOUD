@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  TELEGRAM_DIRECT_PART_MAX_BYTES,
+  TELEGRAM_GET_FILE_MAX_BYTES,
   encodeTelegramManifestKey,
   encodeTelegramStorageKey,
   evictTelegramCacheEntry,
   formatTelegramCaption,
+  getExpressUploadCapabilities,
   getTelegramCacheKey,
   getTelegramConfigState,
   isAnyTelegramStorageKey,
@@ -302,4 +305,16 @@ test('parseByteRangeHeader handles full, open-ended, bounded, suffix, and unsati
   assert.equal(parseByteRangeHeader('bytes=500-400', 1000), 'unsatisfiable');
   assert.equal(parseByteRangeHeader('bytes=-0', 1000), 'unsatisfiable');
   assert.equal(parseByteRangeHeader('bytes=-', 1000), 'unsatisfiable');
+});
+
+test('Express chunk ceiling aligns safely with Telegram 20 MB getFile download ceiling', () => {
+  assert.equal(TELEGRAM_DIRECT_PART_MAX_BYTES, TELEGRAM_GET_FILE_MAX_BYTES);
+  const caps = getExpressUploadCapabilities();
+  assert.deepEqual(caps, {
+    runtime: 'express',
+    maxDirectPartBytes: 20 * 1000 * 1000,
+    recommendedLargeChunkBytes: 20 * 1000 * 1000,
+    largeChunkThresholdBytes: 20 * 1000 * 1000,
+  });
+  assert.ok(caps.maxDirectPartBytes <= TELEGRAM_GET_FILE_MAX_BYTES);
 });

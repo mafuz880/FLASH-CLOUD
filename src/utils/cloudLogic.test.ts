@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CloudFile, CloudFolder } from '../types/cloud';
 import {
+  DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES,
+  EXPRESS_UPLOAD_CAPABILITIES,
   MAX_UPLOAD_FILE_BYTES,
   TELEGRAM_DIRECT_PART_BYTES,
+  TELEGRAM_LARGE_PART_BYTES,
   UPLOAD_CHUNK_SIZE_BYTES,
   buildGalleryThumbnailUrl,
   buildStorageUrl,
@@ -17,8 +20,10 @@ import {
   formatItemCount,
   formatShortDate,
   hashUsernameKey,
+  normalizeTelegramUploadCapabilities,
   normalizeUsername,
   parseUploadServerResponse,
+  resolveTelegramUploadPlan,
   sanitizeId,
   validateLoginProfile,
 } from './cloudLogic';
@@ -435,6 +440,76 @@ test('computeUploadChunks splits up to 100 MB files cleanly for 16 MB and 4 MB p
     { index: 1, start: 16, end: 32 },
     { index: 2, start: 32, end: 40 },
   ]);
+});
+
+test('resolveTelegramUploadPlan applies dynamic 4 MB / 20 MB hybrid chunking safely', () => {
+  assert.deepEqual(resolveTelegramUploadPlan(2 * 1000 * 1000, EXPRESS_UPLOAD_CAPABILITIES), {
+    mode: 'single',
+    chunkSizeBytes: 2 * 1000 * 1000,
+    concurrency: 1,
+    chunkCount: 1,
+  });
+
+  // Between 4 MB and 20 MB uses 4 MB chunks even on Express
+  assert.deepEqual(resolveTelegramUploadPlan(10 * 1000 * 1000, EXPRESS_UPLOAD_CAPABILITIES), {
+    mode: 'chunk',
+    chunkSizeBytes: TELEGRAM_DIRECT_PART_BYTES,
+    concurrency: 3,
+    chunkCount: 3,
+  });
+  assert.deepEqual(resolveTelegramUploadPlan(20 * 1000 * 1000, EXPRESS_UPLOAD_CAPABILITIES), {
+    mode: 'chunk',
+    chunkSizeBytes: TELEGRAM_DIRECT_PART_BYTES,
+    concurrency: 4,
+    chunkCount: 5,
+  });
+
+  // Above 20 MB on Express uses 20 MB chunks with up to 3 parallel workers
+  assert.deepEqual(resolveTelegramUploadPlan(25 * 1000 * 1000, EXPRESS_UPLOAD_CAPABILITIES), {
+    mode: 'chunk',
+    chunkSizeBytes: TELEGRAM_LARGE_PART_BYTES,
+    concurrency: 2,
+    chunkCount: 2,
+  });
+  assert.deepEqual(resolveTelegramUploadPlan(MAX_UPLOAD_FILE_BYTES, EXPRESS_UPLOAD_CAPABILITIES), {
+    mode: 'chunk',
+    chunkSizeBytes: TELEGRAM_LARGE_PART_BYTES,
+    concurrency: 3,
+    chunkCount: 6,
+  });
+
+  // Above 20 MB on Vercel Serverless stays safely on 4 MB chunks
+  assert.deepEqual(
+    resolveTelegramUploadPlan(MAX_UPLOAD_FILE_BYTES, DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES),
+    {
+      mode: 'chunk',
+      chunkSizeBytes: TELEGRAM_DIRECT_PART_BYTES,
+      concurrency: 4,
+      chunkCount: 27,
+    }
+  );
+  assert.deepEqual(resolveTelegramUploadPlan(MAX_UPLOAD_FILE_BYTES, null), {
+    mode: 'chunk',
+    chunkSizeBytes: TELEGRAM_DIRECT_PART_BYTES,
+    concurrency: 4,
+    chunkCount: 27,
+  });
+
+  // Capability sanitizer clamps excessive or malformed values
+  assert.deepEqual(
+    normalizeTelegramUploadCapabilities({
+      runtime: 'express',
+      maxDirectPartBytes: 999_999_999,
+      recommendedLargeChunkBytes: 50_000_000,
+    }),
+    {
+      runtime: 'express',
+      maxDirectPartBytes: 20 * 1024 * 1024,
+      recommendedLargeChunkBytes: 20 * 1024 * 1024,
+      largeChunkThresholdBytes: 20 * 1000 * 1000,
+    }
+  );
+  assert.deepEqual(normalizeTelegramUploadCapabilities('bad'), DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES);
 });
 
 test('collectFolderSubtree gathers nested subfolders and descendant files cleanly', () => {
@@ -987,5 +1062,51 @@ test('buildStorageUrl uses Supabase signedUrl when present and resolves Supabase
   assert.equal(schemaErr.code, 'supabase/schema-missing');
   assert.ok(schemaErr.setupHint);
 });
+
+test('toggleIdInSet, pruneSelectedIds, and buildBulkDeletePlan handle multi-select without duplicate deletions', async () => {
+  const { toggleIdInSet, pruneSelectedIds, buildBulkDeletePlan } = await import('./cloudLogic.ts');
+
+  const initial = new Set<string>(['a', 'b']);
+  const added = toggleIdInSet(initial, 'c');
+  assert.deepEqual([...added].sort(), ['a', 'b', 'c']);
+  assert.deepEqual([...initial].sort(), ['a', 'b']);
+
+  const removed = toggleIdInSet(added, 'b');
+  assert.deepEqual([...removed].sort(), ['a', 'c']);
+
+  const pruned = pruneSelectedIds(new Set(['f1', 'f2', 'stale']), [{ id: 'f2' }, { id: 'f3' }]);
+  assert.deepEqual([...pruned], ['f2']);
+
+  // Build delete plan where child subfolder and child file are also selected alongside parent folder
+  const treeFolders: CloudFolder[] = [
+    { ...sampleFolders[0], id: 'parent', parentId: '' },
+    { ...sampleFolders[0], id: 'child', parentId: 'parent' },
+    { ...sampleFolders[0], id: 'other', parentId: '' },
+  ];
+  const treeFiles: CloudFile[] = [
+    { ...sampleFiles[0], id: 'file_in_child', folderId: 'child' },
+    { ...sampleFiles[0], id: 'standalone_file', folderId: '' },
+  ];
+
+  const plan = buildBulkDeletePlan(
+    [treeFolders[0], treeFolders[1]],
+    treeFiles,
+    treeFolders,
+    treeFiles
+  );
+  assert.deepEqual(
+    plan.foldersToDelete.map((entry) => entry.folder.id),
+    ['parent']
+  );
+  assert.deepEqual(
+    plan.foldersToDelete[0].subtreeFolderIds.sort(),
+    ['child', 'parent']
+  );
+  assert.deepEqual(
+    plan.standaloneFilesToDelete.map((f) => f.id),
+    ['standalone_file']
+  );
+});
+
 
 

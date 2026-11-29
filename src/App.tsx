@@ -2,11 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  CheckSquare,
+  Download,
+  FolderInput,
   FolderPlus,
   Image as ImageIcon,
   Lock,
+  RotateCcw,
   Star,
   Trash2,
+  Unlock,
   Upload,
   X,
 } from 'lucide-react';
@@ -30,9 +35,12 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import {
+  formatBulkDeleteTitle,
+  formatBulkLockerContext,
   formatDeleteTitle,
   formatLockerActionContext,
   formatSearchResultsLabel,
+  formatSelectedCount,
   localizeUploadNotice,
   useLanguage,
 } from './i18n/LanguageContext';
@@ -81,6 +89,8 @@ import type {
 import {
   SCHEMA_LIMITS,
   TELEGRAM_DIRECT_PART_BYTES,
+  buildBulkDeletePlan,
+  buildStorageUrl,
   categorizeFile,
   collectFolderSubtree,
   computeFolderStats,
@@ -90,9 +100,11 @@ import {
   hashLockerPin,
   isDeveloperAdminEmail,
   isDeveloperPortalUnlockPin,
+  pruneSelectedIds,
   recordRecentItem,
   resolveRecentItems,
   sanitizeId,
+  toggleIdInSet,
   verifyLockerPin,
   type FormattedSupabaseAuthError,
   type RecentItemRef,
@@ -436,12 +448,12 @@ export default function App() {
   });
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
-  const [pendingLockerMove, setPendingLockerMove] = useState<
-    | { action: 'lock' | 'unlock'; kind: 'folder'; item: CloudFolder }
-    | { action: 'lock' | 'unlock'; kind: 'file'; item: CloudFile }
-    | null
-  >(null);
-  const [unlockTransferFile, setUnlockTransferFile] = useState<CloudFile | null>(null);
+  const [pendingLockerMove, setPendingLockerMove] = useState<{
+    action: 'lock' | 'unlock';
+    folders: CloudFolder[];
+    files: CloudFile[];
+  } | null>(null);
+  const [unlockTransferFiles, setUnlockTransferFiles] = useState<CloudFile[]>([]);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [helplineOpen, setHelplineOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
@@ -451,7 +463,11 @@ export default function App() {
     id: string;
     name: string;
   } | null>(null);
-  const [transferTarget, setTransferTarget] = useState<CloudFile | null>(null);
+  const [transferTargets, setTransferTargets] = useState<CloudFile[]>([]);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(() => new Set());
+  const [selectedFolderIds, setSelectedFolderIds] = useState<Set<string>>(() => new Set());
+  const [bulkActionBusy, setBulkActionBusy] = useState(false);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: string;
@@ -471,6 +487,7 @@ export default function App() {
     phone: string;
   } | null>(null);
   const handledAuthUserRef = useRef<string | null>(null);
+  const lastEmptyTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
 
   // Persist sandbox state if autostart mode is active
   useEffect(() => {
@@ -899,7 +916,11 @@ export default function App() {
     setLockerPinModalOpen(false);
     setDeveloperPortalOpen(false);
     setPendingLockerMove(null);
-    setUnlockTransferFile(null);
+    setUnlockTransferFiles([]);
+    setTransferTargets([]);
+    setSelectionMode(false);
+    setSelectedFileIds(new Set());
+    setSelectedFolderIds(new Set());
     if (autostartActive) {
       setAutostartActive(false);
       setProfile(null);
@@ -1261,16 +1282,23 @@ export default function App() {
     await setFileLockerStateInCloud(file.id, nextLocked, targetFolderId);
   };
 
+  const clearSelection = () => {
+    lastEmptyTapRef.current = null;
+    setSelectionMode(false);
+    setSelectedFileIds(new Set());
+    setSelectedFolderIds(new Set());
+  };
+
   const handleRequestTransferLocker = async (
     kind: 'folder' | 'file',
     item: CloudFolder | CloudFile
   ) => {
     const action: 'lock' | 'unlock' = item.isLocked ? 'unlock' : 'lock';
-    setPendingLockerMove(
-      kind === 'folder'
-        ? { action, kind: 'folder', item: item as CloudFolder }
-        : { action, kind: 'file', item: item as CloudFile }
-    );
+    setPendingLockerMove({
+      action,
+      folders: kind === 'folder' ? [item as CloudFolder] : [],
+      files: kind === 'file' ? [item as CloudFile] : [],
+    });
     setLockerPinModalOpen(true);
   };
 
@@ -1286,6 +1314,7 @@ export default function App() {
 
   const handleLockVault = () => {
     setLockerUnlocked(false);
+    clearSelection();
     if (previewFile?.isLocked) {
       setPreviewFile(null);
     }
@@ -1296,24 +1325,28 @@ export default function App() {
     }
   };
 
-  const executePendingLockerMove = async (
-    move:
-      | { action: 'lock' | 'unlock'; kind: 'folder'; item: CloudFolder }
-      | { action: 'lock' | 'unlock'; kind: 'file'; item: CloudFile }
-  ) => {
+  const executePendingLockerMove = async (move: {
+    action: 'lock' | 'unlock';
+    folders: CloudFolder[];
+    files: CloudFile[];
+  }) => {
     if (move.action === 'lock') {
-      if (move.kind === 'folder') {
-        await applyFolderLockerState(move.item, true);
-      } else {
-        await applyFileLockerState(move.item, true);
+      for (const folder of move.folders) {
+        await applyFolderLockerState(folder, true);
       }
+      for (const file of move.files) {
+        await applyFileLockerState(file, true);
+      }
+      clearSelection();
       return;
     }
 
-    if (move.kind === 'folder') {
-      await applyFolderLockerState(move.item, false);
-    } else {
-      setUnlockTransferFile(move.item);
+    for (const folder of move.folders) {
+      await applyFolderLockerState(folder, false);
+    }
+    clearSelection();
+    if (move.files.length > 0) {
+      setUnlockTransferFiles(move.files);
     }
   };
 
@@ -1549,6 +1582,58 @@ export default function App() {
     ]
   );
 
+  // Clear multi-select whenever navigating between sections, folders, or search queries
+  useEffect(() => {
+    clearSelection();
+  }, [activeSection, activeFolderId, searchQuery, galleryFilter]);
+
+  // Prune selected IDs that are no longer visible in the active grid
+  useEffect(() => {
+    setSelectedFolderIds((prev) => {
+      const next = pruneSelectedIds(prev, visibleItems.folders);
+      return next.size === prev.size ? prev : next;
+    });
+    setSelectedFileIds((prev) => {
+      const next = pruneSelectedIds(prev, visibleItems.files);
+      return next.size === prev.size ? prev : next;
+    });
+  }, [visibleItems.folders, visibleItems.files]);
+
+  // Escape exits selection mode when no modal is open
+  useEffect(() => {
+    if (!selectionMode) return;
+    const anyModalOpen =
+      uploadOpen ||
+      helplineOpen ||
+      Boolean(previewFile) ||
+      newFolderOpen ||
+      Boolean(renameTarget) ||
+      transferTargets.length > 0 ||
+      unlockTransferFiles.length > 0 ||
+      lockerPinModalOpen ||
+      Boolean(confirmState);
+    if (anyModalOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        clearSelection();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [
+    selectionMode,
+    uploadOpen,
+    helplineOpen,
+    previewFile,
+    newFolderOpen,
+    renameTarget,
+    transferTargets.length,
+    unlockTransferFiles.length,
+    lockerPinModalOpen,
+    confirmState,
+  ]);
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F3FF]">
@@ -1662,6 +1747,183 @@ export default function App() {
     folders.filter((f) => f.isTrashed && !f.isLocked).length +
     files.filter((f) => f.isTrashed && !f.isLocked).length;
 
+  const selectedFoldersList = visibleItems.folders.filter((f) => selectedFolderIds.has(f.id));
+  const selectedFilesList = visibleItems.files.filter((f) => selectedFileIds.has(f.id));
+  const totalVisibleCount = visibleItems.folders.length + visibleItems.files.length;
+  const totalSelectedCount = selectedFoldersList.length + selectedFilesList.length;
+  const allVisibleSelected = totalVisibleCount > 0 && totalSelectedCount === totalVisibleCount;
+  const canSelectItems =
+    !dataLoading && !(activeSection === 'locker' && !lockerUnlocked) && totalVisibleCount > 0;
+  const showBulkBar = (selectionMode || totalSelectedCount > 0) && canSelectItems;
+
+  const handleToggleSelectFolder = (folder: CloudFolder) => {
+    setSelectionMode(true);
+    setSelectedFolderIds((prev) => toggleIdInSet(prev, folder.id));
+  };
+
+  const handleToggleSelectFile = (file: CloudFile) => {
+    setSelectionMode(true);
+    setSelectedFileIds((prev) => toggleIdInSet(prev, file.id));
+  };
+
+  const handleToggleSelectAll = () => {
+    setSelectionMode(true);
+    if (allVisibleSelected) {
+      setSelectedFolderIds(new Set());
+      setSelectedFileIds(new Set());
+    } else {
+      setSelectedFolderIds(new Set(visibleItems.folders.map((f) => f.id)));
+      setSelectedFileIds(new Set(visibleItems.files.map((f) => f.id)));
+    }
+  };
+
+  const handleBulkDownload = async () => {
+    if (selectedFilesList.length === 0 || bulkActionBusy) return;
+    setBulkActionBusy(true);
+    try {
+      for (let i = 0; i < selectedFilesList.length; i += 1) {
+        const file = selectedFilesList[i];
+        const url = buildStorageUrl(file, true);
+        if (!url) continue;
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        if (i < selectedFilesList.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+      }
+    } finally {
+      setBulkActionBusy(false);
+    }
+  };
+
+  const bulkFavEligibleFolders = selectedFoldersList.filter((f) => !f.isLocked);
+  const bulkFavEligibleFiles = selectedFilesList.filter((f) => !f.isLocked);
+  const bulkFavoriteShouldAdd =
+    [...bulkFavEligibleFolders, ...bulkFavEligibleFiles].some((item) => !item.isFavorite);
+
+  const handleBulkToggleFavorite = async () => {
+    const eligibleCount = bulkFavEligibleFolders.length + bulkFavEligibleFiles.length;
+    if (eligibleCount === 0 || bulkActionBusy) return;
+    setBulkActionBusy(true);
+    try {
+      for (const fld of bulkFavEligibleFolders) {
+        if (fld.isFavorite !== bulkFavoriteShouldAdd) {
+          await handleToggleFavorite('folder', fld.id, fld.isFavorite);
+        }
+      }
+      for (const fil of bulkFavEligibleFiles) {
+        if (fil.isFavorite !== bulkFavoriteShouldAdd) {
+          await handleToggleFavorite('file', fil.id, fil.isFavorite);
+        }
+      }
+    } finally {
+      setBulkActionBusy(false);
+    }
+  };
+
+  const handleBulkRestore = async () => {
+    if (totalSelectedCount === 0 || bulkActionBusy) return;
+    setBulkActionBusy(true);
+    try {
+      for (const fld of selectedFoldersList) {
+        await handleSetTrash('folder', fld.id, false);
+      }
+      for (const fil of selectedFilesList) {
+        await handleSetTrash('file', fil.id, false);
+      }
+      clearSelection();
+    } finally {
+      setBulkActionBusy(false);
+    }
+  };
+
+  const executeBulkMoveToTrash = async () => {
+    if (totalSelectedCount === 0) return;
+    setBulkActionBusy(true);
+    try {
+      for (const fld of selectedFoldersList) {
+        await handleSetTrash('folder', fld.id, true);
+      }
+      for (const fil of selectedFilesList) {
+        await handleSetTrash('file', fil.id, true);
+      }
+      clearSelection();
+    } finally {
+      setBulkActionBusy(false);
+    }
+  };
+
+  const executeBulkDeleteForever = async () => {
+    if (totalSelectedCount === 0) return;
+    setBulkActionBusy(true);
+    try {
+      const plan = buildBulkDeletePlan(
+        selectedFoldersList,
+        selectedFilesList,
+        folders,
+        files
+      );
+      for (const entry of plan.foldersToDelete) {
+        await handleDeleteForever('folder', entry.folder);
+      }
+      for (const fileItem of plan.standaloneFilesToDelete) {
+        await handleDeleteForever('file', fileItem);
+      }
+      clearSelection();
+    } finally {
+      setBulkActionBusy(false);
+    }
+  };
+
+  const handleBulkRequestTransferLocker = (action: 'lock' | 'unlock') => {
+    if (totalSelectedCount === 0) return;
+    setPendingLockerMove({
+      action,
+      folders: selectedFoldersList,
+      files: selectedFilesList,
+    });
+    setLockerPinModalOpen(true);
+  };
+
+  const isEmptyWorkspaceTarget = (target: EventTarget | null): boolean => {
+    const el = target as HTMLElement | null;
+    if (!el) return false;
+    return !el.closest(
+      'article, button, a, input, textarea, select, [role="menu"], [role="dialog"], [role="tablist"], [data-testid="bulk-action-bar"]'
+    );
+  };
+
+  const handleEmptySpaceDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (!selectionMode && totalSelectedCount === 0) return;
+    if (!isEmptyWorkspaceTarget(e.target)) return;
+    clearSelection();
+  };
+
+  const handleEmptySpacePointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'mouse') return;
+    if (!selectionMode && totalSelectedCount === 0) return;
+    if (!isEmptyWorkspaceTarget(e.target)) {
+      lastEmptyTapRef.current = null;
+      return;
+    }
+    const now = Date.now();
+    const prev = lastEmptyTapRef.current;
+    if (
+      prev &&
+      now - prev.time <= 380 &&
+      Math.hypot(e.clientX - prev.x, e.clientY - prev.y) <= 40
+    ) {
+      clearSelection();
+      return;
+    }
+    lastEmptyTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+  };
+
   return (
     <div className="min-h-screen w-full bg-white text-[#1E1B4B] flex">
       {/* Left Navigation Sidebar */}
@@ -1700,7 +1962,11 @@ export default function App() {
         />
 
         {/* Contextual Toolbar Row */}
-        <div className="px-2.5 sm:px-4 lg:px-6 pb-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div
+          onDoubleClick={handleEmptySpaceDoubleClick}
+          onPointerUp={handleEmptySpacePointerUp}
+          className="px-2.5 sm:px-4 lg:px-6 pb-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+        >
           <div className="flex items-center gap-2.5 flex-wrap">
             {(activeSection === 'files' || activeSection === 'locker') &&
               activeFolder &&
@@ -1788,6 +2054,28 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 ml-auto">
+            {canSelectItems && (
+              <button
+                type="button"
+                data-testid="toggle-select-mode-button"
+                onClick={() => {
+                  if (selectionMode) {
+                    clearSelection();
+                  } else {
+                    setSelectionMode(true);
+                  }
+                }}
+                aria-pressed={selectionMode}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  selectionMode
+                    ? 'bg-[#5423B8] border-[#5423B8] text-white shadow-xs'
+                    : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8]'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                <span>{selectionMode ? t.cancelSelection : t.selectItems}</span>
+              </button>
+            )}
             {activeSection === 'locker' && lockerUnlocked && (
               <button
                 type="button"
@@ -1822,9 +2110,192 @@ export default function App() {
           </div>
         </div>
 
+        {/* Multi-Select Bulk Action Bar */}
+        {showBulkBar && (
+          <div
+            data-testid="bulk-action-bar"
+            className="mx-2.5 sm:mx-4 lg:mx-6 mb-3 rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] px-3 sm:px-4 py-2.5 shadow-[0_8px_24px_rgba(84,35,184,0.08)] flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+              <span
+                data-testid="bulk-selected-count"
+                className="text-xs sm:text-sm font-bold text-[#1E1B4B] tabular-nums"
+              >
+                {formatSelectedCount(lang, totalSelectedCount)}
+              </span>
+              <button
+                type="button"
+                data-testid="bulk-select-all-btn"
+                onClick={handleToggleSelectAll}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                <span>{allVisibleSelected ? t.deselectAll : t.selectAll}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              {activeSection === 'trash' ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={totalSelectedCount === 0 || bulkActionBusy}
+                    onClick={() => void handleBulkRestore()}
+                    data-testid="bulk-recover-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.recover}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={totalSelectedCount === 0 || bulkActionBusy}
+                    onClick={() =>
+                      setConfirmState({
+                        title: formatBulkDeleteTitle(lang, totalSelectedCount, true),
+                        message: t.bulkPermDeleteConfirmMsg,
+                        confirmLabel: t.deleteForever,
+                        onConfirm: executeBulkDeleteForever,
+                      })
+                    }
+                    data-testid="bulk-permanent-delete-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.permanentDelete}</span>
+                  </button>
+                </>
+              ) : activeSection === 'locker' ? (
+                <>
+                  {selectedFilesList.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={bulkActionBusy}
+                      onClick={() => void handleBulkDownload()}
+                      data-testid="bulk-download-btn"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.download}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={totalSelectedCount === 0 || bulkActionBusy}
+                    onClick={() => handleBulkRequestTransferLocker('unlock')}
+                    data-testid="bulk-unlock-locker-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  >
+                    <Unlock className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.moveOutOfLocker}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={totalSelectedCount === 0 || bulkActionBusy}
+                    onClick={() =>
+                      setConfirmState({
+                        title: formatBulkDeleteTitle(lang, totalSelectedCount, true),
+                        message: t.bulkPermDeleteConfirmMsg,
+                        confirmLabel: t.deleteForever,
+                        onConfirm: executeBulkDeleteForever,
+                      })
+                    }
+                    data-testid="bulk-permanent-delete-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.permanentDelete}</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  {selectedFilesList.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={bulkActionBusy}
+                      onClick={() => void handleBulkDownload()}
+                      data-testid="bulk-download-btn"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.download}</span>
+                    </button>
+                  )}
+                  {selectedFilesList.length > 0 && selectedFoldersList.length === 0 && (
+                    <button
+                      type="button"
+                      disabled={bulkActionBusy}
+                      onClick={() => setTransferTargets(selectedFilesList)}
+                      data-testid="bulk-transfer-btn"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    >
+                      <FolderInput className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.moveSelectedFolder}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={totalSelectedCount === 0 || bulkActionBusy}
+                    onClick={() => void handleBulkToggleFavorite()}
+                    data-testid="bulk-favorite-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-amber-50 text-[#1E1B4B] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  >
+                    <Star
+                      className={`w-3.5 h-3.5 shrink-0 text-amber-500 ${
+                        bulkFavoriteShouldAdd ? '' : 'fill-amber-400'
+                      }`}
+                    />
+                    <span>{bulkFavoriteShouldAdd ? t.addToFavourite : t.unfavourite}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={totalSelectedCount === 0 || bulkActionBusy}
+                    onClick={() => handleBulkRequestTransferLocker('lock')}
+                    data-testid="bulk-lock-locker-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  >
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.moveToLocker}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={totalSelectedCount === 0 || bulkActionBusy}
+                    onClick={() =>
+                      setConfirmState({
+                        title: formatBulkDeleteTitle(lang, totalSelectedCount, false),
+                        message: t.bulkTrashConfirmMsg,
+                        confirmLabel: t.delete,
+                        onConfirm: executeBulkMoveToTrash,
+                      })
+                    }
+                    data-testid="bulk-trash-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.delete}</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={clearSelection}
+                aria-label={t.cancelSelection}
+                data-testid="bulk-cancel-btn"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#E5DCFA] bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t.cancelSelection}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Main Content Grid */}
         <main
           data-testid="main-workspace"
+          onDoubleClick={handleEmptySpaceDoubleClick}
+          onPointerUp={handleEmptySpacePointerUp}
           className="flex-1 px-2.5 sm:px-4 lg:px-6 pb-28 sm:pb-32"
           onContextMenu={(e) => {
             if (
@@ -1838,8 +2309,8 @@ export default function App() {
               Boolean(previewFile) ||
               newFolderOpen ||
               Boolean(renameTarget) ||
-              Boolean(transferTarget) ||
-              Boolean(unlockTransferFile) ||
+              transferTargets.length > 0 ||
+              unlockTransferFiles.length > 0 ||
               lockerPinModalOpen ||
               Boolean(confirmState)
             ) {
@@ -2011,6 +2482,10 @@ export default function App() {
                     totalItems={stats.totalItems}
                     lastUpdatedLabel={stats.lastUpdatedLabel}
                     isTrashView={activeSection === 'trash'}
+                    selectable
+                    selectionMode={selectionMode}
+                    selected={selectedFolderIds.has(folder.id)}
+                    onToggleSelect={handleToggleSelectFolder}
                     onOpen={handleOpenFolder}
                     onRename={(fld) =>
                       setRenameTarget({ kind: 'folder', id: fld.id, name: fld.name })
@@ -2046,11 +2521,15 @@ export default function App() {
                   file={file}
                   priorityLoad={idx < 8}
                   isTrashView={activeSection === 'trash'}
+                  selectable
+                  selectionMode={selectionMode}
+                  selected={selectedFileIds.has(file.id)}
+                  onToggleSelect={handleToggleSelectFile}
                   onPreview={handleOpenFilePreview}
                   onRename={(f) =>
                     setRenameTarget({ kind: 'file', id: f.id, name: f.name })
                   }
-                  onTransferFolder={(f) => setTransferTarget(f)}
+                  onTransferFolder={(f) => setTransferTargets([f])}
                   onTransferLocker={(f) => void handleRequestTransferLocker('file', f)}
                   onToggleFavorite={(f) =>
                     void handleToggleFavorite('file', f.id, f.isFavorite)
@@ -2158,19 +2637,24 @@ export default function App() {
       />
 
       <TransferFolderModal
-        open={Boolean(transferTarget || unlockTransferFile)}
-        file={unlockTransferFile || transferTarget}
+        open={transferTargets.length > 0 || unlockTransferFiles.length > 0}
+        files={unlockTransferFiles.length > 0 ? unlockTransferFiles : transferTargets}
         folders={folders}
-        unlockFromLocker={Boolean(unlockTransferFile)}
+        unlockFromLocker={unlockTransferFiles.length > 0}
         onClose={() => {
-          setTransferTarget(null);
-          setUnlockTransferFile(null);
+          setTransferTargets([]);
+          setUnlockTransferFiles([]);
         }}
-        onTransfer={async (file, targetFolderId) => {
-          if (unlockTransferFile) {
-            await applyFileLockerState(file, false, targetFolderId);
+        onTransfer={async (movedFiles, targetFolderId) => {
+          if (unlockTransferFiles.length > 0) {
+            for (const f of movedFiles) {
+              await applyFileLockerState(f, false, targetFolderId);
+            }
           } else {
-            await handleTransferFile(file, targetFolderId);
+            for (const f of movedFiles) {
+              await handleTransferFile(f, targetFolderId);
+            }
+            clearSelection();
           }
         }}
         onCreateFolderInline={(name) => handleCreateFolder(name, true)}
@@ -2181,12 +2665,28 @@ export default function App() {
         mode={hasLockerPin ? 'unlock' : 'setup'}
         contextMessage={
           pendingLockerMove
-            ? formatLockerActionContext(
-                lang,
-                hasLockerPin,
-                pendingLockerMove.action,
-                pendingLockerMove.item.name
-              )
+            ? (() => {
+                const count =
+                  pendingLockerMove.folders.length + pendingLockerMove.files.length;
+                if (count === 1) {
+                  const singleName =
+                    pendingLockerMove.folders[0]?.name ||
+                    pendingLockerMove.files[0]?.name ||
+                    '';
+                  return formatLockerActionContext(
+                    lang,
+                    hasLockerPin,
+                    pendingLockerMove.action,
+                    singleName
+                  );
+                }
+                return formatBulkLockerContext(
+                  lang,
+                  hasLockerPin,
+                  pendingLockerMove.action,
+                  count
+                );
+              })()
             : undefined
         }
         onCheckDeveloperPin={handleTryDeveloperPin}

@@ -80,7 +80,7 @@ import type {
 } from './types/cloud';
 import {
   SCHEMA_LIMITS,
-  UPLOAD_CHUNK_SIZE_BYTES,
+  TELEGRAM_DIRECT_PART_BYTES,
   categorizeFile,
   collectFolderSubtree,
   computeFolderStats,
@@ -1017,13 +1017,13 @@ export default function App() {
     };
 
     const indexed = selected.map((file, index) => ({ file, index }));
-    const smallFiles = indexed.filter((entry) => entry.file.size <= UPLOAD_CHUNK_SIZE_BYTES);
-    const largeFiles = indexed.filter((entry) => entry.file.size > UPLOAD_CHUNK_SIZE_BYTES);
+    const smallFiles = indexed.filter((entry) => entry.file.size <= TELEGRAM_DIRECT_PART_BYTES);
+    const largeFiles = indexed.filter((entry) => entry.file.size > TELEGRAM_DIRECT_PART_BYTES);
 
-    // Upload multiple small files concurrently (up to 3 workers) for fast multi-file uploads.
+    // Upload multiple small single-part files concurrently (up to 2 workers) without triggering Telegram flood limits.
     if (smallFiles.length > 0) {
       let cursor = 0;
-      const workerCount = Math.min(3, smallFiles.length);
+      const workerCount = Math.min(2, smallFiles.length);
       await Promise.all(
         Array.from({ length: workerCount }, async () => {
           while (cursor < smallFiles.length) {
@@ -1035,7 +1035,7 @@ export default function App() {
       );
     }
 
-    // Large chunked files (> 16 MB) upload sequentially to keep network & memory steady.
+    // Multi-part chunked files (> 3.5 MB up to 100 MB) upload sequentially for steady progress and rate-limit safety.
     for (const entry of largeFiles) {
       await processSingleUpload(entry.file, entry.index);
     }

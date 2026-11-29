@@ -141,8 +141,8 @@ export function UploadModal({
       const names = oversized.map((f) => f.name).join(', ');
       setErrorMsg(
         lang === 'bn'
-          ? `২০ MB-এর বেশি হওয়ায় ${oversized.length}টি ফাইল আপলোড করা যাবে না (${names})।`
-          : `Cannot upload ${oversized.length} file${oversized.length > 1 ? 's' : ''} over 20 MB (${names}). Files larger than 20 MB will not be uploaded.`
+          ? `১০০ MB-এর বেশি হওয়ায় ${oversized.length}টি ফাইল আপলোড করা যাবে না (${names})।`
+          : `Cannot upload ${oversized.length} file${oversized.length > 1 ? 's' : ''} over 100 MB (${names}). Files larger than 100 MB will not be uploaded.`
       );
     } else {
       setErrorMsg(null);

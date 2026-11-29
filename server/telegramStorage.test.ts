@@ -4,13 +4,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  encodeTelegramManifestKey,
   encodeTelegramStorageKey,
   evictTelegramCacheEntry,
   formatTelegramCaption,
   getTelegramCacheKey,
   getTelegramConfigState,
+  isAnyTelegramStorageKey,
   isMatchingEtagHeader,
   normalizeTelegramChannelRef,
+  parseByteRangeHeader,
+  parseTelegramManifestKey,
   parseTelegramStorageKey,
   pruneTelegramCache,
   resolveTelegramCachePath,
@@ -253,4 +257,49 @@ test('isMatchingEtagHeader matches exact, weak, and comma-separated ETags', () =
   assert.equal(isMatchingEtagHeader(`"other", ${tag}`, tag), true);
   assert.equal(isMatchingEtagHeader('"different"', tag), false);
   assert.equal(isMatchingEtagHeader(undefined, tag), false);
+});
+
+test('encodeTelegramManifestKey and parseTelegramManifestKey round-trip valid tgm-- references', () => {
+  const key = encodeTelegramManifestKey(9182, 'BQACAgUAAxkBAAIBF2d1manifest_XYZ-99');
+  assert.equal(key, 'tgm--9182--BQACAgUAAxkBAAIBF2d1manifest_XYZ-99');
+  assert.match(key, /^[a-zA-Z0-9_.-]{1,200}$/);
+  assert.equal(isAnyTelegramStorageKey(key), true);
+  assert.equal(parseTelegramStorageKey(key), null);
+  assert.deepEqual(parseTelegramManifestKey(key), {
+    messageId: 9182,
+    fileId: 'BQACAgUAAxkBAAIBF2d1manifest_XYZ-99',
+  });
+  assert.equal(isAnyTelegramStorageKey('plain_local.mp4'), false);
+});
+
+test('parseByteRangeHeader handles full, open-ended, bounded, suffix, and unsatisfiable byte ranges', () => {
+  assert.deepEqual(parseByteRangeHeader(undefined, 1000), {
+    start: 0,
+    end: 999,
+    isPartial: false,
+  });
+  assert.deepEqual(parseByteRangeHeader('bytes=100-199', 1000), {
+    start: 100,
+    end: 199,
+    isPartial: true,
+  });
+  assert.deepEqual(parseByteRangeHeader('bytes=500-', 1000), {
+    start: 500,
+    end: 999,
+    isPartial: true,
+  });
+  assert.deepEqual(parseByteRangeHeader('bytes=800-9999', 1000), {
+    start: 800,
+    end: 999,
+    isPartial: true,
+  });
+  assert.deepEqual(parseByteRangeHeader('bytes=-250', 1000), {
+    start: 750,
+    end: 999,
+    isPartial: true,
+  });
+  assert.equal(parseByteRangeHeader('bytes=1000-', 1000), 'unsatisfiable');
+  assert.equal(parseByteRangeHeader('bytes=500-400', 1000), 'unsatisfiable');
+  assert.equal(parseByteRangeHeader('bytes=-0', 1000), 'unsatisfiable');
+  assert.equal(parseByteRangeHeader('bytes=-', 1000), 'unsatisfiable');
 });

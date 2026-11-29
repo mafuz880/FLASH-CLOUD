@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { CloudFile, CloudFolder } from '../types/cloud';
 import {
   MAX_UPLOAD_FILE_BYTES,
+  TELEGRAM_DIRECT_PART_BYTES,
   UPLOAD_CHUNK_SIZE_BYTES,
   buildGalleryThumbnailUrl,
   buildStorageUrl,
@@ -279,6 +280,21 @@ test('buildStorageUrl formats inline and download URLs and preserves full-res do
     buildGalleryThumbnailUrl(uploadedWithPreview),
     '/api/storage/u1/tg--12--BQACAgUAA?mime=image%2Fjpeg'
   );
+
+  const tgmManifestFile: CloudFile = {
+    ...sampleFiles[0],
+    mimeType: 'video/mp4',
+    name: 'clip.mp4',
+    storageKey: 'tgm--99--BQACAgUAA',
+  };
+  assert.equal(
+    buildStorageUrl(tgmManifestFile, false),
+    '/api/storage/u1/tgm--99--BQACAgUAA?mime=video%2Fmp4'
+  );
+  assert.equal(
+    buildStorageUrl(tgmManifestFile, true),
+    '/api/storage/u1/tgm--99--BQACAgUAA?download=1&name=clip.mp4'
+  );
 });
 
 test('filterAndSearchItems sorts files by newest, oldest, largest, and smallest', () => {
@@ -395,18 +411,23 @@ test('parseUploadServerResponse parses valid JSON and classifies HTML/proxy fail
   }
 });
 
-test('computeUploadChunks splits up to 20 MB files into 16 MB slices accurately', () => {
-  assert.equal(MAX_UPLOAD_FILE_BYTES, 20 * 1024 * 1024);
+test('computeUploadChunks splits up to 100 MB files cleanly for 16 MB and 3.5 MB parts', () => {
+  assert.equal(MAX_UPLOAD_FILE_BYTES, 100 * 1024 * 1024);
   assert.equal(UPLOAD_CHUNK_SIZE_BYTES, 16 * 1024 * 1024);
+  assert.equal(TELEGRAM_DIRECT_PART_BYTES, 3584 * 1024);
 
-  const chunks20Mb = computeUploadChunks(MAX_UPLOAD_FILE_BYTES, UPLOAD_CHUNK_SIZE_BYTES);
-  assert.equal(chunks20Mb.length, 2);
-  assert.deepEqual(chunks20Mb[0], { index: 0, start: 0, end: 16 * 1024 * 1024 });
-  assert.deepEqual(chunks20Mb[1], {
-    index: 1,
-    start: 16 * 1024 * 1024,
+  const chunks100Mb = computeUploadChunks(MAX_UPLOAD_FILE_BYTES, UPLOAD_CHUNK_SIZE_BYTES);
+  assert.equal(chunks100Mb.length, 7);
+  assert.deepEqual(chunks100Mb[0], { index: 0, start: 0, end: 16 * 1024 * 1024 });
+  assert.deepEqual(chunks100Mb[6], {
+    index: 6,
+    start: 96 * 1024 * 1024,
     end: MAX_UPLOAD_FILE_BYTES,
   });
+
+  const tgParts100Mb = computeUploadChunks(MAX_UPLOAD_FILE_BYTES, TELEGRAM_DIRECT_PART_BYTES);
+  assert.equal(tgParts100Mb.length, 29);
+  assert.equal(tgParts100Mb[28].end, MAX_UPLOAD_FILE_BYTES);
 
   const uneven = computeUploadChunks(40, 16);
   assert.deepEqual(uneven, [

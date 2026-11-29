@@ -12,17 +12,24 @@ import {
 } from './server/chunkUpload';
 import {
   DEFAULT_TG_CACHE_DIR,
+  TELEGRAM_DIRECT_PART_MAX_BYTES,
   TELEGRAM_UPLOAD_MAX_BYTES,
   type TelegramUploaderInfo,
+  commitTelegramManifest,
+  deleteTelegramManifest,
   deleteTelegramMessage,
+  deleteTelegramMessagesBestEffort,
   evictTelegramCacheEntry,
   getTelegramConfigState,
   isMatchingEtagHeader,
+  parseTelegramManifestKey,
   parseTelegramStorageKey,
   sanitizeContentTypeForInline,
   seedTelegramCacheFromFile,
   streamTelegramFile,
+  streamTelegramManifestFile,
   syncSignedUrlToTelegram,
+  uploadBufferToTelegramChannel,
   uploadFileToTelegram,
   validateSupabaseSignedUploadUrl,
   verifyTelegramConnection,
@@ -94,7 +101,7 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage,
   limits: {
-    fileSize: MAX_UPLOAD_FILE_BYTES, // 50 MB max per file
+    fileSize: MAX_UPLOAD_FILE_BYTES, // 100 MB max per file
   },
 });
 
@@ -191,6 +198,138 @@ app.post('/api/telegram/sync', async (req, res) => {
   }
 });
 
+function decodeHeaderSafe(raw: string | string[] | undefined, fallback = ''): string {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== 'string' || !value) return fallback;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+app.post(
+  '/api/telegram/chunk',
+  express.raw({ type: 'application/octet-stream', limit: '4mb' }),
+  async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength <= 0) {
+        res.status(400).json({ error: 'Chunk binary payload is empty.' });
+        return;
+      }
+      if (req.body.byteLength > TELEGRAM_DIRECT_PART_MAX_BYTES) {
+        res.status(413).json({ error: 'Chunk payload exceeds the 4 MB serverless limit.' });
+        return;
+      }
+
+      const modeRaw = decodeHeaderSafe(req.headers['x-fc-mode'], 'single').trim();
+      if (modeRaw !== 'single' && modeRaw !== 'chunk') {
+        res.status(400).json({ error: 'Invalid upload mode.' });
+        return;
+      }
+
+      const ownerId = decodeHeaderSafe(req.headers['x-fc-owner-id'], '').trim();
+      if (!isAllowedOwnerId(ownerId)) {
+        res.status(400).json({ error: 'Invalid ownerId.' });
+        return;
+      }
+
+      const originalName =
+        path.basename(decodeHeaderSafe(req.headers['x-fc-file-name'], 'file').trim()) || 'file';
+      const mimeType =
+        decodeHeaderSafe(req.headers['x-fc-mime-type'], 'application/octet-stream').trim() ||
+        'application/octet-stream';
+      const partIndex = Number(decodeHeaderSafe(req.headers['x-fc-part-index'], '0'));
+      const totalParts = Number(decodeHeaderSafe(req.headers['x-fc-total-parts'], '1'));
+
+      let uploader: TelegramUploaderInfo | undefined;
+      const rawUploaderHeader = decodeHeaderSafe(req.headers['x-fc-uploader'], '').slice(0, 2048);
+      if (rawUploaderHeader) {
+        try {
+          uploader = extractUploaderInfo(JSON.parse(rawUploaderHeader));
+        } catch {
+          // ignore malformed optional uploader metadata
+        }
+      }
+
+      const uploaded = await uploadBufferToTelegramChannel({
+        buffer: req.body,
+        originalName,
+        mimeType,
+        ownerId,
+        mode: modeRaw,
+        partIndex,
+        totalParts,
+        uploader,
+      });
+
+      res.json({
+        synced: true,
+        ...uploaded,
+        ...(uploaded.mode === 'single' ? { telegramMessageId: uploaded.messageId } : {}),
+      });
+    } catch (err) {
+      res.status(400).json({
+        synced: false,
+        error: err instanceof Error ? err.message : 'Telegram chunk upload failed.',
+      });
+    }
+  }
+);
+
+app.post('/api/telegram/manifest', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const ownerId = typeof body.ownerId === 'string' ? body.ownerId.trim() : '';
+    if (!isAllowedOwnerId(ownerId)) {
+      res.status(400).json({ error: 'Invalid ownerId.' });
+      return;
+    }
+
+    const fileName =
+      typeof body.fileName === 'string' && body.fileName.trim()
+        ? path.basename(body.fileName.trim())
+        : 'file';
+    const mimeType =
+      typeof body.mimeType === 'string' && body.mimeType.trim()
+        ? body.mimeType.trim()
+        : 'application/octet-stream';
+    const totalSize = Number(body.totalSize);
+    const parts = Array.isArray(body.parts) ? body.parts : [];
+    const uploader = extractUploaderInfo(body.uploader) || extractUploaderInfo(body);
+
+    const committed = await commitTelegramManifest({
+      ownerId,
+      fileName,
+      mimeType,
+      totalSize,
+      parts,
+      uploader,
+    });
+    res.json(committed);
+  } catch (err) {
+    res.status(400).json({
+      synced: false,
+      error: err instanceof Error ? err.message : 'Could not finalize Telegram file manifest.',
+    });
+  }
+});
+
+app.post('/api/telegram/cleanup-parts', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const rawIds = Array.isArray(body.messageIds) ? body.messageIds : [];
+    const messageIds = rawIds.map((val) => Number(val)).filter((n) => Number.isSafeInteger(n) && n > 0);
+    await deleteTelegramMessagesBestEffort(messageIds);
+    res.json({ cleaned: true });
+  } catch {
+    res.status(200).json({ cleaned: false });
+  }
+});
+
 function extractUploaderInfo(body: unknown): TelegramUploaderInfo | undefined {
   if (!body || typeof body !== 'object') return undefined;
   const record = body as Record<string, unknown>;
@@ -230,7 +369,7 @@ async function finalizeUploadedDiskFile(params: {
 
   if (sizeBytes > MAX_UPLOAD_FILE_BYTES || sizeBytes > TELEGRAM_UPLOAD_MAX_BYTES) {
     await fs.promises.unlink(diskPath).catch(() => {});
-    throw new Error('Files over 20 MB cannot be uploaded. Maximum limit is 20 MB per file.');
+    throw new Error('Files over 100 MB cannot be uploaded. Maximum limit is 100 MB per file.');
   }
 
   if (tgState.status === 'ready') {
@@ -304,7 +443,7 @@ app.post('/api/upload', (req, res) => {
       if (err) {
         const message =
           err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
-            ? 'Files over 20 MB cannot be uploaded. Maximum limit is 20 MB per file.'
+            ? 'Files over 100 MB cannot be uploaded. Maximum limit is 100 MB per file.'
             : err.message || 'Upload failed';
         res.status(400).json({ error: message });
         return;
@@ -493,6 +632,22 @@ app.get('/api/storage/:ownerId/:storageKey', async (req, res) => {
     return;
   }
 
+  const tgManifestRef = parseTelegramManifestKey(storageKey);
+  if (tgManifestRef) {
+    try {
+      await streamTelegramManifestFile(req, res, tgManifestRef.fileId, {
+        wantDownload,
+        requestedName,
+        requestedMime,
+      });
+    } catch {
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Unable to retrieve file from Telegram channel' });
+      }
+    }
+    return;
+  }
+
   const filePath = resolveSafeUploadPath(ownerId, storageKey);
   if (!filePath || !fs.existsSync(filePath)) {
     res.status(404).json({ error: 'File not found' });
@@ -540,6 +695,19 @@ app.delete('/api/storage/:ownerId/:storageKey', async (req, res) => {
     try {
       await deleteTelegramMessage(tgRef.messageId);
       await evictTelegramCacheEntry(tgRef.fileId);
+      res.json({ deleted: true });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Telegram delete failed',
+      });
+    }
+    return;
+  }
+
+  const tgManifestRef = parseTelegramManifestKey(storageKey);
+  if (tgManifestRef) {
+    try {
+      await deleteTelegramManifest(tgManifestRef.messageId, tgManifestRef.fileId);
       res.json({ deleted: true });
     } catch (err) {
       res.status(502).json({

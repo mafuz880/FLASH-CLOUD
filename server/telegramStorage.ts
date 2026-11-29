@@ -6,6 +6,7 @@ import type { Request, Response } from 'express';
 
 const TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
 const TELEGRAM_KEY_PREFIX = 'tg--';
+export const TELEGRAM_MANIFEST_KEY_PREFIX = 'tgm--';
 const TELEGRAM_FILE_ID_RE = /^[a-zA-Z0-9_-]{8,180}$/;
 const TELEGRAM_FILE_PATH_RE = /^[a-zA-Z0-9_./-]{1,300}$/;
 const TELEGRAM_SAFE_MIME_RE = /^(image|video|audio|application|text)\/[a-zA-Z0-9.+_-]+$/;
@@ -17,13 +18,39 @@ const TELEGRAM_UNSAFE_INLINE_MIMES = new Set([
   'text/javascript',
 ]);
 
-// Telegram hosted Bot API getFile supports downloads up to 20 MB.
+// Telegram hosted Bot API getFile supports downloads up to 20 MB per individual Telegram document.
 export const TELEGRAM_GET_FILE_MAX_BYTES = 20 * 1024 * 1024;
 // Telegram Bot API sendDocument supports uploads up to 50 MB.
 export const TELEGRAM_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+// Maximum raw chunk size accepted by direct chunk uploads (fits safely beneath Vercel's 4.5 MB limit).
+export const TELEGRAM_DIRECT_PART_MAX_BYTES = 4 * 1024 * 1024;
+// Maximum manifest-backed file size and part count stored across Telegram chunks.
+export const TELEGRAM_MANIFEST_MAX_BYTES = 100 * 1024 * 1024;
+export const TELEGRAM_MANIFEST_MAX_PARTS = 40;
 // Bounded read-through disk cache for Telegram files so reloads & video seeks load instantaneously.
 export const TELEGRAM_CACHE_MAX_BYTES = 300 * 1024 * 1024;
 export const DEFAULT_TG_CACHE_DIR = path.resolve(process.cwd(), 'uploads', '_tg_cache');
+
+export interface TelegramManifestPart {
+  index: number;
+  size: number;
+  messageId: number;
+  fileId: string;
+}
+
+export interface TelegramManifestPayload {
+  v: 1;
+  name: string;
+  mimeType: string;
+  totalSize: number;
+  parts: TelegramManifestPart[];
+}
+
+export interface ParsedByteRange {
+  start: number;
+  end: number;
+  isPartial: boolean;
+}
 
 interface CachedTelegramPath {
   filePath: string;
@@ -35,6 +62,10 @@ const inFlightFilePath = new Map<string, Promise<string>>();
 const inFlightCacheWrites = new Set<string>();
 const FILE_PATH_CACHE_TTL_MS = 30 * 60 * 1000;
 const FILE_PATH_CACHE_MAX = 500;
+
+const manifestCache = new Map<string, { manifest: TelegramManifestPayload; expiresAt: number }>();
+const MANIFEST_CACHE_TTL_MS = 30 * 60 * 1000;
+const MANIFEST_CACHE_MAX = 200;
 
 const discoveredChannelCache = new Map<string, { chatId: string; expiresAt: number }>();
 const DISCOVERED_CHANNEL_TTL_MS = 10 * 60 * 1000;
@@ -267,7 +298,7 @@ export function getTelegramConfigState(
   };
 }
 
-export function encodeTelegramStorageKey(messageId: number, fileId: string): string {
+function encodePrefixedTelegramKey(prefix: string, messageId: number, fileId: string): string {
   if (!Number.isInteger(messageId) || messageId <= 0) {
     throw new Error('Invalid Telegram message ID');
   }
@@ -275,20 +306,21 @@ export function encodeTelegramStorageKey(messageId: number, fileId: string): str
   if (!TELEGRAM_FILE_ID_RE.test(trimmedId)) {
     throw new Error('Invalid Telegram file ID');
   }
-  const encoded = `${TELEGRAM_KEY_PREFIX}${messageId}--${trimmedId}`;
+  const encoded = `${prefix}${messageId}--${trimmedId}`;
   if (encoded.length > 200) {
     throw new Error('Telegram storage key exceeds length limit');
   }
   return encoded;
 }
 
-export function parseTelegramStorageKey(
-  storageKey: string
+function parsePrefixedTelegramKey(
+  storageKey: string,
+  prefix: string
 ): { messageId: number; fileId: string } | null {
-  if (typeof storageKey !== 'string' || !storageKey.startsWith(TELEGRAM_KEY_PREFIX)) {
+  if (typeof storageKey !== 'string' || !storageKey.startsWith(prefix)) {
     return null;
   }
-  const rest = storageKey.slice(TELEGRAM_KEY_PREFIX.length);
+  const rest = storageKey.slice(prefix.length);
   const sepIdx = rest.indexOf('--');
   if (sepIdx <= 0) return null;
 
@@ -305,6 +337,81 @@ export function parseTelegramStorageKey(
     return null;
   }
   return { messageId, fileId: filePart };
+}
+
+export function encodeTelegramStorageKey(messageId: number, fileId: string): string {
+  return encodePrefixedTelegramKey(TELEGRAM_KEY_PREFIX, messageId, fileId);
+}
+
+export function parseTelegramStorageKey(
+  storageKey: string
+): { messageId: number; fileId: string } | null {
+  return parsePrefixedTelegramKey(storageKey, TELEGRAM_KEY_PREFIX);
+}
+
+export function encodeTelegramManifestKey(messageId: number, fileId: string): string {
+  return encodePrefixedTelegramKey(TELEGRAM_MANIFEST_KEY_PREFIX, messageId, fileId);
+}
+
+export function parseTelegramManifestKey(
+  storageKey: string
+): { messageId: number; fileId: string } | null {
+  return parsePrefixedTelegramKey(storageKey, TELEGRAM_MANIFEST_KEY_PREFIX);
+}
+
+export function isAnyTelegramStorageKey(storageKey: string): boolean {
+  return Boolean(parseTelegramStorageKey(storageKey) || parseTelegramManifestKey(storageKey));
+}
+
+export function parseByteRangeHeader(
+  rangeHeader: string | undefined,
+  totalSize: number
+): ParsedByteRange | 'unsatisfiable' {
+  if (!Number.isInteger(totalSize) || totalSize <= 0) {
+    return 'unsatisfiable';
+  }
+  if (typeof rangeHeader !== 'string' || !rangeHeader.trim()) {
+    return { start: 0, end: totalSize - 1, isPartial: false };
+  }
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) {
+    // Non-bytes or multi-range: fall back safely to full response
+    return { start: 0, end: totalSize - 1, isPartial: false };
+  }
+  const rawStart = match[1];
+  const rawEnd = match[2];
+  if (!rawStart && !rawEnd) {
+    return 'unsatisfiable';
+  }
+
+  if (!rawStart) {
+    // Suffix byte range: bytes=-N (last N bytes)
+    const suffixLen = Number(rawEnd);
+    if (!Number.isSafeInteger(suffixLen) || suffixLen <= 0) {
+      return 'unsatisfiable';
+    }
+    const start = Math.max(0, totalSize - suffixLen);
+    return { start, end: totalSize - 1, isPartial: true };
+  }
+
+  const start = Number(rawStart);
+  if (!Number.isSafeInteger(start) || start < 0 || start >= totalSize) {
+    return 'unsatisfiable';
+  }
+
+  if (!rawEnd) {
+    return { start, end: totalSize - 1, isPartial: true };
+  }
+
+  const requestedEnd = Number(rawEnd);
+  if (!Number.isSafeInteger(requestedEnd) || requestedEnd < start) {
+    return 'unsatisfiable';
+  }
+  return {
+    start,
+    end: Math.min(requestedEnd, totalSize - 1),
+    isPartial: true,
+  };
 }
 
 export function sanitizeTelegramFilePath(filePath: string): string | null {
@@ -399,6 +506,9 @@ interface TelegramApiResponse<T> {
   result?: T;
   description?: string;
   error_code?: number;
+  parameters?: {
+    retry_after?: number;
+  };
 }
 
 interface TelegramMessageResult {
@@ -660,18 +770,23 @@ async function sendBlobToTelegramChannel(params: {
   originalName: string;
   ownerId: string;
   uploader?: TelegramUploaderInfo;
+  customCaption?: string;
 }): Promise<{ messageId: number; fileId: string }> {
   const url = `${TELEGRAM_API_ORIGIN}/bot${encodeURIComponent(params.botToken)}/sendDocument`;
   const safeBaseName = path.basename(params.originalName || 'file') || 'file';
-  const caption = formatTelegramCaption(params.ownerId, params.originalName, params.uploader);
+  const caption =
+    typeof params.customCaption === 'string' && params.customCaption.trim()
+      ? params.customCaption.slice(0, 900)
+      : formatTelegramCaption(params.ownerId, params.originalName, params.uploader);
 
   let lastError: Error | null = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     const form = new FormData();
     form.append('chat_id', params.chatId);
     form.append('document', params.blob, safeBaseName);
     form.append('caption', caption);
 
+    let waitMs = 800 * (attempt + 1);
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -699,6 +814,14 @@ async function sendBlobToTelegramChannel(params: {
       if (res.status >= 400 && res.status < 500 && res.status !== 429) {
         throw lastError;
       }
+      if (res.status === 429) {
+        const retryAfter = Number(payload?.parameters?.retry_after || 0);
+        if (Number.isFinite(retryAfter) && retryAfter > 0) {
+          waitMs = Math.min(15000, (retryAfter + 0.5) * 1000);
+        } else {
+          waitMs = Math.min(12000, 2000 * (attempt + 1));
+        }
+      }
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Telegram upload request failed');
       if (
@@ -710,12 +833,188 @@ async function sendBlobToTelegramChannel(params: {
       }
     }
 
-    if (attempt < 2) {
-      await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+    if (attempt < 3) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
   }
 
   throw lastError || new Error('Telegram upload failed');
+}
+
+export async function uploadBufferToTelegramChannel(params: {
+  buffer: Buffer;
+  originalName: string;
+  mimeType: string;
+  ownerId: string;
+  mode: 'single' | 'chunk';
+  partIndex?: number;
+  totalParts?: number;
+  uploader?: TelegramUploaderInfo;
+}): Promise<
+  | { mode: 'single'; messageId: number; fileId: string; storageKey: string }
+  | { mode: 'chunk'; index: number; size: number; messageId: number; fileId: string }
+> {
+  if (!Buffer.isBuffer(params.buffer) || params.buffer.byteLength <= 0) {
+    throw new Error('Uploaded payload is empty.');
+  }
+  if (params.buffer.byteLength > TELEGRAM_DIRECT_PART_MAX_BYTES) {
+    throw new Error('Chunk payload exceeds the 4 MB serverless limit.');
+  }
+
+  const state = getTelegramConfigState();
+  if (state.status !== 'ready') {
+    throw new Error('Telegram channel storage is not configured on the server.');
+  }
+  const chatId = await resolveEffectiveTelegramChatId(state.config);
+  const safeBaseName = path.basename(params.originalName || 'file').replace(/[\r\n\t\0]+/g, ' ').trim() || 'file';
+
+  if (params.mode === 'chunk') {
+    const partIndex = Number(params.partIndex);
+    const totalParts = Number(params.totalParts);
+    if (
+      !Number.isInteger(partIndex) ||
+      partIndex < 0 ||
+      partIndex >= TELEGRAM_MANIFEST_MAX_PARTS ||
+      !Number.isInteger(totalParts) ||
+      totalParts < 1 ||
+      totalParts > TELEGRAM_MANIFEST_MAX_PARTS ||
+      partIndex >= totalParts
+    ) {
+      throw new Error('Invalid chunk index or total parts.');
+    }
+
+    const partFilename = `${safeBaseName.slice(0, 100)}.part${String(partIndex + 1).padStart(3, '0')}.bin`;
+    const caption = `Flash Cloud Chunk ${partIndex + 1}/${totalParts}\nFile: ${safeBaseName.slice(0, 180)}`;
+    const sent = await sendBlobToTelegramChannel({
+      botToken: state.config.botToken,
+      chatId,
+      blob: new Blob([new Uint8Array(params.buffer)], { type: 'application/octet-stream' }),
+      originalName: partFilename,
+      ownerId: params.ownerId,
+      customCaption: caption,
+    });
+
+    return {
+      mode: 'chunk',
+      index: partIndex,
+      size: params.buffer.byteLength,
+      messageId: sent.messageId,
+      fileId: sent.fileId,
+    };
+  }
+
+  const mime = params.mimeType || 'application/octet-stream';
+  const sent = await sendBlobToTelegramChannel({
+    botToken: state.config.botToken,
+    chatId,
+    blob: new Blob([new Uint8Array(params.buffer)], { type: mime }),
+    originalName: safeBaseName,
+    ownerId: params.ownerId,
+    uploader: params.uploader,
+  });
+
+  return {
+    mode: 'single',
+    messageId: sent.messageId,
+    fileId: sent.fileId,
+    storageKey: encodeTelegramStorageKey(sent.messageId, sent.fileId),
+  };
+}
+
+export async function commitTelegramManifest(params: {
+  ownerId: string;
+  fileName: string;
+  mimeType: string;
+  totalSize: number;
+  parts: unknown[];
+  uploader?: TelegramUploaderInfo;
+}): Promise<{ synced: true; storageKey: string; telegramMessageId: number }> {
+  const state = getTelegramConfigState();
+  if (state.status !== 'ready') {
+    throw new Error('Telegram channel storage is not configured on the server.');
+  }
+
+  const totalSize = Number(params.totalSize);
+  if (!Number.isInteger(totalSize) || totalSize <= 0 || totalSize > TELEGRAM_MANIFEST_MAX_BYTES) {
+    throw new Error('Total file size exceeds the 100 MB limit.');
+  }
+  if (!Array.isArray(params.parts) || params.parts.length === 0 || params.parts.length > TELEGRAM_MANIFEST_MAX_PARTS) {
+    throw new Error('Invalid manifest parts count.');
+  }
+
+  const normalizedParts: TelegramManifestPart[] = params.parts.map((raw) => {
+    const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const index = Number(record.index);
+    const size = Number(record.size);
+    const messageId = Number(record.messageId);
+    const fileId = typeof record.fileId === 'string' ? record.fileId.trim() : '';
+
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= params.parts.length ||
+      !Number.isInteger(size) ||
+      size <= 0 ||
+      size > TELEGRAM_DIRECT_PART_MAX_BYTES ||
+      !Number.isSafeInteger(messageId) ||
+      messageId <= 0 ||
+      !TELEGRAM_FILE_ID_RE.test(fileId)
+    ) {
+      throw new Error('Invalid chunk reference inside manifest.');
+    }
+    return { index, size, messageId, fileId };
+  });
+
+  normalizedParts.sort((a, b) => a.index - b.index);
+  let summedSize = 0;
+  for (let i = 0; i < normalizedParts.length; i += 1) {
+    if (normalizedParts[i].index !== i) {
+      throw new Error('Manifest parts must be sequential with no gaps.');
+    }
+    summedSize += normalizedParts[i].size;
+  }
+  if (summedSize !== totalSize) {
+    throw new Error('Manifest part sizes do not match total file size.');
+  }
+
+  const safeName =
+    path.basename(params.fileName || 'file').replace(/[\r\n\t\0]+/g, ' ').trim().slice(0, 180) ||
+    'file';
+  const safeMime =
+    typeof params.mimeType === 'string' && TELEGRAM_SAFE_MIME_RE.test(params.mimeType.split(';')[0].trim().toLowerCase())
+      ? params.mimeType.split(';')[0].trim().toLowerCase()
+      : 'application/octet-stream';
+
+  const manifest: TelegramManifestPayload = {
+    v: 1,
+    name: safeName,
+    mimeType: safeMime,
+    totalSize,
+    parts: normalizedParts,
+  };
+
+  const chatId = await resolveEffectiveTelegramChatId(state.config);
+  const manifestBytes = Buffer.from(JSON.stringify(manifest), 'utf8');
+  const sizeMb = (totalSize / (1024 * 1024)).toFixed(1);
+  const sent = await sendBlobToTelegramChannel({
+    botToken: state.config.botToken,
+    chatId,
+    blob: new Blob([manifestBytes], { type: 'application/json' }),
+    originalName: `${safeName.slice(0, 100)}.flashmanifest.json`,
+    ownerId: params.ownerId,
+    uploader: params.uploader,
+    customCaption: formatTelegramCaption(
+      params.ownerId,
+      `${safeName} (${sizeMb} MB, ${normalizedParts.length} parts)`,
+      params.uploader
+    ),
+  });
+
+  return {
+    synced: true,
+    storageKey: encodeTelegramManifestKey(sent.messageId, sent.fileId),
+    telegramMessageId: sent.messageId,
+  };
 }
 
 export async function uploadFileToTelegram(
@@ -1163,9 +1462,340 @@ export async function deleteTelegramMessage(messageId: number): Promise<void> {
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message.toLowerCase() : '';
-    if (msg.includes('message to delete not found') || msg.includes('message can\'t be deleted')) {
+    if (msg.includes('message to delete not found') || msg.includes("message can't be deleted")) {
       return;
     }
     throw err;
+  }
+}
+
+export async function deleteTelegramMessagesBestEffort(messageIds: number[]): Promise<void> {
+  const state = getTelegramConfigState();
+  if (state.status !== 'ready') return;
+
+  const uniqueIds = Array.from(
+    new Set(messageIds.filter((id) => Number.isSafeInteger(id) && id > 0))
+  ).slice(0, 60);
+  if (uniqueIds.length === 0) return;
+
+  const chatId = await resolveEffectiveTelegramChatId(state.config);
+  const BATCH_SIZE = 5;
+  for (let i = 0; i < uniqueIds.length; i += BATCH_SIZE) {
+    const batch = uniqueIds.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map((messageId) =>
+        callTelegramJson<boolean>(state.config.botToken, 'deleteMessage', {
+          chat_id: chatId,
+          message_id: messageId,
+        }).catch(() => {})
+      )
+    );
+  }
+}
+
+async function fetchTelegramManifest(
+  botToken: string,
+  manifestFileId: string
+): Promise<TelegramManifestPayload> {
+  const now = Date.now();
+  const cached = manifestCache.get(manifestFileId);
+  if (cached && cached.expiresAt > now) {
+    return cached.manifest;
+  }
+
+  const fetchJson = async (forceRefresh: boolean): Promise<globalThis.Response> => {
+    if (forceRefresh) filePathCache.delete(manifestFileId);
+    const tgPath = await resolveTelegramFilePath(botToken, manifestFileId);
+    const url = `${TELEGRAM_API_ORIGIN}/file/bot${encodeURIComponent(botToken)}/${tgPath}`;
+    return fetch(url, { signal: AbortSignal.timeout(20000) });
+  };
+
+  let res = await fetchJson(false);
+  if (res.status === 404) {
+    res = await fetchJson(true);
+  }
+  if (!res.ok) {
+    throw new Error(`Unable to fetch manifest (${res.status}).`);
+  }
+
+  const rawText = await res.text();
+  if (rawText.length > 256 * 1024) {
+    throw new Error('Manifest exceeds safety size limit.');
+  }
+  const parsed = JSON.parse(rawText) as Partial<TelegramManifestPayload> | null;
+  if (
+    !parsed ||
+    parsed.v !== 1 ||
+    !Number.isInteger(parsed.totalSize) ||
+    (parsed.totalSize || 0) <= 0 ||
+    (parsed.totalSize || 0) > TELEGRAM_MANIFEST_MAX_BYTES ||
+    !Array.isArray(parsed.parts) ||
+    parsed.parts.length === 0 ||
+    parsed.parts.length > TELEGRAM_MANIFEST_MAX_PARTS
+  ) {
+    throw new Error('Invalid Telegram file manifest.');
+  }
+
+  const parts: TelegramManifestPart[] = [...parsed.parts]
+    .map((part) => ({
+      index: Number(part?.index),
+      size: Number(part?.size),
+      messageId: Number(part?.messageId),
+      fileId: typeof part?.fileId === 'string' ? part.fileId.trim() : '',
+    }))
+    .filter(
+      (part) =>
+        Number.isInteger(part.index) &&
+        Number.isInteger(part.size) &&
+        part.size > 0 &&
+        Number.isSafeInteger(part.messageId) &&
+        part.messageId > 0 &&
+        TELEGRAM_FILE_ID_RE.test(part.fileId)
+    )
+    .sort((a, b) => a.index - b.index);
+
+  if (parts.length !== parsed.parts.length) {
+    throw new Error('Corrupt chunk descriptor inside manifest.');
+  }
+
+  const manifest: TelegramManifestPayload = {
+    v: 1,
+    name: typeof parsed.name === 'string' && parsed.name ? parsed.name : 'file',
+    mimeType:
+      typeof parsed.mimeType === 'string' && parsed.mimeType
+        ? parsed.mimeType
+        : 'application/octet-stream',
+    totalSize: parsed.totalSize!,
+    parts,
+  };
+
+  if (manifestCache.size >= MANIFEST_CACHE_MAX) {
+    const firstKey = manifestCache.keys().next().value;
+    if (firstKey) manifestCache.delete(firstKey);
+  }
+  manifestCache.set(manifestFileId, {
+    manifest,
+    expiresAt: Date.now() + MANIFEST_CACHE_TTL_MS,
+  });
+
+  return manifest;
+}
+
+export async function deleteTelegramManifest(messageId: number, fileId: string): Promise<void> {
+  const state = getTelegramConfigState();
+  if (state.status !== 'ready') return;
+
+  const messageIds: number[] = [messageId];
+  try {
+    const manifest = await fetchTelegramManifest(state.config.botToken, fileId);
+    for (const part of manifest.parts) {
+      messageIds.push(part.messageId);
+      await evictTelegramCacheEntry(part.fileId);
+    }
+  } catch {
+    // Manifest missing or already gone; still delete the manifest post itself
+  }
+  manifestCache.delete(fileId);
+  await deleteTelegramMessagesBestEffort(messageIds);
+}
+
+async function writeChunkWithBackpressure(res: Response, chunk: Uint8Array): Promise<void> {
+  if (chunk.byteLength === 0 || res.destroyed || res.writableEnded) return;
+  if (!res.write(chunk)) {
+    await new Promise<void>((resolve) => {
+      res.once('drain', resolve);
+      res.once('close', resolve);
+    });
+  }
+}
+
+export async function streamTelegramManifestFile(
+  req: Request,
+  res: Response,
+  manifestFileId: string,
+  options: {
+    wantDownload: boolean;
+    requestedName: string;
+    requestedMime: string;
+  }
+): Promise<void> {
+  const state = getTelegramConfigState();
+  if (state.status !== 'ready') {
+    res.status(503).json({ error: 'Telegram channel storage is not configured.' });
+    return;
+  }
+
+  const etag = `"tgm-${manifestFileId}"`;
+  const { forceAttachment: requestedForceAttach } = sanitizeContentTypeForInline(
+    options.requestedMime || undefined
+  );
+  if (!options.wantDownload && !requestedForceAttach && isMatchingEtagHeader(req.headers['if-none-match'], etag)) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
+    res.status(304).end();
+    return;
+  }
+
+  let manifest: TelegramManifestPayload;
+  try {
+    manifest = await fetchTelegramManifest(state.config.botToken, manifestFileId);
+  } catch {
+    res.status(404).json({ error: 'File manifest could not be retrieved from Telegram channel.' });
+    return;
+  }
+
+  const range = parseByteRangeHeader(
+    typeof req.headers.range === 'string' ? req.headers.range : undefined,
+    manifest.totalSize
+  );
+  if (range === 'unsatisfiable') {
+    res.setHeader('Content-Range', `bytes */${manifest.totalSize}`);
+    res.status(416).end();
+    return;
+  }
+
+  const { contentType, forceAttachment } = sanitizeContentTypeForInline(
+    options.requestedMime || manifest.mimeType || undefined
+  );
+  const attachMode = options.wantDownload || forceAttachment;
+  const responseLength = range.end - range.start + 1;
+
+  res.status(range.isPartial ? 206 : 200);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Length', String(responseLength));
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (range.isPartial) {
+    res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${manifest.totalSize}`);
+  }
+
+  if (attachMode) {
+    const cleanFilename =
+      path.basename(options.requestedName || manifest.name || 'file').replace(/[\r\n"\\/]/g, '_') ||
+      'file';
+    const asciiFilename = cleanFilename.replace(/[^\x20-\x7E]/g, '_') || 'file';
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(cleanFilename)}`
+    );
+  } else {
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
+  }
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+
+  const abortCtrl = new AbortController();
+  const handleClose = () => {
+    if (!res.writableEnded) {
+      abortCtrl.abort();
+    }
+  };
+  req.on('close', handleClose);
+
+  try {
+    let cursor = 0;
+    for (const part of manifest.parts) {
+      const partStart = cursor;
+      const partEnd = cursor + part.size - 1;
+      cursor += part.size;
+
+      if (partEnd < range.start) continue;
+      if (partStart > range.end) break;
+      if (abortCtrl.signal.aborted || res.destroyed) break;
+
+      const subStart = Math.max(0, range.start - partStart);
+      const subEnd = Math.min(part.size - 1, range.end - partStart);
+      const neededBytes = subEnd - subStart + 1;
+
+      const cachePath = resolveTelegramCachePath(part.fileId);
+      if (cachePath && fs.existsSync(cachePath)) {
+        try {
+          const stat = await fs.promises.stat(cachePath);
+          if (stat.isFile() && stat.size === part.size) {
+            const rs = fs.createReadStream(cachePath, { start: subStart, end: subEnd });
+            for await (const buf of rs) {
+              if (abortCtrl.signal.aborted) break;
+              await writeChunkWithBackpressure(res, buf as Buffer);
+            }
+            continue;
+          }
+        } catch {
+          // Fall through to Telegram fetch if disk cache read fails
+        }
+      }
+
+      const fetchPart = async (forceRefresh: boolean): Promise<globalThis.Response> => {
+        if (forceRefresh) filePathCache.delete(part.fileId);
+        const tgPath = await resolveTelegramFilePath(state.config.botToken, part.fileId);
+        const fileUrl = `${TELEGRAM_API_ORIGIN}/file/bot${encodeURIComponent(
+          state.config.botToken
+        )}/${tgPath}`;
+        const headers: Record<string, string> = {};
+        if (subStart > 0 || subEnd < part.size - 1) {
+          headers.Range = `bytes=${subStart}-${subEnd}`;
+        }
+        return fetch(fileUrl, {
+          headers,
+          signal: AbortSignal.any([abortCtrl.signal, AbortSignal.timeout(45000)]),
+        });
+      };
+
+      let upstream = await fetchPart(false);
+      if (upstream.status === 404) {
+        upstream = await fetchPart(true);
+      }
+      if (!upstream.ok || !upstream.body) {
+        throw new Error(`Unable to stream Telegram part (${upstream.status}).`);
+      }
+
+      const upstreamFull200ForPartial = upstream.status === 200 && (subStart > 0 || subEnd < part.size - 1);
+      const reader = upstream.body.getReader();
+      let seenInUpstream = 0;
+      let writtenFromPart = 0;
+      try {
+        while (true) {
+          if (abortCtrl.signal.aborted) break;
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+
+          if (upstreamFull200ForPartial) {
+            const chunkStart = seenInUpstream;
+            const chunkEnd = seenInUpstream + value.byteLength - 1;
+            seenInUpstream += value.byteLength;
+            if (chunkEnd < subStart || chunkStart > subEnd) continue;
+            const sliceFrom = Math.max(0, subStart - chunkStart);
+            const sliceTo = Math.min(value.byteLength, subEnd - chunkStart + 1);
+            const subSlice = value.subarray(sliceFrom, sliceTo);
+            writtenFromPart += subSlice.byteLength;
+            await writeChunkWithBackpressure(res, subSlice);
+          } else {
+            const remaining = neededBytes - writtenFromPart;
+            if (remaining <= 0) break;
+            const out = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+            writtenFromPart += out.byteLength;
+            await writeChunkWithBackpressure(res, out);
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    }
+
+    if (!res.writableEnded) {
+      res.end();
+    }
+  } catch {
+    if (!res.writableEnded) {
+      res.end();
+    }
+  } finally {
+    req.off('close', handleClose);
   }
 }

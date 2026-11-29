@@ -31,14 +31,32 @@ interface TelegramUpdateItem {
   };
 }
 
+interface ManifestPart {
+  index: number;
+  size: number;
+  messageId: number;
+  fileId: string;
+}
+
+interface ManifestPayload {
+  v: 1;
+  name: string;
+  mimeType: string;
+  totalSize: number;
+  parts: ManifestPart[];
+}
+
 const TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
 const TELEGRAM_KEY_PREFIX = 'tg--';
+const TELEGRAM_MANIFEST_KEY_PREFIX = 'tgm--';
 const TELEGRAM_FILE_ID_RE = /^[a-zA-Z0-9_-]{8,180}$/;
 const TELEGRAM_FILE_PATH_RE = /^[a-zA-Z0-9_./-]{1,300}$/;
 const SAFE_OWNER_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const RESERVED_OWNER_DIRS = new Set(['_tg_cache', '_chunks', '_incoming']);
 const SAFE_KEY_RE = /^[a-zA-Z0-9_.-]{1,200}$/;
 const SAFE_MIME_RE = /^(image|video|audio|application|text)\/[a-zA-Z0-9.+_-]+$/;
+const MAX_MANIFEST_BYTES = 100 * 1024 * 1024;
+const MAX_PARTS = 40;
 const UNSAFE_INLINE_MIMES = new Set([
   'text/html',
   'application/xhtml+xml',
@@ -46,6 +64,9 @@ const UNSAFE_INLINE_MIMES = new Set([
   'application/javascript',
   'text/javascript',
 ]);
+
+const manifestCache = new Map<string, { manifest: ManifestPayload; expiresAt: number }>();
+const MANIFEST_CACHE_TTL_MS = 30 * 60 * 1000;
 
 function cleanValue(raw?: string): string {
   if (typeof raw !== 'string') return '';
@@ -60,10 +81,7 @@ function cleanValue(raw?: string): string {
   return trimmed;
 }
 
-function getQueryParam(
-  req: ServerlessReq,
-  key: string
-): string {
+function getQueryParam(req: ServerlessReq, key: string): string {
   const direct = req.query?.[key];
   if (typeof direct === 'string') return direct;
   if (Array.isArray(direct) && typeof direct[0] === 'string') return direct[0];
@@ -92,13 +110,14 @@ function isMatchingEtagHeader(headerValue: string, expectedEtag: string): boolea
   return candidates.includes('*') || candidates.includes(normalizedTarget);
 }
 
-function parseTelegramStorageKey(
-  storageKey: string
+function parsePrefixedKey(
+  storageKey: string,
+  prefix: string
 ): { messageId: number; fileId: string } | null {
-  if (typeof storageKey !== 'string' || !storageKey.startsWith(TELEGRAM_KEY_PREFIX)) {
+  if (typeof storageKey !== 'string' || !storageKey.startsWith(prefix)) {
     return null;
   }
-  const rest = storageKey.slice(TELEGRAM_KEY_PREFIX.length);
+  const rest = storageKey.slice(prefix.length);
   const sepIdx = rest.indexOf('--');
   if (sepIdx <= 0) return null;
 
@@ -110,6 +129,37 @@ function parseTelegramStorageKey(
   const messageId = Number(messagePart);
   if (!Number.isSafeInteger(messageId) || messageId <= 0) return null;
   return { messageId, fileId: filePart };
+}
+
+function parseByteRangeHeader(
+  rangeHeader: string,
+  totalSize: number
+): { start: number; end: number; isPartial: boolean } | 'unsatisfiable' {
+  if (!Number.isInteger(totalSize) || totalSize <= 0) return 'unsatisfiable';
+  if (!rangeHeader.trim()) {
+    return { start: 0, end: totalSize - 1, isPartial: false };
+  }
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) {
+    return { start: 0, end: totalSize - 1, isPartial: false };
+  }
+  const rawStart = match[1];
+  const rawEnd = match[2];
+  if (!rawStart && !rawEnd) return 'unsatisfiable';
+
+  if (!rawStart) {
+    const suffixLen = Number(rawEnd);
+    if (!Number.isSafeInteger(suffixLen) || suffixLen <= 0) return 'unsatisfiable';
+    return { start: Math.max(0, totalSize - suffixLen), end: totalSize - 1, isPartial: true };
+  }
+
+  const start = Number(rawStart);
+  if (!Number.isSafeInteger(start) || start < 0 || start >= totalSize) return 'unsatisfiable';
+  if (!rawEnd) return { start, end: totalSize - 1, isPartial: true };
+
+  const requestedEnd = Number(rawEnd);
+  if (!Number.isSafeInteger(requestedEnd) || requestedEnd < start) return 'unsatisfiable';
+  return { start, end: Math.min(requestedEnd, totalSize - 1), isPartial: true };
 }
 
 function sanitizeTelegramFilePath(filePath: string): string | null {
@@ -236,6 +286,91 @@ async function resolveEffectiveChatId(botToken: string, rawChannel: string): Pro
   throw new Error('Invalid TELEGRAM_CHANNEL_ID configuration.');
 }
 
+async function resolveFileUrl(botToken: string, fileId: string): Promise<string> {
+  const fileInfo = await callTelegramJson<{ file_path?: string }>(botToken, 'getFile', {
+    file_id: fileId,
+  });
+  const safePath = sanitizeTelegramFilePath(fileInfo.file_path || '');
+  if (!safePath) {
+    throw new Error('Telegram returned an invalid file path.');
+  }
+  return `${TELEGRAM_API_ORIGIN}/file/bot${encodeURIComponent(botToken)}/${safePath}`;
+}
+
+async function fetchManifest(botToken: string, manifestFileId: string): Promise<ManifestPayload> {
+  const cached = manifestCache.get(manifestFileId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.manifest;
+  }
+
+  const fileUrl = await resolveFileUrl(botToken, manifestFileId);
+  const res = await fetch(fileUrl, { signal: AbortSignal.timeout(20000) });
+  if (!res.ok) {
+    throw new Error(`Unable to fetch manifest (${res.status}).`);
+  }
+  const rawText = await res.text();
+  if (rawText.length > 256 * 1024) {
+    throw new Error('Manifest exceeds safety limit.');
+  }
+  const parsed = JSON.parse(rawText) as Partial<ManifestPayload> | null;
+  if (
+    !parsed ||
+    parsed.v !== 1 ||
+    !Number.isInteger(parsed.totalSize) ||
+    (parsed.totalSize || 0) <= 0 ||
+    (parsed.totalSize || 0) > MAX_MANIFEST_BYTES ||
+    !Array.isArray(parsed.parts) ||
+    parsed.parts.length === 0 ||
+    parsed.parts.length > MAX_PARTS
+  ) {
+    throw new Error('Invalid Telegram file manifest.');
+  }
+
+  const parts: ManifestPart[] = [...parsed.parts]
+    .map((part) => ({
+      index: Number(part?.index),
+      size: Number(part?.size),
+      messageId: Number(part?.messageId),
+      fileId: typeof part?.fileId === 'string' ? part.fileId.trim() : '',
+    }))
+    .filter(
+      (part) =>
+        Number.isInteger(part.index) &&
+        Number.isInteger(part.size) &&
+        part.size > 0 &&
+        Number.isSafeInteger(part.messageId) &&
+        part.messageId > 0 &&
+        TELEGRAM_FILE_ID_RE.test(part.fileId)
+    )
+    .sort((a, b) => a.index - b.index);
+
+  if (parts.length !== parsed.parts.length) {
+    throw new Error('Corrupt chunk descriptor inside manifest.');
+  }
+
+  const manifest: ManifestPayload = {
+    v: 1,
+    name: typeof parsed.name === 'string' && parsed.name ? parsed.name : 'file',
+    mimeType:
+      typeof parsed.mimeType === 'string' && parsed.mimeType
+        ? parsed.mimeType
+        : 'application/octet-stream',
+    totalSize: parsed.totalSize!,
+    parts,
+  };
+
+  if (manifestCache.size >= 150) {
+    const firstKey = manifestCache.keys().next().value;
+    if (firstKey) manifestCache.delete(firstKey);
+  }
+  manifestCache.set(manifestFileId, {
+    manifest,
+    expiresAt: Date.now() + MANIFEST_CACHE_TTL_MS,
+  });
+
+  return manifest;
+}
+
 function extractRouteParams(req: ServerlessReq): { ownerId: string; storageKey: string } {
   let ownerId = getQueryParam(req, 'ownerId');
   let storageKey = getQueryParam(req, 'storageKey');
@@ -261,6 +396,20 @@ function sendJson(res: ServerlessRes, statusCode: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
+function setDisposition(res: ServerlessRes, attachMode: boolean, requestedName: string, etag: string): void {
+  if (attachMode) {
+    const asciiName = requestedName.replace(/[^\x20-\x7E]/g, '_') || 'file';
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(requestedName)}`
+    );
+  } else {
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
+  }
+}
+
 export default async function handler(req: ServerlessReq, res: ServerlessRes): Promise<void> {
   const { ownerId, storageKey } = extractRouteParams(req);
 
@@ -274,8 +423,9 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     return;
   }
 
-  const tgRef = parseTelegramStorageKey(storageKey);
-  if (!tgRef) {
+  const tgRef = parsePrefixedKey(storageKey, TELEGRAM_KEY_PREFIX);
+  const tgmRef = tgRef ? null : parsePrefixedKey(storageKey, TELEGRAM_MANIFEST_KEY_PREFIX);
+  if (!tgRef && !tgmRef) {
     sendJson(res, 404, { error: 'File not found' });
     return;
   }
@@ -290,20 +440,35 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   if (req.method === 'DELETE') {
     try {
       const resolvedChatId = await resolveEffectiveChatId(botToken, channelId);
-      try {
-        await callTelegramJson<boolean>(botToken, 'deleteMessage', {
-          chat_id: resolvedChatId,
-          message_id: tgRef.messageId,
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message.toLowerCase() : '';
-        if (
-          !msg.includes('message to delete not found') &&
-          !msg.includes("message can't be deleted")
-        ) {
-          throw err;
+      const messageIds: number[] = [];
+      if (tgRef) {
+        messageIds.push(tgRef.messageId);
+      } else if (tgmRef) {
+        messageIds.push(tgmRef.messageId);
+        try {
+          const manifest = await fetchManifest(botToken, tgmRef.fileId);
+          for (const part of manifest.parts) {
+            messageIds.push(part.messageId);
+          }
+        } catch {
+          // Proceed deleting manifest message even if already removed
         }
+        manifestCache.delete(tgmRef.fileId);
       }
+
+      const uniqueIds = Array.from(new Set(messageIds)).slice(0, 60);
+      for (let i = 0; i < uniqueIds.length; i += 5) {
+        const batch = uniqueIds.slice(i, i + 5);
+        await Promise.all(
+          batch.map((messageId) =>
+            callTelegramJson<boolean>(botToken, 'deleteMessage', {
+              chat_id: resolvedChatId,
+              message_id: messageId,
+            }).catch(() => {})
+          )
+        );
+      }
+
       sendJson(res, 200, { deleted: true });
     } catch (err) {
       sendJson(res, 502, {
@@ -324,7 +489,127 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   const requestedName = baseName.replace(/[\r\n"\\/]/g, '_') || 'file';
   const requestedMime = getQueryParam(req, 'mime').trim();
 
-  const etag = `"tg-${tgRef.fileId}"`;
+  if (tgmRef) {
+    const etag = `"tgm-${tgmRef.fileId}"`;
+    const { forceAttachment: requestedForceAttach } = sanitizeContentTypeForInline(
+      requestedMime || undefined
+    );
+    if (!wantDownload && !requestedForceAttach && isMatchingEtagHeader(getHeaderString(req, 'if-none-match'), etag)) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
+      res.statusCode = 304;
+      res.end();
+      return;
+    }
+
+    let streamingStarted = false;
+    try {
+      const manifest = await fetchManifest(botToken, tgmRef.fileId);
+      const range = parseByteRangeHeader(getHeaderString(req, 'range'), manifest.totalSize);
+      if (range === 'unsatisfiable') {
+        res.setHeader('Content-Range', `bytes */${manifest.totalSize}`);
+        res.statusCode = 416;
+        res.end();
+        return;
+      }
+
+      const { contentType, forceAttachment } = sanitizeContentTypeForInline(
+        requestedMime || manifest.mimeType || undefined
+      );
+      const attachMode = wantDownload || forceAttachment;
+      const responseLength = range.end - range.start + 1;
+
+      res.statusCode = range.isPartial ? 206 : 200;
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', String(responseLength));
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (range.isPartial) {
+        res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${manifest.totalSize}`);
+      }
+      setDisposition(res, attachMode, requestedName || manifest.name || 'file', etag);
+
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+
+      streamingStarted = true;
+      let cursor = 0;
+      for (const part of manifest.parts) {
+        const partStart = cursor;
+        const partEnd = cursor + part.size - 1;
+        cursor += part.size;
+
+        if (partEnd < range.start) continue;
+        if (partStart > range.end) break;
+
+        const subStart = Math.max(0, range.start - partStart);
+        const subEnd = Math.min(part.size - 1, range.end - partStart);
+        const neededBytes = subEnd - subStart + 1;
+
+        const partUrl = await resolveFileUrl(botToken, part.fileId);
+        const headers: Record<string, string> = {};
+        if (subStart > 0 || subEnd < part.size - 1) {
+          headers.Range = `bytes=${subStart}-${subEnd}`;
+        }
+
+        const upstream = await fetch(partUrl, {
+          headers,
+          signal: AbortSignal.timeout(45000),
+        });
+        if (!upstream.ok || !upstream.body) {
+          throw new Error(`Unable to stream Telegram part (${upstream.status}).`);
+        }
+
+        const upstreamFull200 = upstream.status === 200 && (subStart > 0 || subEnd < part.size - 1);
+        const reader = upstream.body.getReader();
+        let seenInUpstream = 0;
+        let writtenFromPart = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value || value.byteLength === 0) continue;
+
+            if (upstreamFull200) {
+              const chunkStart = seenInUpstream;
+              const chunkEnd = seenInUpstream + value.byteLength - 1;
+              seenInUpstream += value.byteLength;
+              if (chunkEnd < subStart || chunkStart > subEnd) continue;
+              const sliceFrom = Math.max(0, subStart - chunkStart);
+              const sliceTo = Math.min(value.byteLength, subEnd - chunkStart + 1);
+              const subSlice = value.subarray(sliceFrom, sliceTo);
+              writtenFromPart += subSlice.byteLength;
+              res.write(subSlice);
+            } else {
+              const remaining = neededBytes - writtenFromPart;
+              if (remaining <= 0) break;
+              const out = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+              writtenFromPart += out.byteLength;
+              res.write(out);
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+
+      res.end();
+    } catch {
+      if (streamingStarted) {
+        res.end();
+      } else {
+        sendJson(res, 502, { error: 'Unable to retrieve file from Telegram channel.' });
+      }
+    }
+    return;
+  }
+
+  // Single tg-- Telegram object streaming
+  const singleRef = tgRef!;
+  const etag = `"tg-${singleRef.fileId}"`;
   const { contentType: requestedContentType, forceAttachment } = sanitizeContentTypeForInline(
     requestedMime || undefined
   );
@@ -340,16 +625,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   }
 
   try {
-    const fileInfo = await callTelegramJson<{ file_path?: string }>(botToken, 'getFile', {
-      file_id: tgRef.fileId,
-    });
-    const safePath = sanitizeTelegramFilePath(fileInfo.file_path || '');
-    if (!safePath) {
-      sendJson(res, 502, { error: 'Telegram returned an invalid file path.' });
-      return;
-    }
-
-    const fileUrl = `${TELEGRAM_API_ORIGIN}/file/bot${encodeURIComponent(botToken)}/${safePath}`;
+    const fileUrl = await resolveFileUrl(botToken, singleRef.fileId);
     const headers: Record<string, string> = {};
     const rangeHeader = getHeaderString(req, 'range').trim();
     if (/^bytes=\d*-\d*$/.test(rangeHeader)) {
@@ -385,17 +661,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     const acceptRanges = upstream.headers.get('accept-ranges');
     res.setHeader('Accept-Ranges', acceptRanges || 'bytes');
 
-    if (attachMode || resolvedForceAttachment) {
-      const asciiName = requestedName.replace(/[^\x20-\x7E]/g, '_') || 'file';
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(requestedName)}`
-      );
-    } else {
-      res.setHeader('Content-Disposition', 'inline');
-      res.setHeader('ETag', etag);
-      res.setHeader('Cache-Control', 'private, max-age=604800, immutable');
-    }
+    setDisposition(res, attachMode || resolvedForceAttachment, requestedName, etag);
 
     if (req.method === 'HEAD' || !upstream.body) {
       res.end();

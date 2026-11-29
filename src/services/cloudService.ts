@@ -8,10 +8,13 @@ import type { CloudFile, CloudFolder, UserProfile } from '../types/cloud';
 import {
   MAX_UPLOAD_FILE_BYTES,
   SCHEMA_LIMITS,
+  TELEGRAM_DIRECT_PART_BYTES,
   type UploadServerPayload,
   categorizeFile,
   clampString,
+  computeUploadChunks,
   hashUsernameKey,
+  parseJsonApiResponse,
   sanitizeId,
 } from '../utils/cloudLogic';
 
@@ -198,7 +201,12 @@ async function hydrateSignedUrls(files: CloudFile[]): Promise<CloudFile[]> {
     if (file.previewUrl && file.previewUrl.startsWith('/assets/')) {
       return file;
     }
-    if (!file.storageKey || file.storageKey.startsWith('tg--') || !file.ownerId) {
+    if (
+      !file.storageKey ||
+      file.storageKey.startsWith('tg--') ||
+      file.storageKey.startsWith('tgm--') ||
+      !file.ownerId
+    ) {
       return file;
     }
     const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
@@ -633,119 +641,234 @@ export async function createFolderInCloud(
   return folderId;
 }
 
+interface TelegramChunkApiResponse {
+  synced?: boolean;
+  mode?: 'single' | 'chunk';
+  index?: number;
+  size?: number;
+  messageId?: number;
+  telegramMessageId?: number;
+  fileId?: string;
+  storageKey?: string;
+  error?: string;
+}
+
+interface TelegramManifestApiResponse {
+  synced?: boolean;
+  storageKey?: string;
+  telegramMessageId?: number;
+  error?: string;
+}
+
+async function postTelegramBinarySlice(
+  blob: Blob,
+  headers: Record<string, string>
+): Promise<TelegramChunkApiResponse> {
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const res = await fetch('/api/telegram/chunk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          Accept: 'application/json',
+          ...headers,
+        },
+        body: blob,
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      const rawText = await res.text();
+      const parsed = parseJsonApiResponse<TelegramChunkApiResponse>(
+        res.status,
+        contentType,
+        rawText,
+        (obj): obj is TelegramChunkApiResponse =>
+          Boolean(obj && typeof obj === 'object' && (obj as TelegramChunkApiResponse).synced === true)
+      );
+
+      if (parsed.ok) {
+        return parsed.data;
+      }
+
+      lastError = new Error(parsed.message);
+      const isTransientStatus = res.status === 429 || res.status >= 500;
+      if (parsed.retryable === 'none' && !isTransientStatus) {
+        throw lastError;
+      }
+    } catch (err) {
+      const errObj = err instanceof Error ? err : new Error('Telegram upload request failed.');
+      if (errObj !== lastError && !/failed to fetch|network/i.test(errObj.message)) {
+        throw errObj;
+      }
+      lastError = errObj;
+    }
+
+    if (attempt < 2) {
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 900 * (attempt + 1)));
+    }
+  }
+
+  throw lastError || new Error('Telegram upload failed. Your file was not stored.');
+}
+
 export async function uploadBinaryFile(
   ownerId: string,
   file: File,
   onProgress?: (percent: number) => void,
   uploader?: UploaderMeta
 ): Promise<UploadServerPayload> {
-  const client = requireSupabaseClient();
-  if (!ownerId.trim()) {
+  requireSupabaseClient();
+  const cleanOwnerId = ownerId.trim();
+  if (!cleanOwnerId) {
     throw new Error('Account session is missing. Please sign in again before uploading.');
   }
+  if (file.size <= 0) {
+    throw new Error('Empty files cannot be uploaded.');
+  }
   if (file.size > MAX_UPLOAD_FILE_BYTES) {
-    throw new Error('Files over 20 MB cannot be uploaded. Maximum limit is 20 MB per file.');
+    throw new Error('Files over 100 MB cannot be uploaded. Maximum limit is 100 MB per file.');
   }
 
-  const safeBaseName =
-    (file.name || 'file')
-      .replace(/[^a-zA-Z0-9._-]/g, '_')
-      .replace(/_+/g, '_')
-      .slice(0, 120) || 'file';
-  const tempKey = `_tg_tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeBaseName}`.slice(
-    0,
-    SCHEMA_LIMITS.STORAGE_KEY_MAX
-  );
-  const objectPath = buildSupabaseObjectPath(ownerId, tempKey);
   const mimeType = clampString(file.type || 'application/octet-stream', SCHEMA_LIMITS.MIME_MAX);
-  const bucket = getSupabaseStorageBucket();
+  const originalName = file.name || 'file';
+  const encodedUploader = uploader ? encodeURIComponent(JSON.stringify(uploader)) : '';
+  const commonHeaders: Record<string, string> = {
+    'x-fc-owner-id': encodeURIComponent(cleanOwnerId),
+    'x-fc-file-name': encodeURIComponent(originalName),
+    'x-fc-mime-type': encodeURIComponent(mimeType),
+    ...(encodedUploader ? { 'x-fc-uploader': encodedUploader } : {}),
+  };
 
-  onProgress?.(15);
-  let pct = 18;
-  const timer = globalThis.setInterval(() => {
-    pct = Math.min(60, pct + 14);
-    onProgress?.(pct);
-  }, 420);
+  // Single-request upload for files <= 3.5 MB directly to Telegram
+  if (file.size <= TELEGRAM_DIRECT_PART_BYTES) {
+    onProgress?.(20);
+    let pct = 24;
+    const timer = globalThis.setInterval(() => {
+      pct = Math.min(88, pct + 14);
+      onProgress?.(pct);
+    }, 380);
 
-  let uploadedTempObject = false;
-  try {
     try {
-      const { error } = await client.storage.from(bucket).upload(objectPath, file, {
-        contentType: mimeType,
-        cacheControl: '60',
-        upsert: false,
+      const uploaded = await postTelegramBinarySlice(file, {
+        ...commonHeaders,
+        'x-fc-mode': 'single',
+        'x-fc-part-index': '0',
+        'x-fc-total-parts': '1',
       });
-      if (error) {
-        throw new Error(error.message || 'Could not prepare temporary upload transfer.');
+      if (typeof uploaded.storageKey !== 'string' || !uploaded.storageKey.startsWith('tg--')) {
+        throw new Error(uploaded.error || 'Telegram upload did not return a valid storage reference.');
       }
-      uploadedTempObject = true;
+
+      onProgress?.(100);
+      return {
+        storageKey: uploaded.storageKey,
+        sizeBytes: file.size,
+        mimeType,
+        originalName,
+        storageProvider: 'telegram',
+        ...(typeof uploaded.telegramMessageId === 'number'
+          ? { telegramMessageId: uploaded.telegramMessageId }
+          : {}),
+      };
     } finally {
       globalThis.clearInterval(timer);
     }
+  }
 
-    onProgress?.(68);
-    const { data: signedData, error: signedError } = await client.storage
-      .from(bucket)
-      .createSignedUrl(objectPath, 300);
+  // Multi-part direct Telegram upload (<= 3.5 MB chunks -> tgm-- manifest) up to 100 MB
+  const chunks = computeUploadChunks(file.size, TELEGRAM_DIRECT_PART_BYTES);
+  const uploadedParts: Array<{ index: number; size: number; messageId: number; fileId: string }> = [];
+  const uploadedMessageIds: number[] = [];
 
-    if (signedError || !signedData?.signedUrl) {
-      throw new Error('Could not generate temporary transfer link for Telegram upload.');
+  onProgress?.(4);
+  try {
+    for (const range of chunks) {
+      const slice = file.slice(range.start, range.end);
+      const partRes = await postTelegramBinarySlice(slice, {
+        ...commonHeaders,
+        'x-fc-mode': 'chunk',
+        'x-fc-part-index': String(range.index),
+        'x-fc-total-parts': String(chunks.length),
+      });
+
+      if (
+        typeof partRes.messageId !== 'number' ||
+        typeof partRes.fileId !== 'string' ||
+        typeof partRes.size !== 'number'
+      ) {
+        throw new Error(partRes.error || 'Telegram chunk upload returned an incomplete response.');
+      }
+
+      uploadedMessageIds.push(partRes.messageId);
+      uploadedParts.push({
+        index: range.index,
+        size: partRes.size,
+        messageId: partRes.messageId,
+        fileId: partRes.fileId,
+      });
+
+      const pct = Math.min(92, Math.max(8, Math.round(((range.index + 1) / chunks.length) * 90)));
+      onProgress?.(pct);
     }
 
-    onProgress?.(82);
-    const syncRes = await fetch('/api/telegram/sync', {
+    const manifestRes = await fetch('/api/telegram/manifest', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        signedUrl: signedData.signedUrl,
-        fileName: file.name || 'file',
+        ownerId: cleanOwnerId,
+        fileName: originalName,
         mimeType,
-        sizeBytes: file.size,
-        ownerId,
+        totalSize: file.size,
+        parts: uploadedParts,
         uploader,
       }),
     });
 
-    const syncPayload = (await syncRes.json().catch(() => null)) as {
-      synced?: boolean;
-      storageKey?: string;
-      telegramMessageId?: number;
-      warning?: string;
-      error?: string;
-    } | null;
+    const manifestText = await manifestRes.text();
+    const manifestParsed = parseJsonApiResponse<TelegramManifestApiResponse>(
+      manifestRes.status,
+      manifestRes.headers.get('content-type') || '',
+      manifestText,
+      (obj): obj is TelegramManifestApiResponse =>
+        Boolean(obj && typeof obj === 'object' && (obj as TelegramManifestApiResponse).synced === true)
+    );
 
     if (
-      !syncRes.ok ||
-      !syncPayload?.synced ||
-      typeof syncPayload.storageKey !== 'string' ||
-      !syncPayload.storageKey.startsWith('tg--')
+      !manifestParsed.ok ||
+      typeof manifestParsed.data.storageKey !== 'string' ||
+      !manifestParsed.data.storageKey.startsWith('tgm--')
     ) {
       throw new Error(
-        syncPayload?.warning ||
-          syncPayload?.error ||
-          'Telegram upload failed. Your file was not stored.'
+        !manifestParsed.ok
+          ? manifestParsed.message
+          : manifestParsed.data.error || 'Could not commit multi-part file manifest.'
       );
     }
 
     onProgress?.(100);
     return {
-      storageKey: syncPayload.storageKey,
+      storageKey: manifestParsed.data.storageKey,
       sizeBytes: file.size,
       mimeType,
-      originalName: file.name || 'file',
+      originalName,
       storageProvider: 'telegram',
-      ...(typeof syncPayload.telegramMessageId === 'number'
-        ? { telegramMessageId: syncPayload.telegramMessageId }
+      ...(typeof manifestParsed.data.telegramMessageId === 'number'
+        ? { telegramMessageId: manifestParsed.data.telegramMessageId }
         : {}),
     };
-  } finally {
-    if (uploadedTempObject) {
-      signedUrlCache.delete(objectPath);
-      await client.storage.from(bucket).remove([objectPath]).catch(() => {});
+  } catch (err) {
+    if (uploadedMessageIds.length > 0) {
+      void fetch('/api/telegram/cleanup-parts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageIds: uploadedMessageIds }),
+      }).catch(() => {});
     }
+    throw err;
   }
 }
 
@@ -881,6 +1004,10 @@ export async function setTrashStateInCloud(
   notifyLocalRefresh(table);
 }
 
+function isTelegramManagedKey(storageKey: string): boolean {
+  return storageKey.startsWith('tg--') || storageKey.startsWith('tgm--');
+}
+
 export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<void> {
   const client = requireSupabaseClient();
   const safeId = sanitizeId(file.id);
@@ -891,7 +1018,7 @@ export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<v
   }
 
   if (file.storageKey && file.ownerId) {
-    if (file.storageKey.startsWith('tg--')) {
+    if (isTelegramManagedKey(file.storageKey)) {
       await fetch(
         `/api/storage/${encodeURIComponent(file.ownerId)}/${encodeURIComponent(file.storageKey)}`,
         { method: 'DELETE' }
@@ -939,7 +1066,7 @@ export async function permanentlyDeleteFolderFromCloud(
   }
 
   const tgDeletions = childFiles.filter(
-    (cf) => cf.storageKey && cf.ownerId && cf.storageKey.startsWith('tg--')
+    (cf) => cf.storageKey && cf.ownerId && isTelegramManagedKey(cf.storageKey)
   );
   if (tgDeletions.length > 0) {
     await Promise.all(
@@ -953,7 +1080,7 @@ export async function permanentlyDeleteFolderFromCloud(
   }
 
   const storagePaths = childFiles
-    .filter((cf) => cf.storageKey && cf.ownerId && !cf.storageKey.startsWith('tg--'))
+    .filter((cf) => cf.storageKey && cf.ownerId && !isTelegramManagedKey(cf.storageKey))
     .map((cf) => {
       const p = buildSupabaseObjectPath(cf.ownerId, cf.storageKey);
       signedUrlCache.delete(p);

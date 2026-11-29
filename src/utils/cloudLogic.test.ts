@@ -395,16 +395,16 @@ test('parseUploadServerResponse parses valid JSON and classifies HTML/proxy fail
   }
 });
 
-test('computeUploadChunks splits up to 50 MB files into 16 MB slices accurately', () => {
-  assert.equal(MAX_UPLOAD_FILE_BYTES, 50 * 1024 * 1024);
+test('computeUploadChunks splits up to 20 MB files into 16 MB slices accurately', () => {
+  assert.equal(MAX_UPLOAD_FILE_BYTES, 20 * 1024 * 1024);
   assert.equal(UPLOAD_CHUNK_SIZE_BYTES, 16 * 1024 * 1024);
 
-  const chunks50Mb = computeUploadChunks(MAX_UPLOAD_FILE_BYTES, UPLOAD_CHUNK_SIZE_BYTES);
-  assert.equal(chunks50Mb.length, 4);
-  assert.deepEqual(chunks50Mb[0], { index: 0, start: 0, end: 16 * 1024 * 1024 });
-  assert.deepEqual(chunks50Mb[3], {
-    index: 3,
-    start: 48 * 1024 * 1024,
+  const chunks20Mb = computeUploadChunks(MAX_UPLOAD_FILE_BYTES, UPLOAD_CHUNK_SIZE_BYTES);
+  assert.equal(chunks20Mb.length, 2);
+  assert.deepEqual(chunks20Mb[0], { index: 0, start: 0, end: 16 * 1024 * 1024 });
+  assert.deepEqual(chunks20Mb[1], {
+    index: 1,
+    start: 16 * 1024 * 1024,
     end: MAX_UPLOAD_FILE_BYTES,
   });
 

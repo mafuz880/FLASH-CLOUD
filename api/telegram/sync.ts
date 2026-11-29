@@ -47,7 +47,7 @@ interface UploaderMeta {
 }
 
 const TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
-const TELEGRAM_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+const TELEGRAM_UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 const SUPABASE_HOST_FALLBACK_RE = /^[a-z0-9-]+\.supabase\.(?:co|in|net)$/i;
 
@@ -359,7 +359,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     sendJson(res, 400, {
       synced: false,
       status: 'failed',
-      error: 'File exceeds the 50 MB Telegram Bot API upload limit.',
+      error: 'File exceeds the 20 MB Telegram streaming limit.',
     });
     return;
   }
@@ -372,7 +372,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       synced: false,
       status: 'unconfigured',
       warning:
-        'Saved to Flash Cloud storage, but TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are not set on the server.',
+        'Telegram channel is not configured on the server (TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are missing).',
     });
     return;
   }
@@ -383,7 +383,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       synced: false,
       status: 'partial',
       missingVar,
-      warning: `Saved to Flash Cloud storage, but missing ${missingVar} on the server for Telegram sync.`,
+      warning: `Missing ${missingVar} on the server for Telegram file storage.`,
     });
     return;
   }
@@ -409,12 +409,12 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
     });
 
     if (!upstream.ok) {
-      throw new Error(`Could not download uploaded file from storage (${upstream.status}).`);
+      throw new Error(`Could not read transfer file (${upstream.status}).`);
     }
 
     const declaredLen = Number(upstream.headers.get('content-length') || '0');
     if (Number.isFinite(declaredLen) && declaredLen > TELEGRAM_UPLOAD_MAX_BYTES) {
-      throw new Error('File exceeds the 50 MB Telegram Bot API upload limit.');
+      throw new Error('File exceeds the 20 MB Telegram streaming limit.');
     }
 
     const buffer = await upstream.arrayBuffer();
@@ -422,7 +422,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       throw new Error('Uploaded file payload is empty.');
     }
     if (buffer.byteLength > TELEGRAM_UPLOAD_MAX_BYTES) {
-      throw new Error('File exceeds the 50 MB Telegram Bot API upload limit.');
+      throw new Error('File exceeds the 20 MB Telegram streaming limit.');
     }
 
     const blob = new Blob([buffer], {
@@ -450,11 +450,14 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
 
       if (tgRes.ok && tgPayload?.ok && tgPayload.result) {
         const fileId = extractFileId(tgPayload.result);
+        if (!fileId) {
+          throw new Error('Telegram did not return a file reference.');
+        }
         sendJson(res, 200, {
           synced: true,
           status: 'synced',
           telegramMessageId: tgPayload.result.message_id,
-          storageKey: fileId ? `tg--${tgPayload.result.message_id}--${fileId}` : undefined,
+          storageKey: `tg--${tgPayload.result.message_id}--${fileId}`,
         });
         return;
       }
@@ -471,11 +474,11 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
 
     throw lastError || new Error('Telegram upload failed');
   } catch (err) {
-    const reason = err instanceof Error ? err.message : 'Telegram sync failed.';
+    const reason = err instanceof Error ? err.message : 'Telegram upload failed.';
     sendJson(res, 200, {
       synced: false,
       status: 'failed',
-      warning: `Saved to Flash Cloud storage, but Telegram sync failed: ${reason}`,
+      warning: `Telegram upload failed: ${reason}`,
     });
   }
 }

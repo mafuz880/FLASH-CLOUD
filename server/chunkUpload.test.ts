@@ -56,7 +56,7 @@ test('ChunkUploadManager assembles multi-chunk uploads cleanly and cleans up tem
   }
 });
 
-test('ChunkUploadManager rejects files above 50 MB and blocks cross-owner access', async () => {
+test('ChunkUploadManager rejects files above 20 MB and blocks cross-owner access', async () => {
   const tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'flash-chunk-sec-'));
   try {
     const manager = new ChunkUploadManager(tempRoot, 1024);
@@ -69,7 +69,7 @@ test('ChunkUploadManager rejects files above 50 MB and blocks cross-owner access
           mimeType: 'application/octet-stream',
           totalSize: MAX_UPLOAD_FILE_BYTES + 1,
         }),
-      /50 MB/i
+      /20 MB/i
     );
 
     const session = await manager.initSession({

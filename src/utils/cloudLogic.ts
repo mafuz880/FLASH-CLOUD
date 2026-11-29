@@ -528,7 +528,7 @@ export function buildGalleryThumbnailUrl(file: CloudFile): string {
   return buildStorageUrl(file, false);
 }
 
-export const MAX_UPLOAD_FILE_BYTES = 50 * 1024 * 1024; // 50 MB per file
+export const MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024; // 20 MB per file (Telegram Bot API streaming limit)
 export const UPLOAD_CHUNK_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB per chunk
 
 export interface UploadChunkRange {

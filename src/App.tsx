@@ -33,6 +33,7 @@ import {
   formatDeleteTitle,
   formatLockerActionContext,
   formatSearchResultsLabel,
+  localizeUploadNotice,
   useLanguage,
 } from './i18n/LanguageContext';
 import {
@@ -1886,7 +1887,9 @@ export default function App() {
             >
               <div className="flex items-start gap-2 min-w-0">
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <p className="leading-relaxed [overflow-wrap:anywhere]">{uploadNotice}</p>
+                <p className="leading-relaxed [overflow-wrap:anywhere]">
+                  {localizeUploadNotice(lang, uploadNotice)}
+                </p>
               </div>
               <button
                 type="button"

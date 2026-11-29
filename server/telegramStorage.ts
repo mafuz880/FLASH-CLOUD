@@ -777,8 +777,8 @@ export async function syncSignedUrlToTelegram(params: {
 }): Promise<TelegramSyncResult> {
   const validatedUrl = validateSupabaseSignedUploadUrl(params.signedUrl);
 
-  if (typeof params.sizeBytes === 'number' && params.sizeBytes > TELEGRAM_UPLOAD_MAX_BYTES) {
-    throw new Error('File exceeds the 50 MB Telegram Bot API upload limit.');
+  if (typeof params.sizeBytes === 'number' && params.sizeBytes > TELEGRAM_GET_FILE_MAX_BYTES) {
+    throw new Error('File exceeds the 20 MB Telegram streaming limit.');
   }
 
   const state = getTelegramConfigState();
@@ -787,7 +787,7 @@ export async function syncSignedUrlToTelegram(params: {
       synced: false,
       status: 'unconfigured',
       warning:
-        'Saved to Flash Cloud storage, but TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are not set on the server.',
+        'Telegram channel is not configured on the server (TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are missing).',
     };
   }
   if (state.status === 'partial') {
@@ -795,7 +795,7 @@ export async function syncSignedUrlToTelegram(params: {
       synced: false,
       status: 'partial',
       missingVar: state.missingVar,
-      warning: `Saved to Flash Cloud storage, but missing ${state.missingVar} on the server for Telegram sync.`,
+      warning: `Missing ${state.missingVar} on the server for Telegram file storage.`,
     };
   }
 
@@ -808,20 +808,20 @@ export async function syncSignedUrlToTelegram(params: {
     });
 
     if (!upstream.ok) {
-      throw new Error(`Could not download uploaded file from storage (${upstream.status}).`);
+      throw new Error(`Could not read transfer file (${upstream.status}).`);
     }
 
     const declaredLength = Number(upstream.headers.get('content-length') || '0');
-    if (Number.isFinite(declaredLength) && declaredLength > TELEGRAM_UPLOAD_MAX_BYTES) {
-      throw new Error('File exceeds the 50 MB Telegram Bot API upload limit.');
+    if (Number.isFinite(declaredLength) && declaredLength > TELEGRAM_GET_FILE_MAX_BYTES) {
+      throw new Error('File exceeds the 20 MB Telegram streaming limit.');
     }
 
     const buffer = await upstream.arrayBuffer();
     if (buffer.byteLength <= 0) {
       throw new Error('Uploaded file payload is empty.');
     }
-    if (buffer.byteLength > TELEGRAM_UPLOAD_MAX_BYTES) {
-      throw new Error('File exceeds the 50 MB Telegram Bot API upload limit.');
+    if (buffer.byteLength > TELEGRAM_GET_FILE_MAX_BYTES) {
+      throw new Error('File exceeds the 20 MB Telegram streaming limit.');
     }
 
     const blob = new Blob([buffer], {
@@ -843,11 +843,11 @@ export async function syncSignedUrlToTelegram(params: {
       storageKey: encodeTelegramStorageKey(sent.messageId, sent.fileId),
     };
   } catch (err) {
-    const reason = err instanceof Error ? err.message : 'Telegram sync failed.';
+    const reason = err instanceof Error ? err.message : 'Telegram upload failed.';
     return {
       synced: false,
       status: 'failed',
-      warning: `Saved to Flash Cloud storage, but Telegram sync failed: ${reason}`,
+      warning: `Telegram upload failed: ${reason}`,
     };
   }
 }

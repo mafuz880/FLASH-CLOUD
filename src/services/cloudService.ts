@@ -644,109 +644,109 @@ export async function uploadBinaryFile(
     throw new Error('Account session is missing. Please sign in again before uploading.');
   }
   if (file.size > MAX_UPLOAD_FILE_BYTES) {
-    throw new Error('Files over 50 MB cannot be uploaded. Maximum limit is 50 MB per file.');
+    throw new Error('Files over 20 MB cannot be uploaded. Maximum limit is 20 MB per file.');
   }
 
-  const safeBaseName = (file.name || 'file')
-    .replace(/[^a-zA-Z0-9._-]/g, '_')
-    .replace(/_+/g, '_')
-    .slice(0, 120) || 'file';
-  const storageKey = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeBaseName}`.slice(
+  const safeBaseName =
+    (file.name || 'file')
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .replace(/_+/g, '_')
+      .slice(0, 120) || 'file';
+  const tempKey = `_tg_tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeBaseName}`.slice(
     0,
     SCHEMA_LIMITS.STORAGE_KEY_MAX
   );
-  const objectPath = buildSupabaseObjectPath(ownerId, storageKey);
+  const objectPath = buildSupabaseObjectPath(ownerId, tempKey);
   const mimeType = clampString(file.type || 'application/octet-stream', SCHEMA_LIMITS.MIME_MAX);
   const bucket = getSupabaseStorageBucket();
 
   onProgress?.(15);
   let pct = 18;
   const timer = globalThis.setInterval(() => {
-    pct = Math.min(64, pct + 14);
+    pct = Math.min(60, pct + 14);
     onProgress?.(pct);
   }, 420);
 
+  let uploadedTempObject = false;
   try {
-    const { error } = await client.storage
-      .from(bucket)
-      .upload(objectPath, file, {
+    try {
+      const { error } = await client.storage.from(bucket).upload(objectPath, file, {
         contentType: mimeType,
-        cacheControl: '3600',
+        cacheControl: '60',
         upsert: false,
       });
-    if (error) {
-      throw new Error(error.message || 'Upload to Supabase Storage failed.');
+      if (error) {
+        throw new Error(error.message || 'Could not prepare temporary upload transfer.');
+      }
+      uploadedTempObject = true;
+    } finally {
+      globalThis.clearInterval(timer);
     }
-  } finally {
-    globalThis.clearInterval(timer);
-  }
 
-  onProgress?.(72);
-
-  let warning: string | undefined;
-  let storageProvider: 'telegram' | 'local' = 'local';
-  let telegramMessageId: number | undefined;
-
-  try {
+    onProgress?.(68);
     const { data: signedData, error: signedError } = await client.storage
       .from(bucket)
       .createSignedUrl(objectPath, 300);
 
     if (signedError || !signedData?.signedUrl) {
-      warning =
-        'Saved to Flash Cloud storage, but a temporary link could not be generated for Telegram sync.';
-    } else {
-      onProgress?.(85);
-      const syncRes = await fetch('/api/telegram/sync', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          signedUrl: signedData.signedUrl,
-          fileName: file.name || 'file',
-          mimeType,
-          sizeBytes: file.size,
-          ownerId,
-          uploader,
-        }),
-      });
-
-      const syncPayload = (await syncRes.json().catch(() => null)) as {
-        synced?: boolean;
-        telegramMessageId?: number;
-        warning?: string;
-        error?: string;
-      } | null;
-
-      if (syncRes.ok && syncPayload?.synced) {
-        storageProvider = 'telegram';
-        if (typeof syncPayload.telegramMessageId === 'number') {
-          telegramMessageId = syncPayload.telegramMessageId;
-        }
-      } else {
-        warning =
-          syncPayload?.warning ||
-          syncPayload?.error ||
-          'Saved to Flash Cloud storage, but Telegram sync did not complete.';
-      }
+      throw new Error('Could not generate temporary transfer link for Telegram upload.');
     }
-  } catch {
-    warning = 'Saved to Flash Cloud storage, but the Telegram sync service could not be reached.';
+
+    onProgress?.(82);
+    const syncRes = await fetch('/api/telegram/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        signedUrl: signedData.signedUrl,
+        fileName: file.name || 'file',
+        mimeType,
+        sizeBytes: file.size,
+        ownerId,
+        uploader,
+      }),
+    });
+
+    const syncPayload = (await syncRes.json().catch(() => null)) as {
+      synced?: boolean;
+      storageKey?: string;
+      telegramMessageId?: number;
+      warning?: string;
+      error?: string;
+    } | null;
+
+    if (
+      !syncRes.ok ||
+      !syncPayload?.synced ||
+      typeof syncPayload.storageKey !== 'string' ||
+      !syncPayload.storageKey.startsWith('tg--')
+    ) {
+      throw new Error(
+        syncPayload?.warning ||
+          syncPayload?.error ||
+          'Telegram upload failed. Your file was not stored.'
+      );
+    }
+
+    onProgress?.(100);
+    return {
+      storageKey: syncPayload.storageKey,
+      sizeBytes: file.size,
+      mimeType,
+      originalName: file.name || 'file',
+      storageProvider: 'telegram',
+      ...(typeof syncPayload.telegramMessageId === 'number'
+        ? { telegramMessageId: syncPayload.telegramMessageId }
+        : {}),
+    };
+  } finally {
+    if (uploadedTempObject) {
+      signedUrlCache.delete(objectPath);
+      await client.storage.from(bucket).remove([objectPath]).catch(() => {});
+    }
   }
-
-  onProgress?.(100);
-
-  return {
-    storageKey,
-    sizeBytes: file.size,
-    mimeType,
-    originalName: file.name || 'file',
-    storageProvider,
-    ...(telegramMessageId !== undefined ? { telegramMessageId } : {}),
-    ...(warning ? { warning } : {}),
-  };
 }
 
 export async function saveUploadedFileMetadata(
@@ -890,13 +890,20 @@ export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<v
     throw new Error(error.message || 'Could not delete file.');
   }
 
-  if (file.storageKey && file.ownerId && !file.storageKey.startsWith('tg--')) {
-    const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
-    signedUrlCache.delete(objectPath);
-    await client.storage
-      .from(getSupabaseStorageBucket())
-      .remove([objectPath])
-      .catch(() => {});
+  if (file.storageKey && file.ownerId) {
+    if (file.storageKey.startsWith('tg--')) {
+      await fetch(
+        `/api/storage/${encodeURIComponent(file.ownerId)}/${encodeURIComponent(file.storageKey)}`,
+        { method: 'DELETE' }
+      ).catch(() => {});
+    } else {
+      const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
+      signedUrlCache.delete(objectPath);
+      await client.storage
+        .from(getSupabaseStorageBucket())
+        .remove([objectPath])
+        .catch(() => {});
+    }
   }
   notifyLocalRefresh('files');
 }
@@ -929,6 +936,20 @@ export async function permanentlyDeleteFolderFromCloud(
     if (folderDelErr) {
       throw new Error(folderDelErr.message || 'Could not delete folders.');
     }
+  }
+
+  const tgDeletions = childFiles.filter(
+    (cf) => cf.storageKey && cf.ownerId && cf.storageKey.startsWith('tg--')
+  );
+  if (tgDeletions.length > 0) {
+    await Promise.all(
+      tgDeletions.map((cf) =>
+        fetch(
+          `/api/storage/${encodeURIComponent(cf.ownerId)}/${encodeURIComponent(cf.storageKey)}`,
+          { method: 'DELETE' }
+        ).catch(() => {})
+      )
+    );
   }
 
   const storagePaths = childFiles

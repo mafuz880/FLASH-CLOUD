@@ -2,9 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const MAX_UPLOAD_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024; // 20 MB (Telegram streaming limit)
 export const UPLOAD_CHUNK_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB (safely below 32 MB nginx cap)
-export const CHUNK_SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour for chunked uploads up to 50 MB
+export const CHUNK_SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour for chunked uploads up to 20 MB
 
 const SAFE_OWNER_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const RESERVED_OWNER_DIRS = new Set(['_tg_cache', '_chunks', '_incoming']);
@@ -138,7 +138,7 @@ export class ChunkUploadManager {
       throw new Error('Invalid file size for chunked upload');
     }
     if (totalSize > MAX_UPLOAD_FILE_BYTES) {
-      throw new Error('Files over 50 MB cannot be uploaded. Maximum limit is 50 MB per file.');
+      throw new Error('Files over 20 MB cannot be uploaded. Maximum limit is 20 MB per file.');
     }
 
     const uploadId = crypto.randomUUID();

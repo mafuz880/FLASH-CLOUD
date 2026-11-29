@@ -17,6 +17,7 @@ import {
   sanitizeContentTypeForInline,
   sanitizeTelegramFilePath,
   seedTelegramCacheFromFile,
+  validateSupabaseSignedUploadUrl,
 } from './telegramStorage';
 
 test('getTelegramConfigState detects unconfigured, partial, and ready states', () => {
@@ -38,6 +39,65 @@ test('getTelegramConfigState detects unconfigured, partial, and ready states', (
       status: 'ready',
       config: { botToken: '123:abc', channelId: '-100123456' },
     }
+  );
+  assert.deepEqual(
+    getTelegramConfigState({
+      TELEGRAM_BOT_TOKEN: '"123:abc"',
+      TELEGRAM_CHANNEL_ID: "'@flashcloud_channel'",
+    }),
+    {
+      status: 'ready',
+      config: { botToken: '123:abc', channelId: '@flashcloud_channel' },
+    }
+  );
+});
+
+test('validateSupabaseSignedUploadUrl accepts Supabase signed links and blocks SSRF targets', () => {
+  const valid = validateSupabaseSignedUploadUrl(
+    'https://ioxuyyynzrmbepoylcew.supabase.co/storage/v1/object/sign/flashcloud-files/u1/test.png?token=abc123',
+    { VITE_SUPABASE_URL: 'https://ioxuyyynzrmbepoylcew.supabase.co' }
+  );
+  assert.equal(valid.hostname, 'ioxuyyynzrmbepoylcew.supabase.co');
+
+  assert.throws(
+    () =>
+      validateSupabaseSignedUploadUrl(
+        'http://ioxuyyynzrmbepoylcew.supabase.co/storage/v1/object/sign/flashcloud-files/u1/test.png?token=abc123',
+        {}
+      ),
+    /standard HTTPS/
+  );
+  assert.throws(
+    () =>
+      validateSupabaseSignedUploadUrl(
+        'https://169.254.169.254/latest/meta-data/?token=abc',
+        {}
+      ),
+    /not allowed/
+  );
+  assert.throws(
+    () =>
+      validateSupabaseSignedUploadUrl(
+        'https://evil.example.com/storage/v1/object/sign/bucket/a.png?token=abc',
+        {}
+      ),
+    /valid Supabase Storage host/
+  );
+  assert.throws(
+    () =>
+      validateSupabaseSignedUploadUrl(
+        'https://otherproject.supabase.co/storage/v1/object/sign/bucket/a.png?token=abc',
+        { VITE_SUPABASE_URL: 'https://ioxuyyynzrmbepoylcew.supabase.co' }
+      ),
+    /does not match the configured Supabase project host/
+  );
+  assert.throws(
+    () =>
+      validateSupabaseSignedUploadUrl(
+        'https://ioxuyyynzrmbepoylcew.supabase.co/rest/v1/files?token=abc',
+        {}
+      ),
+    /signed object link/
   );
 });
 

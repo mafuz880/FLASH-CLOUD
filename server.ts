@@ -230,7 +230,7 @@ async function finalizeUploadedDiskFile(params: {
 
   if (sizeBytes > MAX_UPLOAD_FILE_BYTES || sizeBytes > TELEGRAM_UPLOAD_MAX_BYTES) {
     await fs.promises.unlink(diskPath).catch(() => {});
-    throw new Error('Files over 50 MB cannot be uploaded. Maximum limit is 50 MB per file.');
+    throw new Error('Files over 20 MB cannot be uploaded. Maximum limit is 20 MB per file.');
   }
 
   if (tgState.status === 'ready') {
@@ -304,7 +304,7 @@ app.post('/api/upload', (req, res) => {
       if (err) {
         const message =
           err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
-            ? 'Files over 50 MB cannot be uploaded. Maximum limit is 50 MB per file.'
+            ? 'Files over 20 MB cannot be uploaded. Maximum limit is 20 MB per file.'
             : err.message || 'Upload failed';
         res.status(400).json({ error: message });
         return;

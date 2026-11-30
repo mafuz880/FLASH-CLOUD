@@ -1654,12 +1654,13 @@ export function formatSupabaseAuthError(
     lower.includes('violates row-level security policy') ||
     lower.includes('permission denied for table')
   ) {
+    const tableMatch = rawMessage.match(/table\s+"?([a-z_]+)"?/i);
+    const tableName = tableMatch?.[1] || 'database';
     return {
       code: 'supabase/rls-policy-error',
-      message:
-        'Supabase account creation is blocked by missing or outdated Row-Level Security (RLS) policies on user_profiles.',
+      message: `Supabase blocked the operation due to missing or outdated Row-Level Security (RLS) policies on "${tableName}".`,
       setupHint:
-        'Open Setup Guide & Live Check below, click Copy SQL, paste it into your Supabase SQL Editor, and click Run to apply the latest RLS policies.',
+        'Open Setup Guide & Live Check, click Copy SQL, paste it into your Supabase SQL Editor, and click Run to apply all table and RLS policies.',
     };
   }
 
@@ -2074,6 +2075,54 @@ export function buildOAuthRedirectUrl(originInput?: string | null): string | und
     return undefined;
   }
 }
+
+export function resolvePreviewCarouselFiles(
+  activeFile: CloudFile | null,
+  contextFiles: readonly CloudFile[],
+  allFiles: readonly CloudFile[],
+  lockerUnlocked = false
+): CloudFile[] {
+  if (!activeFile) {
+    return [];
+  }
+
+  if (activeFile.isLocked && !lockerUnlocked) {
+    return [];
+  }
+
+  if (contextFiles.some((f) => f.id === activeFile.id)) {
+    return contextFiles.filter((f) => !f.isLocked || lockerUnlocked);
+  }
+
+  const siblings = sortFilesList(
+    allFiles.filter(
+      (f) =>
+        f.ownerId === activeFile.ownerId &&
+        Boolean(f.isTrashed) === Boolean(activeFile.isTrashed) &&
+        Boolean(f.isLocked) === Boolean(activeFile.isLocked) &&
+        (!f.isLocked || lockerUnlocked) &&
+        f.folderId === activeFile.folderId
+    ),
+    'newest'
+  );
+
+  if (siblings.some((f) => f.id === activeFile.id)) {
+    return siblings;
+  }
+
+  return [activeFile];
+}
+
+export function stepCarouselIndex(currentIndex: number, delta: -1 | 1, total: number): number {
+  if (!Number.isFinite(total) || total <= 0) {
+    return -1;
+  }
+  const safeTotal = Math.floor(total);
+  const safeCurrent =
+    Number.isFinite(currentIndex) && currentIndex >= 0 ? Math.floor(currentIndex) : 0;
+  return Math.max(0, Math.min(safeTotal - 1, safeCurrent + delta));
+}
+
 
 
 

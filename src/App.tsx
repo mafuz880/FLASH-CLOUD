@@ -108,6 +108,7 @@ import {
   parsePersistentSessionSnapshot,
   pruneSelectedIds,
   recordRecentItem,
+  resolvePreviewCarouselFiles,
   resolveRecentItems,
   sanitizeId,
   toggleIdInSet,
@@ -931,7 +932,7 @@ export default function App() {
         return;
       }
 
-      if (profileRef.current) {
+      if (profileRef.current && typeof navigator !== 'undefined' && navigator.onLine === false) {
         setAuthReady(true);
         return;
       }
@@ -1917,6 +1918,17 @@ export default function App() {
     ]
   );
 
+  const previewCarouselFiles = useMemo(
+    () =>
+      resolvePreviewCarouselFiles(
+        previewFile,
+        visibleItems.files,
+        files,
+        lockerUnlocked
+      ),
+    [previewFile, visibleItems.files, files, lockerUnlocked]
+  );
+
   // Clear multi-select whenever navigating between sections, folders, or search queries
   useEffect(() => {
     clearSelection();
@@ -2084,6 +2096,21 @@ export default function App() {
     const portalFolders = autostartActive ? [...folders, ...adminFolders] : adminFolders;
     const portalFiles = autostartActive ? [...files, ...adminFiles] : adminFiles;
 
+    const portalPreviewFiles = previewFile
+      ? resolvePreviewCarouselFiles(
+          previewFile,
+          portalFiles.filter(
+            (f) =>
+              f.ownerId === previewFile.ownerId &&
+              Boolean(f.isTrashed) === Boolean(previewFile.isTrashed) &&
+              Boolean(f.isLocked) === Boolean(previewFile.isLocked) &&
+              f.folderId === previewFile.folderId
+          ),
+          portalFiles,
+          true
+        )
+      : [];
+
     return (
       <>
         <DeveloperPortal
@@ -2104,8 +2131,10 @@ export default function App() {
         />
         <PreviewModal
           file={previewFile}
+          files={portalPreviewFiles}
           readOnly
           onClose={() => setPreviewFile(null)}
+          onSelectFile={(nextFile) => setPreviewFile(nextFile)}
           onToggleFavorite={() => {}}
           onMoveToTrash={() => {}}
         />
@@ -2773,7 +2802,18 @@ export default function App() {
             >
               <div className="flex items-start gap-2 min-w-0">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <p className="leading-relaxed [overflow-wrap:anywhere]">{dataError}</p>
+                <div className="space-y-1.5 min-w-0">
+                  <p className="leading-relaxed [overflow-wrap:anywhere]">{dataError}</p>
+                  {/row-level security|sql|rls/i.test(dataError) && (
+                    <button
+                      type="button"
+                      onClick={() => setSetupGuideOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <span>{t.setupGuideButton}</span>
+                    </button>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
@@ -3024,11 +3064,14 @@ export default function App() {
         }}
         onUploadFiles={handleUploadFiles}
         onCreateFolderInline={(name) => handleCreateFolder(name, false)}
+        onOpenSetupGuide={() => setSetupGuideOpen(true)}
       />
 
       <PreviewModal
         file={previewFile}
+        files={previewCarouselFiles}
         onClose={() => setPreviewFile(null)}
+        onSelectFile={handleOpenFilePreview}
         onToggleFavorite={(f) => void handleToggleFavorite('file', f.id, f.isFavorite)}
         onMoveToTrash={(f) =>
           setConfirmState({
@@ -3155,6 +3198,17 @@ export default function App() {
         username={profile.username}
         userEmail={profile.email}
         userPhone={profile.phone}
+      />
+
+      <SupabaseSetupModal
+        open={setupGuideOpen}
+        onClose={() => setSetupGuideOpen(false)}
+        supabaseStatus={supabaseStatus}
+        initialHealthReport={supabaseHealth}
+        onHealthUpdate={(next) => {
+          setSupabaseHealth(next);
+          setSupabaseStatus(next.config);
+        }}
       />
     </div>
   );

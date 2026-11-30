@@ -3,6 +3,7 @@ import {
   getSupabaseClient,
   getSupabaseStorageBucket,
   requireSupabaseClient,
+  resolveLiveSupabaseSession,
 } from '../lib/supabase';
 import type { CloudFile, CloudFolder, UserProfile } from '../types/cloud';
 import {
@@ -15,6 +16,7 @@ import {
   categorizeFile,
   clampString,
   computeUploadChunks,
+  formatSupabaseAuthError,
   hashUsernameKey,
   normalizeTelegramUploadCapabilities,
   parseJsonApiResponse,
@@ -115,6 +117,39 @@ function notifyLocalRefresh(topic: RefreshTopic): void {
   for (const fn of localRefreshListeners[topic]) {
     fn();
   }
+}
+
+function formatCloudWriteError(
+  err: { code?: string; message?: string },
+  fallback: string
+): Error {
+  const msg = err.message || fallback;
+  const lower = msg.toLowerCase();
+  if (
+    err.code === '42501' ||
+    lower.includes('row-level security') ||
+    lower.includes('violates row-level security policy') ||
+    lower.includes('permission denied for table')
+  ) {
+    const formatted = formatSupabaseAuthError(err);
+    return new Error(`${formatted.message} ${formatted.setupHint || ''}`.trim());
+  }
+  return new Error(msg);
+}
+
+async function requireAuthenticatedSessionUid(expectedUid?: string): Promise<string> {
+  const client = requireSupabaseClient();
+  const resolved = await resolveLiveSupabaseSession(client);
+  const liveUid = resolved.session?.user?.id || '';
+  if (!liveUid) {
+    throw new Error(
+      'Your login session expired or could not be verified. Please sign out and sign in with Gmail again.'
+    );
+  }
+  if (expectedUid && liveUid !== expectedUid) {
+    throw new Error('Account session changed. Please reload the page and try again.');
+  }
+  return liveUid;
 }
 
 // Ephemeral in-memory signed URL cache (45-minute TTL for 60-minute signed URLs)
@@ -624,6 +659,7 @@ export async function createFolderInCloud(
   isLocked = false
 ): Promise<string> {
   const client = requireSupabaseClient();
+  const activeUid = await requireAuthenticatedSessionUid(uid);
   const folderId = sanitizeId(`fld_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const cleanName = clampString(name || 'New Folder', SCHEMA_LIMITS.FOLDER_NAME_MAX);
   const cleanParent = parentId ? sanitizeId(parentId) : '';
@@ -631,7 +667,7 @@ export async function createFolderInCloud(
 
   const { error } = await client.from('folders').insert({
     id: folderId,
-    owner_id: uid,
+    owner_id: activeUid,
     name: cleanName,
     parent_id: cleanParent,
     is_favorite: false,
@@ -643,7 +679,7 @@ export async function createFolderInCloud(
   });
 
   if (error) {
-    throw new Error(error.message || 'Could not create folder.');
+    throw formatCloudWriteError(error, 'Could not create folder.');
   }
   notifyLocalRefresh('folders');
   return folderId;
@@ -1176,6 +1212,7 @@ export async function saveUploadedFileMetadata(
   isLocked = false
 ): Promise<string> {
   const client = requireSupabaseClient();
+  const activeUid = await requireAuthenticatedSessionUid(uid);
   const fileId = sanitizeId(`fil_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const cleanName = clampString(file.name || 'Untitled', SCHEMA_LIMITS.FILE_NAME_MAX);
   const cleanFolder = folderId ? sanitizeId(folderId) : '';
@@ -1189,7 +1226,7 @@ export async function saveUploadedFileMetadata(
 
   const { error } = await client.from('files').insert({
     id: fileId,
-    owner_id: uid,
+    owner_id: activeUid,
     name: cleanName,
     folder_id: cleanFolder,
     mime_type: mimeType,
@@ -1205,7 +1242,7 @@ export async function saveUploadedFileMetadata(
   });
 
   if (error) {
-    throw new Error(error.message || 'Could not save file record.');
+    throw formatCloudWriteError(error, 'Could not save file record.');
   }
   notifyLocalRefresh('files');
   return fileId;
@@ -1217,6 +1254,7 @@ export async function toggleFavoriteInCloud(
   nextFavorite: boolean
 ): Promise<void> {
   const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
   const table = kind === 'folder' ? 'folders' : 'files';
   const safeId = sanitizeId(id);
 
@@ -1226,7 +1264,7 @@ export async function toggleFavoriteInCloud(
     .eq('id', safeId);
 
   if (error) {
-    throw new Error(error.message || 'Could not update favourite state.');
+    throw formatCloudWriteError(error, 'Could not update favourite state.');
   }
   notifyLocalRefresh(table);
 }
@@ -1237,6 +1275,7 @@ export async function renameItemInCloud(
   nextName: string
 ): Promise<void> {
   const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
   const table = kind === 'folder' ? 'folders' : 'files';
   const safeId = sanitizeId(id);
   const limit = kind === 'folder' ? SCHEMA_LIMITS.FOLDER_NAME_MAX : SCHEMA_LIMITS.FILE_NAME_MAX;
@@ -1249,7 +1288,7 @@ export async function renameItemInCloud(
     .eq('id', safeId);
 
   if (error) {
-    throw new Error(error.message || 'Could not rename item.');
+    throw formatCloudWriteError(error, 'Could not rename item.');
   }
   notifyLocalRefresh(table);
 }
@@ -1259,6 +1298,7 @@ export async function moveFileToFolderInCloud(
   targetFolderId: string
 ): Promise<void> {
   const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
   const safeId = sanitizeId(fileId);
   const cleanFolderId = targetFolderId ? sanitizeId(targetFolderId) : '';
 
@@ -1268,7 +1308,7 @@ export async function moveFileToFolderInCloud(
     .eq('id', safeId);
 
   if (error) {
-    throw new Error(error.message || 'Could not move file.');
+    throw formatCloudWriteError(error, 'Could not move file.');
   }
   notifyLocalRefresh('files');
 }
@@ -1279,6 +1319,7 @@ export async function setTrashStateInCloud(
   isTrashed: boolean
 ): Promise<void> {
   const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
   const table = kind === 'folder' ? 'folders' : 'files';
   const safeId = sanitizeId(id);
   const trashedAt = isTrashed
@@ -1295,7 +1336,7 @@ export async function setTrashStateInCloud(
     .eq('id', safeId);
 
   if (error) {
-    throw new Error(error.message || 'Could not update trash state.');
+    throw formatCloudWriteError(error, 'Could not update trash state.');
   }
   notifyLocalRefresh(table);
 }
@@ -1306,11 +1347,12 @@ function isTelegramManagedKey(storageKey: string): boolean {
 
 export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<void> {
   const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
   const safeId = sanitizeId(file.id);
 
   const { error } = await client.from('files').delete().eq('id', safeId);
   if (error) {
-    throw new Error(error.message || 'Could not delete file.');
+    throw formatCloudWriteError(error, 'Could not delete file.');
   }
 
   if (file.storageKey && file.ownerId) {
@@ -1337,6 +1379,7 @@ export async function permanentlyDeleteFolderFromCloud(
   descendantFolderIds?: string[]
 ): Promise<void> {
   const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
   const folderIds = Array.from(
     new Set(
       (descendantFolderIds && descendantFolderIds.length > 0
@@ -1350,14 +1393,14 @@ export async function permanentlyDeleteFolderFromCloud(
   if (fileIds.length > 0) {
     const { error: fileDelErr } = await client.from('files').delete().in('id', fileIds);
     if (fileDelErr) {
-      throw new Error(fileDelErr.message || 'Could not delete child files.');
+      throw formatCloudWriteError(fileDelErr, 'Could not delete child files.');
     }
   }
 
   if (folderIds.length > 0) {
     const { error: folderDelErr } = await client.from('folders').delete().in('id', folderIds);
     if (folderDelErr) {
-      throw new Error(folderDelErr.message || 'Could not delete folders.');
+      throw formatCloudWriteError(folderDelErr, 'Could not delete folders.');
     }
   }
 
@@ -1401,6 +1444,7 @@ export async function saveLockerPinInCloud(
   lockerPinSalt: string
 ): Promise<void> {
   const client = requireSupabaseClient();
+  const activeUid = await requireAuthenticatedSessionUid(uid);
   const cleanHash = clampString(lockerPinHash, SCHEMA_LIMITS.LOCKER_PIN_HASH_MAX);
   const cleanSalt = clampString(lockerPinSalt, SCHEMA_LIMITS.LOCKER_PIN_SALT_MAX);
 
@@ -1411,10 +1455,10 @@ export async function saveLockerPinInCloud(
       locker_pin_salt: cleanSalt,
       updated_at: new Date().toISOString(),
     })
-    .eq('uid', uid);
+    .eq('uid', activeUid);
 
   if (error) {
-    throw new Error(error.message || 'Could not save Locker PIN.');
+    throw formatCloudWriteError(error, 'Could not save Locker PIN.');
   }
   notifyLocalRefresh('user_profiles');
 }
@@ -1425,6 +1469,7 @@ export async function setFileLockerStateInCloud(
   targetFolderId?: string
 ): Promise<void> {
   const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
   const safeId = sanitizeId(fileId);
   const payload: Record<string, unknown> = {
     is_locked: Boolean(isLocked),
@@ -1436,7 +1481,7 @@ export async function setFileLockerStateInCloud(
 
   const { error } = await client.from('files').update(payload).eq('id', safeId);
   if (error) {
-    throw new Error(error.message || 'Could not update file lock state.');
+    throw formatCloudWriteError(error, 'Could not update file lock state.');
   }
   notifyLocalRefresh('files');
 }
@@ -1449,6 +1494,7 @@ export async function setFolderLockerStateInCloud(
   newRootParentId?: string
 ): Promise<void> {
   const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
   const safeRootId = sanitizeId(rootFolderId);
   const uniqueFolders = Array.from(
     new Set([safeRootId, ...folderIds.map((id) => sanitizeId(id))])
@@ -1470,7 +1516,7 @@ export async function setFolderLockerStateInCloud(
     .update(rootPayload)
     .eq('id', safeRootId);
   if (rootErr) {
-    throw new Error(rootErr.message || 'Could not update folder lock state.');
+    throw formatCloudWriteError(rootErr, 'Could not update folder lock state.');
   }
 
   if (otherFolderIds.length > 0) {
@@ -1479,7 +1525,7 @@ export async function setFolderLockerStateInCloud(
       .update({ is_locked: Boolean(isLocked), updated_at: nowIso })
       .in('id', otherFolderIds);
     if (childFoldersErr) {
-      throw new Error(childFoldersErr.message || 'Could not update subfolders.');
+      throw formatCloudWriteError(childFoldersErr, 'Could not update subfolders.');
     }
   }
 
@@ -1489,7 +1535,7 @@ export async function setFolderLockerStateInCloud(
       .update({ is_locked: Boolean(isLocked), updated_at: nowIso })
       .in('id', uniqueFiles);
     if (childFilesErr) {
-      throw new Error(childFilesErr.message || 'Could not update folder files.');
+      throw formatCloudWriteError(childFilesErr, 'Could not update folder files.');
     }
   }
 

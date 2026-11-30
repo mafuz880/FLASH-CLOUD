@@ -1068,7 +1068,16 @@ test('buildStorageUrl uses Supabase signedUrl when present and resolves Supabase
   });
   assert.equal(rlsErr.code, 'supabase/rls-policy-error');
   assert.match(rlsErr.message, /Row-Level Security/i);
+  assert.match(rlsErr.message, /user_profiles/);
   assert.ok(rlsErr.setupHint);
+
+  const foldersRlsErr = formatSupabaseAuthError({
+    code: '42501',
+    message: 'new row violates row-level security policy for table "folders"',
+  });
+  assert.equal(foldersRlsErr.code, 'supabase/rls-policy-error');
+  assert.match(foldersRlsErr.message, /Row-Level Security/i);
+  assert.match(foldersRlsErr.message, /folders/);
 });
 
 test('toggleIdInSet, pruneSelectedIds, and buildBulkDeletePlan handle multi-select without duplicate deletions', async () => {
@@ -1242,6 +1251,115 @@ test('buildOAuthRedirectUrl normalizes valid custom http/https origins with trai
   assert.equal(pkceMismatch.currentOrigin, 'https://cloud.mydomain.com/**');
   assert.match(pkceMismatch.setupHint ?? '', /Site URL/i);
 });
+
+test('resolvePreviewCarouselFiles scopes Gallery, Locker, Trash, Favourite, Folder, and Recent fallback cleanly', async () => {
+  const { resolvePreviewCarouselFiles, stepCarouselIndex } = await import('./cloudLogic.ts');
+
+  const extraFolderFile: CloudFile = {
+    ...sampleFiles[0],
+    id: 'img2',
+    name: 'sunrise.jpg',
+    folderId: 'f1',
+    isFavorite: false,
+    isTrashed: false,
+    createdAtMs: 4500,
+    updatedAtMs: 4500,
+  };
+  const lockedFile: CloudFile = {
+    ...sampleFiles[0],
+    id: 'locked_secret',
+    name: 'vault.jpg',
+    folderId: 'locker_f1',
+    isLocked: true,
+    isFavorite: true,
+    isTrashed: false,
+    createdAtMs: 7000,
+    updatedAtMs: 7000,
+  };
+  const allTestFiles = [...sampleFiles, extraFolderFile, lockedFile];
+
+  // 1. Gallery context keeps Gallery photos/videos only
+  const galleryVisible = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: allTestFiles,
+  }).files;
+  assert.deepEqual(
+    resolvePreviewCarouselFiles(extraFolderFile, galleryVisible, allTestFiles, false).map((f) => f.id),
+    ['vid1', 'img2', 'img1']
+  );
+
+  // 2. Folder context shows files inside that folder
+  const folderVisible = filterAndSearchItems({
+    section: 'files',
+    activeFolderId: 'f1',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: allTestFiles,
+  }).files;
+  assert.deepEqual(
+    resolvePreviewCarouselFiles(sampleFiles[0], folderVisible, allTestFiles, false).map((f) => f.id),
+    ['img2', 'img1']
+  );
+
+  // 3. Favourite context shows favourite non-locked files
+  const favVisible = filterAndSearchItems({
+    section: 'favourite',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: allTestFiles,
+  }).files;
+  assert.deepEqual(
+    resolvePreviewCarouselFiles(sampleFiles[0], favVisible, allTestFiles, true).map((f) => f.id),
+    ['img1']
+  );
+
+  // 4. Trash context shows trashed files
+  const trashVisible = filterAndSearchItems({
+    section: 'trash',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    folders: sampleFolders,
+    files: allTestFiles,
+  }).files;
+  assert.deepEqual(
+    resolvePreviewCarouselFiles(sampleFiles[2], trashVisible, allTestFiles, false).map((f) => f.id),
+    ['doc1']
+  );
+
+  // 5. Recent-item fallback when active file is not in current visible context (e.g. viewing Files root)
+  const fallbackFolderSiblings = resolvePreviewCarouselFiles(
+    sampleFiles[0],
+    [],
+    allTestFiles,
+    false
+  );
+  assert.deepEqual(
+    fallbackFolderSiblings.map((f) => f.id),
+    ['img2', 'img1']
+  );
+
+  // 6. Locked file never resolves when locker is sealed, and resolves when unlocked
+  assert.deepEqual(resolvePreviewCarouselFiles(lockedFile, [lockedFile], allTestFiles, false), []);
+  assert.deepEqual(
+    resolvePreviewCarouselFiles(lockedFile, [lockedFile], allTestFiles, true).map((f) => f.id),
+    ['locked_secret']
+  );
+
+  // 7. Carousel index stepping clamps cleanly at bounds
+  assert.equal(stepCarouselIndex(0, -1, 3), 0);
+  assert.equal(stepCarouselIndex(0, 1, 3), 1);
+  assert.equal(stepCarouselIndex(2, 1, 3), 2);
+  assert.equal(stepCarouselIndex(0, 1, 0), -1);
+});
+
 
 
 

@@ -134,11 +134,25 @@ create trigger trg_protect_user_profile_ban_fields
 before insert or update on public.user_profiles
 for each row execute function public.protect_user_profile_ban_fields();
 
--- 3. Enable Row-Level Security
+-- 3. Enable Row-Level Security & Clear Any Conflicting Policies
 alter table public.user_profiles enable row level security;
 alter table public.username_claims enable row level security;
 alter table public.folders enable row level security;
 alter table public.files enable row level security;
+
+do $$
+declare
+  pol record;
+begin
+  for pol in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in ('user_profiles', 'username_claims', 'folders', 'files')
+  loop
+    execute format('drop policy if exists %I on %I.%I', pol.policyname, pol.schemaname, pol.tablename);
+  end loop;
+end $$;
 
 -- user_profiles policies
 drop policy if exists "user_profiles_select" on public.user_profiles;
@@ -228,11 +242,17 @@ for delete to authenticated
 using (auth.uid() = owner_id and not public.is_caller_banned());
 
 -- 4. Private Storage Bucket (50 MB max file size) + Storage RLS
-insert into storage.buckets (id, name, public, file_size_limit)
-values ('flashcloud-files', 'flashcloud-files', false, 52428800)
-on conflict (id) do update
-set public = false,
-    file_size_limit = 52428800;
+do $$
+begin
+  insert into storage.buckets (id, name, public, file_size_limit)
+  values ('flashcloud-files', 'flashcloud-files', false, 52428800)
+  on conflict (id) do update
+  set public = false,
+      file_size_limit = 52428800;
+exception
+  when others then
+    raise notice 'Skipped storage.buckets upsert: %', sqlerrm;
+end $$;
 
 do $$
 begin
@@ -312,9 +332,15 @@ exception
 end $$;
 
 -- 6. Ensure Authenticated Role Grants
-grant usage on schema public to authenticated;
-grant select, insert, update on public.user_profiles to authenticated;
-grant select, insert, update, delete on public.username_claims to authenticated;
-grant select, insert, update, delete on public.folders to authenticated;
-grant select, insert, update, delete on public.files to authenticated;
+do $$
+begin
+  grant usage on schema public to authenticated;
+  grant select, insert, update on public.user_profiles to authenticated;
+  grant select, insert, update, delete on public.username_claims to authenticated;
+  grant select, insert, update, delete on public.folders to authenticated;
+  grant select, insert, update, delete on public.files to authenticated;
+exception
+  when others then
+    raise notice 'Grant notice: %', sqlerrm;
+end $$;
 

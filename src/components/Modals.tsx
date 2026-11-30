@@ -3,13 +3,17 @@ import {
   ArrowBigUp,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CloudUpload,
   Copy,
+  Database,
   Delete,
   Download,
   Eye,
   EyeOff,
   File as FileIcon,
+  FileText,
   Folder,
   FolderInput,
   FolderPlus,
@@ -19,6 +23,8 @@ import {
   Loader2,
   Lock,
   Mail,
+  Music,
+  Play,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -32,11 +38,13 @@ import {
   MAX_BATCH_UPLOAD_FILES,
   MAX_UPLOAD_FILE_BYTES,
   SCHEMA_LIMITS,
+  buildGalleryThumbnailUrl,
   buildStorageUrl,
   computeBatchUploadProgress,
   formatFileSize,
   formatShortDate,
   mergeUploadQueueFiles,
+  stepCarouselIndex,
   validateLockerPin,
 } from '../utils/cloudLogic';
 import {
@@ -62,6 +70,7 @@ interface UploadModalProps {
     onProgress: (fileIndex: number, percent: number) => void
   ) => Promise<void>;
   onCreateFolderInline: (name: string) => Promise<string>;
+  onOpenSetupGuide?: () => void;
 }
 
 export function UploadModal({
@@ -74,6 +83,7 @@ export function UploadModal({
   onClose,
   onUploadFiles,
   onCreateFolderInline,
+  onOpenSetupGuide,
 }: UploadModalProps) {
   const { lang, t } = useLanguage();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -556,12 +566,24 @@ export function UploadModal({
 
         <div className="px-5 sm:px-6 py-4 border-t border-[#EFEAFF] bg-[#FAF8FF] shrink-0 space-y-3">
           {errorMsg && (
-            <p
-              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 leading-relaxed [overflow-wrap:anywhere]"
+            <div
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 space-y-2"
               role="alert"
             >
-              {errorMsg}
-            </p>
+              <p className="leading-relaxed [overflow-wrap:anywhere]">{errorMsg}</p>
+              {onOpenSetupGuide &&
+                /row-level security|sql editor|rls/i.test(errorMsg) && (
+                  <button
+                    type="button"
+                    data-testid="upload-open-setup-guide-button"
+                    onClick={onOpenSetupGuide}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    <span>{t.setupGuideButton}</span>
+                  </button>
+                )}
+            </div>
           )}
 
           <div className="flex items-center justify-end gap-2.5">
@@ -599,16 +621,134 @@ export function UploadModal({
 
 interface PreviewModalProps {
   file: CloudFile | null;
+  files?: CloudFile[];
   readOnly?: boolean;
   onClose: () => void;
+  onSelectFile?: (file: CloudFile) => void;
   onToggleFavorite: (file: CloudFile) => void;
   onMoveToTrash: (file: CloudFile) => void;
 }
 
+interface PreviewThumbnailTileProps {
+  item: CloudFile;
+  active: boolean;
+  videoLabel: string;
+  onSelect: (file: CloudFile) => void;
+  buttonRef: (el: HTMLButtonElement | null) => void;
+}
+
+function PreviewThumbnailTile({
+  item,
+  active,
+  videoLabel,
+  onSelect,
+  buttonRef,
+}: PreviewThumbnailTileProps) {
+  const primaryThumbUrl = buildGalleryThumbnailUrl(item);
+  const inlineUrl = buildStorageUrl(item, false);
+  const [thumbSrc, setThumbSrc] = useState(primaryThumbUrl);
+  const [thumbFailed, setThumbFailed] = useState(false);
+
+  React.useEffect(() => {
+    setThumbSrc(primaryThumbUrl);
+    setThumbFailed(false);
+  }, [item.id, primaryThumbUrl]);
+
+  const handleThumbError = () => {
+    if (thumbSrc !== inlineUrl && inlineUrl) {
+      setThumbSrc(inlineUrl);
+      return;
+    }
+    if (item.previewUrl && item.previewUrl.startsWith('/assets/') && thumbSrc !== item.previewUrl) {
+      setThumbSrc(item.previewUrl);
+      return;
+    }
+    setThumbFailed(true);
+  };
+
+  const ext = item.name.split('.').pop()?.toUpperCase().slice(0, 4) || 'FILE';
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      data-no-swipe="true"
+      data-testid={`preview-thumb-${item.id}`}
+      onClick={() => onSelect(item)}
+      aria-label={item.name}
+      aria-current={active ? 'true' : undefined}
+      title={item.name}
+      className={`relative shrink-0 rounded-[10px] overflow-hidden bg-[#18142B] flex items-center justify-center transition-[transform,opacity,box-shadow] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] ${
+        active
+          ? 'w-12 h-12 sm:w-14 sm:h-14 -translate-y-0.5 ring-2 ring-[#7C4DFF] ring-offset-2 ring-offset-[#120F1F] opacity-100 shadow-[0_0_20px_rgba(124,77,255,0.55),0_8px_18px_rgba(0,0,0,0.45)]'
+          : 'w-11 h-11 sm:w-12 sm:h-12 ring-1 ring-white/15 opacity-55 hover:opacity-90 hover:scale-[1.04]'
+      }`}
+    >
+      {item.category === 'image' && !thumbFailed && thumbSrc ? (
+        <img
+          src={thumbSrc}
+          alt={item.name}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={handleThumbError}
+          className="w-full h-full object-cover"
+        />
+      ) : item.category === 'video' ? (
+        <div className="w-full h-full relative bg-[#120F24] flex items-center justify-center">
+          {item.previewUrl && item.previewUrl.startsWith('/assets/') && !thumbFailed ? (
+            <img
+              src={item.previewUrl}
+              alt={item.name}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={() => setThumbFailed(true)}
+              className="w-full h-full object-cover opacity-85"
+            />
+          ) : (
+            <video
+              src={inlineUrl}
+              muted
+              playsInline
+              preload="metadata"
+              className="w-full h-full object-cover opacity-80"
+            />
+          )}
+          <span
+            aria-label={videoLabel}
+            className="absolute inset-0 flex items-center justify-center bg-black/25"
+          >
+            <span className="w-5 h-5 rounded-full bg-black/65 border border-white/30 text-white flex items-center justify-center">
+              <Play className="w-2.5 h-2.5 fill-white ml-0.5" />
+            </span>
+          </span>
+        </div>
+      ) : (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 px-1 text-[#C4B5FD]">
+          {item.category === 'audio' ? (
+            <Music className="w-4 h-4 sm:w-5 sm:h-5" />
+          ) : item.category === 'document' ? (
+            <FileText className="w-4 h-4 sm:w-5 sm:h-5" />
+          ) : item.category === 'image' ? (
+            <ImageOff className="w-4 h-4 sm:w-5 sm:h-5" />
+          ) : (
+            <FileIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+          )}
+          <span className="text-[8px] font-mono font-bold tracking-wider text-white/75 truncate max-w-full">
+            {ext}
+          </span>
+        </div>
+      )}
+    </button>
+  );
+}
+
 export function PreviewModal({
   file,
+  files,
   readOnly = false,
   onClose,
+  onSelectFile,
   onToggleFavorite,
   onMoveToTrash,
 }: PreviewModalProps) {
@@ -617,111 +757,375 @@ export function PreviewModal({
   const downloadUrl = file ? buildStorageUrl(file, true) : '';
   const [useFallbackSrc, setUseFallbackSrc] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const thumbRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const justDraggedRef = useRef(false);
+  const lastEmptyTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const pointerGestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lockedAxis: 'x' | 'y' | null;
+    captured: boolean;
+  } | null>(null);
+
+  const carouselFiles = React.useMemo(() => {
+    if (!file) return [];
+    if (files && files.length > 0) {
+      return files.some((item) => item.id === file.id) ? files : [file, ...files];
+    }
+    return [file];
+  }, [file, files]);
+
+  const activeIndex = file ? carouselFiles.findIndex((item) => item.id === file.id) : -1;
+  const safeIndex = activeIndex >= 0 ? activeIndex : 0;
+  const hasPrev = carouselFiles.length > 1 && safeIndex > 0;
+  const hasNext = carouselFiles.length > 1 && safeIndex < carouselFiles.length - 1;
+
+  const goToOffset = React.useCallback(
+    (delta: -1 | 1) => {
+      if (!onSelectFile || carouselFiles.length <= 1) return;
+      const nextIdx = stepCarouselIndex(safeIndex, delta, carouselFiles.length);
+      if (nextIdx >= 0 && nextIdx !== safeIndex && carouselFiles[nextIdx]) {
+        onSelectFile(carouselFiles[nextIdx]);
+      }
+    },
+    [carouselFiles, onSelectFile, safeIndex]
+  );
 
   React.useEffect(() => {
     setUseFallbackSrc(false);
     setImgFailed(false);
+    setDragOffsetX(0);
+    setIsDragging(false);
+    pointerGestureRef.current = null;
+    lastEmptyTapRef.current = null;
   }, [file?.id, inlineUrl]);
+
+  React.useEffect(() => {
+    if (!file?.id) return;
+    const activeThumb = thumbRefs.current[file.id];
+    if (!activeThumb) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    activeThumb.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'nearest',
+      inline: 'center',
+    });
+  }, [file?.id, carouselFiles.length]);
 
   React.useEffect(() => {
     if (!file) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
+        return;
+      }
+      const activeTag = document.activeElement?.tagName;
+      if (
+        activeTag === 'INPUT' ||
+        activeTag === 'TEXTAREA' ||
+        activeTag === 'VIDEO' ||
+        activeTag === 'AUDIO'
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        if (hasPrev) {
+          e.preventDefault();
+          goToOffset(-1);
+        }
+      } else if (e.key === 'ArrowRight') {
+        if (hasNext) {
+          e.preventDefault();
+          goToOffset(1);
+        }
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [file, onClose]);
+  }, [file, onClose, hasPrev, hasNext, goToOffset]);
 
   if (!file) return null;
 
   const staticAssetFallback =
-    file?.previewUrl && file.previewUrl.startsWith('/assets/') ? file.previewUrl : '';
+    file.previewUrl && file.previewUrl.startsWith('/assets/') ? file.previewUrl : '';
   const activeImgSrc = useFallbackSrc && staticAssetFallback ? staticAssetFallback : inlineUrl;
   const effectiveDownloadUrl =
     imgFailed || useFallbackSrc ? staticAssetFallback || downloadUrl : downloadUrl;
 
+  const shouldIgnoreSwipeTarget = (target: EventTarget | null, clientY: number): boolean => {
+    if (!(target instanceof Element)) return false;
+    if (
+      target.closest(
+        'button, a, input, select, textarea, iframe, audio, [data-no-swipe="true"]'
+      )
+    ) {
+      return true;
+    }
+    const videoEl = target.closest('video');
+    if (videoEl) {
+      const rect = videoEl.getBoundingClientRect();
+      // Preserve native HTML5 video scrubber & transport controls along the bottom edge
+      if (rect.bottom - clientY <= 72) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (carouselFiles.length <= 1 || !onSelectFile) return;
+    if (shouldIgnoreSwipeTarget(e.target, e.clientY)) return;
+
+    justDraggedRef.current = false;
+    pointerGestureRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: Date.now(),
+      lockedAxis: null,
+      captured: false,
+    };
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const gesture = pointerGestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - gesture.startX;
+    const dy = e.clientY - gesture.startY;
+
+    if (!gesture.lockedAxis) {
+      if (Math.hypot(dx, dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+        gesture.lockedAxis = 'y';
+        pointerGestureRef.current = null;
+        return;
+      }
+      gesture.lockedAxis = 'x';
+      setIsDragging(true);
+      if (!gesture.captured) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          gesture.captured = true;
+        } catch {
+          // ignore capture failure
+        }
+      }
+    }
+
+    if (gesture.lockedAxis === 'x') {
+      justDraggedRef.current = true;
+      const pushingPastEdge = (dx > 0 && !hasPrev) || (dx < 0 && !hasNext);
+      setDragOffsetX(pushingPastEdge ? dx * 0.28 : dx);
+    }
+  };
+
+  const finishStagePointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const gesture = pointerGestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+
+    if (gesture.captured) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore release failure
+      }
+    }
+
+    const dx = e.clientX - gesture.startX;
+    const elapsedMs = Math.max(1, Date.now() - gesture.startTime);
+    const velocity = Math.abs(dx) / elapsedMs;
+    const passedSwipe =
+      gesture.lockedAxis === 'x' &&
+      (Math.abs(dx) >= 56 || (Math.abs(dx) >= 24 && velocity >= 0.45));
+
+    pointerGestureRef.current = null;
+    setIsDragging(false);
+    setDragOffsetX(0);
+
+    if (passedSwipe) {
+      if (dx < 0 && hasNext) {
+        goToOffset(1);
+      } else if (dx > 0 && hasPrev) {
+        goToOffset(-1);
+      }
+    }
+  };
+
   return (
     <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0C29]/75 backdrop-blur-sm p-4"
+      data-testid="fullscreen-gallery-viewer"
+      className="fixed inset-0 z-50 flex flex-col bg-[#09080F]/95 backdrop-blur-md select-none"
       role="dialog"
       aria-modal="true"
       aria-label={`Preview ${file.name}`}
     >
-      <div className="w-full max-w-4xl rounded-3xl bg-white border border-[#E5DCFA] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-[#EFEAFF] flex items-center justify-between gap-2.5 sm:gap-4">
-          <div className="min-w-0 flex-1">
-            <h2
-              className="text-xs sm:text-sm font-bold text-[#1E1B4B] leading-snug line-clamp-2 [overflow-wrap:anywhere]"
-              title={file.name}
-            >
-              {file.name}
-            </h2>
-            <p className="text-[11px] sm:text-xs text-slate-500 tabular-nums mt-0.5">
-              {formatFileSize(file.sizeBytes)} · {formatShortDate(file.updatedAtMs)}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {!readOnly && !file.isLocked && (
-              <button
-                type="button"
-                onClick={() => onToggleFavorite(file)}
-                aria-label={file.isFavorite ? 'Remove from favourite' : 'Add to favourite'}
-                className={`p-2 rounded-full border transition-colors cursor-pointer ${
-                  file.isFavorite
-                    ? 'border-amber-200 bg-amber-50 text-amber-500'
-                    : 'border-[#E5DCFA] text-slate-500 hover:bg-[#F5F1FF]'
-                }`}
-              >
-                <Star className={`w-4 h-4 ${file.isFavorite ? 'fill-amber-400' : ''}`} />
-              </button>
-            )}
-            <a
-              href={effectiveDownloadUrl}
-              download={file.name}
-              aria-label={`Download ${file.name}`}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t.download}</span>
-            </a>
-            {!readOnly && !file.isTrashed && !file.isLocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  onMoveToTrash(file);
-                  onClose();
-                }}
-                aria-label={`${t.delete} ${file.name}`}
-                className="p-2 rounded-full border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t.close}
-              className="p-2 rounded-full border border-[#E5DCFA] text-slate-600 hover:bg-[#F5F1FF] cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+      {/* Top Translucent Scrim Header */}
+      <header className="shrink-0 z-20 bg-gradient-to-b from-[#09080F]/95 via-[#09080F]/75 to-transparent px-3 sm:px-6 pt-3 pb-3 sm:py-3.5 flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h2
+            className="text-xs sm:text-sm font-semibold text-white leading-snug truncate"
+            title={file.name}
+          >
+            {file.name}
+          </h2>
+          <p className="text-[11px] sm:text-xs text-white/65 tabular-nums mt-0.5 truncate">
+            <span>
+              {safeIndex + 1} / {carouselFiles.length}
+            </span>
+            <span aria-hidden="true"> · </span>
+            <span>{formatFileSize(file.sizeBytes)}</span>
+            <span className="hidden sm:inline" aria-hidden="true">
+              {' · '}
+            </span>
+            <span className="hidden sm:inline">{formatShortDate(file.updatedAtMs)}</span>
+          </p>
         </div>
 
-        <div className="flex-1 bg-[#FAF8FF] flex items-center justify-center p-4 sm:p-6 overflow-auto min-h-[260px] sm:min-h-[300px]">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {!readOnly && !file.isLocked && (
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(file)}
+              aria-label={file.isFavorite ? t.unfavourite : t.addToFavourite}
+              className={`min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                file.isFavorite
+                  ? 'border-[#7C4DFF]/70 bg-[#7C4DFF]/25 text-amber-300'
+                  : 'border-white/15 bg-white/10 text-white/85 hover:bg-white/20 hover:text-white'
+              }`}
+            >
+              <Star className={`w-4 h-4 ${file.isFavorite ? 'fill-amber-300' : ''}`} />
+            </button>
+          )}
+          <a
+            href={effectiveDownloadUrl}
+            download={file.name}
+            aria-label={`${t.download} ${file.name}`}
+            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 rounded-full bg-[#5423B8] hover:bg-[#6D38DE] text-white text-xs font-semibold transition-colors shadow-sm"
+          >
+            <Download className="w-4 h-4" />
+            <span className="hidden sm:inline">{t.download}</span>
+          </a>
+          {!readOnly && !file.isTrashed && !file.isLocked && (
+            <button
+              type="button"
+              onClick={() => {
+                onMoveToTrash(file);
+                onClose();
+              }}
+              aria-label={`${t.delete} ${file.name}`}
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-red-400/35 bg-red-500/20 text-red-200 hover:bg-red-500/35 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.close}
+            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-white/15 bg-white/10 text-white hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Interactive Media Stage (Touch/Pointer Swipe + Side Arrows + Double-Tap Empty Space to Close) */}
+      <div
+        data-testid="gallery-swipe-stage"
+        data-stage-backdrop="true"
+        style={{ touchAction: 'pan-y' }}
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerUp={finishStagePointer}
+        onPointerCancel={finishStagePointer}
+        onClick={(e) => {
+          if (justDraggedRef.current) {
+            justDraggedRef.current = false;
+            lastEmptyTapRef.current = null;
+            return;
+          }
+          const target = e.target;
+          if (!(target instanceof HTMLElement) || target.dataset.stageBackdrop !== 'true') {
+            lastEmptyTapRef.current = null;
+            return;
+          }
+          const now = Date.now();
+          const prev = lastEmptyTapRef.current;
+          const isWithinDoubleTapWindow =
+            Boolean(prev) &&
+            now - prev!.time <= 350 &&
+            Math.hypot(e.clientX - prev!.x, e.clientY - prev!.y) <= 44;
+
+          if (e.detail >= 2 || isWithinDoubleTapWindow) {
+            lastEmptyTapRef.current = null;
+            onClose();
+            return;
+          }
+          lastEmptyTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+        }}
+        className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden px-2 sm:px-16 py-2"
+      >
+        {hasPrev && onSelectFile && (
+          <button
+            type="button"
+            data-no-swipe="true"
+            data-testid="gallery-prev-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              goToOffset(-1);
+            }}
+            aria-label={t.prevMedia}
+            className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#131022]/80 hover:bg-[#5423B8] border border-white/15 text-white flex items-center justify-center shadow-lg backdrop-blur-sm transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+        )}
+
+        {hasNext && onSelectFile && (
+          <button
+            type="button"
+            data-no-swipe="true"
+            data-testid="gallery-next-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              goToOffset(1);
+            }}
+            aria-label={t.nextMedia}
+            className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#131022]/80 hover:bg-[#5423B8] border border-white/15 text-white flex items-center justify-center shadow-lg backdrop-blur-sm transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        )}
+
+        <div
+          data-stage-backdrop="true"
+          style={{
+            transform: `translate3d(${dragOffsetX}px, 0, 0)`,
+            transition: isDragging
+              ? 'none'
+              : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease',
+          }}
+          className="w-full h-full flex items-center justify-center motion-reduce:transition-none"
+        >
           {file.category === 'image' ? (
             !imgFailed && activeImgSrc ? (
               <img
+                key={file.id}
                 src={activeImgSrc}
                 alt={file.name}
+                draggable={false}
                 referrerPolicy="no-referrer"
                 onError={() => {
                   if (!useFallbackSrc && staticAssetFallback && staticAssetFallback !== inlineUrl) {
@@ -730,22 +1134,20 @@ export function PreviewModal({
                     setImgFailed(true);
                   }
                 }}
-                className="max-w-full max-h-[65vh] rounded-xl object-contain shadow-sm"
+                className="max-w-full max-h-full rounded-lg object-contain shadow-2xl"
               />
             ) : (
-              <div className="bg-white rounded-2xl p-8 border border-[#E5DCFA] text-center max-w-sm">
-                <ImageOff className="w-12 h-12 text-[#5423B8] mx-auto mb-3" />
-                <p className="text-sm font-bold text-[#1E1B4B] mb-1 break-words">{file.name}</p>
-                <p className="text-xs text-slate-500 mb-4">
-                  {t.previewUnavailableImg}
-                </p>
+              <div className="bg-[#161326] rounded-2xl p-6 sm:p-8 border border-white/12 text-center max-w-sm text-white">
+                <ImageOff className="w-11 h-11 text-[#A78BFA] mx-auto mb-3" />
+                <p className="text-sm font-bold text-white mb-1 break-words">{file.name}</p>
+                <p className="text-xs text-white/65 mb-4">{t.previewUnavailableImg}</p>
                 <button
                   type="button"
                   onClick={() => {
                     setUseFallbackSrc(false);
                     setImgFailed(false);
                   }}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#43189C] cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#6D38DE] cursor-pointer"
                 >
                   {t.retryPreview}
                 </button>
@@ -753,34 +1155,37 @@ export function PreviewModal({
             )
           ) : file.category === 'video' ? (
             <video
+              key={file.id}
               src={inlineUrl}
               controls
               autoPlay
-              className="max-w-full max-h-[65vh] rounded-xl shadow-sm bg-black"
+              playsInline
+              className="max-w-full max-h-full rounded-lg shadow-2xl bg-black"
             />
           ) : file.category === 'audio' ? (
-            <div className="w-full max-w-md bg-white rounded-2xl p-6 border border-[#E5DCFA] text-center space-y-4">
-              <FileIcon className="w-12 h-12 text-[#5423B8] mx-auto" />
-              <p className="text-sm font-semibold text-[#1E1B4B] [overflow-wrap:anywhere]">{file.name}</p>
-              <audio src={inlineUrl} controls className="w-full" />
+            <div className="w-full max-w-md bg-[#161326] rounded-2xl p-6 border border-white/12 text-center space-y-4">
+              <Music className="w-11 h-11 text-[#A78BFA] mx-auto" />
+              <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
+                {file.name}
+              </p>
+              <audio key={file.id} src={inlineUrl} controls className="w-full" />
             </div>
           ) : file.mimeType === 'application/pdf' ? (
             <iframe
+              key={file.id}
               src={inlineUrl}
               title={file.name}
-              className="w-full h-[65vh] rounded-xl border border-[#E5DCFA] bg-white"
+              className="w-full h-full max-w-5xl rounded-xl border border-white/15 bg-white"
             />
           ) : (
-            <div className="bg-white rounded-2xl p-8 border border-[#E5DCFA] text-center max-w-sm">
-              <FileIcon className="w-12 h-12 text-[#5423B8] mx-auto mb-3" />
-              <p className="text-sm font-bold text-[#1E1B4B] mb-1 break-words">{file.name}</p>
-              <p className="text-xs text-slate-500 mb-5">
-                {t.previewUnavailableDoc}
-              </p>
+            <div className="bg-[#161326] rounded-2xl p-6 sm:p-8 border border-white/12 text-center max-w-sm">
+              <FileIcon className="w-11 h-11 text-[#A78BFA] mx-auto mb-3" />
+              <p className="text-sm font-bold text-white mb-1 break-words">{file.name}</p>
+              <p className="text-xs text-white/65 mb-5">{t.previewUnavailableDoc}</p>
               <a
                 href={downloadUrl}
                 download={file.name}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#43189C]"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#6D38DE]"
               >
                 <Download className="w-4 h-4" />
                 <span>{t.downloadFileBtn}</span>
@@ -789,6 +1194,53 @@ export function PreviewModal({
           )}
         </div>
       </div>
+
+      {/* Bottom Floating Dark Glass Filmstrip Dock */}
+      {carouselFiles.length > 0 && (
+        <nav
+          aria-label={t.mediaFilmstripLabel}
+          data-testid="gallery-filmstrip"
+          className="shrink-0 z-20 px-3 sm:px-6 pt-1 pb-3 sm:pb-5 flex justify-center pointer-events-none"
+        >
+          <div className="pointer-events-auto w-fit max-w-[94vw] sm:max-w-3xl rounded-2xl bg-[#120F1F]/80 backdrop-blur-xl border border-white/12 shadow-[0_18px_48px_rgba(0,0,0,0.62)] px-2 sm:px-3 pt-2 pb-1.5 flex flex-col items-center gap-1">
+            <div
+              style={{
+                maskImage:
+                  'linear-gradient(to right, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%)',
+                WebkitMaskImage:
+                  'linear-gradient(to right, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%)',
+              }}
+              className="w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              <div className="w-fit mx-auto flex items-center gap-2 sm:gap-2.5 py-1.5 px-4">
+                {carouselFiles.map((item) => (
+                  <PreviewThumbnailTile
+                    key={item.id}
+                    item={item}
+                    active={item.id === file.id}
+                    videoLabel={t.videoLabel}
+                    onSelect={(selectedItem) => onSelectFile?.(selectedItem)}
+                    buttonRef={(el) => {
+                      thumbRefs.current[item.id] = el;
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-center gap-1.5 max-w-full px-3 text-[11px] text-white/75 tracking-[0.01em] truncate">
+              <span className="truncate max-w-[190px] sm:max-w-[340px] font-medium text-white/90">
+                {file.name}
+              </span>
+              <span aria-hidden="true" className="text-white/40">
+                ·
+              </span>
+              <span className="tabular-nums text-white/60 shrink-0">
+                {safeIndex + 1} / {carouselFiles.length}
+              </span>
+            </div>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

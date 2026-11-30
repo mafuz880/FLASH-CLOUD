@@ -213,6 +213,10 @@ interface Translations {
   retryPreview: string;
   previewUnavailableDoc: string;
   downloadFileBtn: string;
+  prevMedia: string;
+  nextMedia: string;
+  mediaFilmstripLabel: string;
+  videoLabel: string;
 
   // Transfer Folder Modal
   moveOutOfLockerTitle: string;
@@ -498,6 +502,10 @@ const EN: Translations = {
   retryPreview: 'Retry Preview',
   previewUnavailableDoc: 'Preview is unavailable for this file format. Download to open on your device.',
   downloadFileBtn: 'Download File',
+  prevMedia: 'Previous item',
+  nextMedia: 'Next item',
+  mediaFilmstripLabel: 'Folder media strip',
+  videoLabel: 'Video',
 
   moveOutOfLockerTitle: 'Move out of Locker',
   transferToFolderTitle: 'Transfer to Folder',
@@ -760,6 +768,10 @@ const BN: Translations = {
   retryPreview: 'আবার চেষ্টা করুন',
   previewUnavailableDoc: 'এই ফাইল ফরম্যাটের প্রিভিউ দেখানো যাচ্ছে না। দেখতে ফাইলটি ডাউনলোড করুন।',
   downloadFileBtn: 'ফাইল ডাউনলোড করুন',
+  prevMedia: 'আগের ফাইল',
+  nextMedia: 'পরের ফাইল',
+  mediaFilmstripLabel: 'ফোল্ডারের ফাইল তালিকা',
+  videoLabel: 'ভিডিও',
 
   moveOutOfLockerTitle: 'লকার থেকে সরান',
   transferToFolderTitle: 'ফোল্ডারে স্থানান্তর করুন',

@@ -29,14 +29,20 @@ import {
 import type { CloudFile, CloudFolder } from '../types/cloud';
 import { HELPLINE_EMAIL, sendHelplineEmailViaGmail } from '../services/gmailService';
 import {
+  MAX_BATCH_UPLOAD_FILES,
   MAX_UPLOAD_FILE_BYTES,
   SCHEMA_LIMITS,
   buildStorageUrl,
+  computeBatchUploadProgress,
   formatFileSize,
   formatShortDate,
+  mergeUploadQueueFiles,
   validateLockerPin,
 } from '../utils/cloudLogic';
 import {
+  formatBatchCompletedCount,
+  formatQueueOverflowWarning,
+  formatQueueSummary,
   formatSelectedFilesSummary,
   localizeLockerPinError,
   useLanguage,
@@ -47,6 +53,8 @@ interface UploadModalProps {
   folders: CloudFolder[];
   defaultFolderId: string;
   isLockerMode?: boolean;
+  initialFiles?: File[];
+  onConsumeInitialFiles?: () => void;
   onClose: () => void;
   onUploadFiles: (
     files: File[],
@@ -61,6 +69,8 @@ export function UploadModal({
   folders,
   defaultFolderId,
   isLockerMode = false,
+  initialFiles,
+  onConsumeInitialFiles,
   onClose,
   onUploadFiles,
   onCreateFolderInline,
@@ -68,6 +78,9 @@ export function UploadModal({
   const { lang, t } = useLanguage();
   const inputRef = useRef<HTMLInputElement>(null);
   const completedRef = useRef<Set<number>>(new Set());
+  const selectedFilesRef = useRef<File[]>([]);
+  const pendingProgressRef = useRef<Record<number, number>>({});
+  const progressFlushTimerRef = useRef<number | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [targetFolderId, setTargetFolderId] = useState<string>(defaultFolderId);
   const [dragging, setDragging] = useState(false);
@@ -77,12 +90,55 @@ export function UploadModal({
   const [showInlineFolder, setShowInlineFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
+  selectedFilesRef.current = selectedFiles;
+
   const activeFolders = folders.filter(
     (f) => !f.isTrashed && Boolean(f.isLocked) === Boolean(isLockerMode)
   );
 
+  const flushPendingProgress = () => {
+    if (progressFlushTimerRef.current !== null) {
+      window.clearTimeout(progressFlushTimerRef.current);
+      progressFlushTimerRef.current = null;
+    }
+    const patch = pendingProgressRef.current;
+    if (Object.keys(patch).length === 0) return;
+    pendingProgressRef.current = {};
+    setProgressMap((prev) => ({ ...prev, ...patch }));
+  };
+
+  const appendFilesToQueue = (incoming: File[]) => {
+    if (incoming.length === 0) return;
+    const merged = mergeUploadQueueFiles(selectedFilesRef.current, incoming);
+    selectedFilesRef.current = merged.nextFiles;
+    setSelectedFiles(merged.nextFiles);
+
+    const issues: string[] = [];
+    if (merged.oversizedFiles.length > 0) {
+      const names = merged.oversizedFiles.map((f) => f.name).slice(0, 3).join(', ');
+      const suffix = merged.oversizedFiles.length > 3 ? ` +${merged.oversizedFiles.length - 3}` : '';
+      issues.push(
+        lang === 'bn'
+          ? `১০০ MB-এর বেশি হওয়ায় ${merged.oversizedFiles.length}টি ফাইল আপলোড করা যাবে না (${names}${suffix})।`
+          : `Cannot upload ${merged.oversizedFiles.length} file${merged.oversizedFiles.length > 1 ? 's' : ''} over 100 MB (${names}${suffix}).`
+      );
+    }
+    if (merged.overflowCount > 0 && Number.isFinite(MAX_BATCH_UPLOAD_FILES)) {
+      issues.push(
+        formatQueueOverflowWarning(lang, merged.overflowCount, MAX_BATCH_UPLOAD_FILES)
+      );
+    }
+    setErrorMsg(issues.length > 0 ? issues.join(' ') : null);
+  };
+
   React.useEffect(() => {
     if (!open) {
+      if (progressFlushTimerRef.current !== null) {
+        window.clearTimeout(progressFlushTimerRef.current);
+        progressFlushTimerRef.current = null;
+      }
+      pendingProgressRef.current = {};
+      selectedFilesRef.current = [];
       setSelectedFiles([]);
       setProgressMap({});
       setErrorMsg(null);
@@ -106,6 +162,13 @@ export function UploadModal({
     completedRef.current.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, defaultFolderId, isLockerMode]);
+
+  React.useEffect(() => {
+    if (!open || !initialFiles || initialFiles.length === 0 || uploading) return;
+    appendFilesToQueue(initialFiles);
+    onConsumeInitialFiles?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialFiles]);
 
   React.useEffect(() => {
     if (!open || uploading) return;
@@ -133,24 +196,11 @@ export function UploadModal({
 
   if (!open) return null;
 
+  const batchSummary = computeBatchUploadProgress(selectedFiles, progressMap);
+
   const handleFilesAdded = (list: FileList | null) => {
     if (!list || list.length === 0) return;
-    const incoming = Array.from(list);
-    const oversized = incoming.filter((f) => f.size > MAX_UPLOAD_FILE_BYTES);
-    const accepted = incoming.filter((f) => f.size <= MAX_UPLOAD_FILE_BYTES);
-    if (accepted.length > 0) {
-      setSelectedFiles((prev) => [...prev, ...accepted]);
-    }
-    if (oversized.length > 0) {
-      const names = oversized.map((f) => f.name).join(', ');
-      setErrorMsg(
-        lang === 'bn'
-          ? `১০০ MB-এর বেশি হওয়ায় ${oversized.length}টি ফাইল আপলোড করা যাবে না (${names})।`
-          : `Cannot upload ${oversized.length} file${oversized.length > 1 ? 's' : ''} over 100 MB (${names}). Files larger than 100 MB will not be uploaded.`
-      );
-    } else {
-      setErrorMsg(null);
-    }
+    appendFilesToQueue(Array.from(list));
   };
 
   const handleCreateFolder = async () => {
@@ -174,6 +224,7 @@ export function UploadModal({
     setUploading(true);
     setErrorMsg(null);
     completedRef.current.clear();
+    pendingProgressRef.current = {};
     setProgressMap({});
     try {
       let destinationId = targetFolderId;
@@ -187,22 +238,33 @@ export function UploadModal({
       await onUploadFiles(selectedFiles, destinationId, (idx, pct) => {
         if (pct >= 100) {
           completedRef.current.add(idx);
+          pendingProgressRef.current[idx] = 100;
+          flushPendingProgress();
+          return;
         }
-        setProgressMap((prev) => ({ ...prev, [idx]: pct }));
+        pendingProgressRef.current[idx] = pct;
+        if (progressFlushTimerRef.current === null) {
+          progressFlushTimerRef.current = window.setTimeout(flushPendingProgress, 80);
+        }
       });
+      flushPendingProgress();
+      selectedFilesRef.current = [];
       setSelectedFiles([]);
       setProgressMap({});
       completedRef.current.clear();
       onClose();
     } catch (err) {
+      flushPendingProgress();
       // Remove files that already uploaded & saved so retrying only uploads remaining files.
       if (completedRef.current.size > 0) {
         const done = new Set(completedRef.current);
-        setSelectedFiles((prev) => prev.filter((_, idx) => !done.has(idx)));
+        const remaining = selectedFilesRef.current.filter((_, idx) => !done.has(idx));
+        selectedFilesRef.current = remaining;
+        setSelectedFiles(remaining);
         setProgressMap({});
         completedRef.current.clear();
       }
-      setErrorMsg(err instanceof Error ? err.message : 'Upload failed');
+      setErrorMsg(err instanceof Error ? err.message : t.uploadFailed);
     } finally {
       setUploading(false);
     }
@@ -326,7 +388,7 @@ export function UploadModal({
               {t.dropFilesPrompt}
             </p>
             <p className="text-xs text-slate-600 mt-1 mb-1">
-              {t.maxUploadSubtitle}
+              {t.maxBatchSubtitle}
             </p>
             <p className="text-[11px] font-semibold text-amber-700 mb-4">
               {t.maxUploadWarning}
@@ -339,55 +401,155 @@ export function UploadModal({
             </label>
           </div>
 
-          {/* Selected Files Queue */}
+          {/* Queue Summary + Overall Batch Progress + Selected Files Queue */}
           {selectedFiles.length > 0 && (
-            <ul className="max-h-44 overflow-y-auto space-y-2 pr-1">
-              {selectedFiles.map((file, idx) => {
-                const pct = progressMap[idx] ?? 0;
-                return (
-                  <li
-                    key={`${file.name}-${idx}`}
-                    className="rounded-xl border border-[#EDE7FD] bg-[#FAF8FF] px-3 py-2 flex items-center justify-between gap-3"
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] px-3.5 py-2.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    data-testid="upload-queue-summary"
+                    className="text-xs font-bold text-[#1E1B4B] tabular-nums"
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-[#1E1B4B] leading-snug line-clamp-2 [overflow-wrap:anywhere]">
-                        {file.name}
-                      </p>
-                      <p className="text-[11px] text-slate-500 tabular-nums">
-                        {formatFileSize(file.size)}
-                        {uploading
-                          ? pct >= 98 && pct < 100
-                            ? ` · ${t.finalizing}`
-                            : ` · ${pct}%`
-                          : ''}
-                      </p>
-                      {uploading && (
-                        <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#E5DCFA] overflow-hidden">
-                          <div
-                            className="h-full bg-[#5423B8] transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    {!uploading ? (
+                    {formatQueueSummary(
+                      lang,
+                      selectedFiles.length,
+                      formatFileSize(batchSummary.totalBytes)
+                    )}
+                  </span>
+
+                  {!uploading ? (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        aria-label={`Remove ${file.name} from queue`}
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                        onClick={() => inputRef.current?.click()}
+                        className="text-xs font-semibold text-[#5423B8] hover:underline cursor-pointer whitespace-nowrap"
                       >
-                        <X className="w-4 h-4" />
+                        {t.addMoreFilesBtn}
                       </button>
-                    ) : pct >= 100 ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : null}
-                  </li>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectedFilesRef.current = [];
+                          setSelectedFiles([]);
+                          setErrorMsg(null);
+                        }}
+                        className="text-xs font-semibold text-slate-500 hover:text-red-600 cursor-pointer whitespace-nowrap"
+                      >
+                        {t.clearQueueBtn}
+                      </button>
+                    </div>
+                  ) : (
+                    <span
+                      data-testid="upload-batch-progress-label"
+                      className="text-xs font-bold text-[#5423B8] tabular-nums"
+                    >
+                      {formatBatchCompletedCount(
+                        lang,
+                        batchSummary.completedFiles,
+                        batchSummary.totalFiles
+                      )}{' '}
+                      · {batchSummary.overallPercent}%
+                    </span>
+                  )}
+                </div>
+
+                {uploading && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
+                      <span>{t.batchProgressLabel}</span>
+                      <span className="tabular-nums">
+                        {formatFileSize(batchSummary.uploadedBytes)} /{' '}
+                        {formatFileSize(batchSummary.totalBytes)}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-[#E5DCFA] overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#5423B8] to-[#7C3AED] transition-all duration-150"
+                        style={{ width: `${batchSummary.overallPercent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {(() => {
+                const maxRenderedRows = 150;
+                const indexed = selectedFiles.map((file, idx) => ({ file, idx }));
+                const visibleRows =
+                  indexed.length <= maxRenderedRows
+                    ? indexed
+                    : uploading
+                    ? [
+                        ...indexed.filter(({ idx }) => {
+                          const p = progressMap[idx] ?? 0;
+                          return p > 0 && p < 100;
+                        }),
+                        ...indexed.filter(({ idx }) => (progressMap[idx] ?? 0) === 0),
+                        ...indexed.filter(({ idx }) => (progressMap[idx] ?? 0) >= 100),
+                      ].slice(0, maxRenderedRows)
+                    : indexed.slice(0, maxRenderedRows);
+                const hiddenCount = Math.max(0, selectedFiles.length - visibleRows.length);
+
+                return (
+                  <ul className="max-h-52 overflow-y-auto space-y-2 pr-1">
+                    {visibleRows.map(({ file, idx }) => {
+                      const pct = progressMap[idx] ?? 0;
+                      return (
+                        <li
+                          key={`${file.name}-${file.size}-${idx}`}
+                          className="rounded-xl border border-[#EDE7FD] bg-[#FAF8FF] px-3 py-2 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-[#1E1B4B] leading-snug line-clamp-2 [overflow-wrap:anywhere]">
+                              {file.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              {formatFileSize(file.size)}
+                              {uploading
+                                ? pct >= 98 && pct < 100
+                                  ? ` · ${t.finalizing}`
+                                  : ` · ${pct}%`
+                                : ''}
+                            </p>
+                            {uploading && (
+                              <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#E5DCFA] overflow-hidden">
+                                <div
+                                  className="h-full bg-[#5423B8] transition-all"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                          {!uploading ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = selectedFiles.filter((_, i) => i !== idx);
+                                selectedFilesRef.current = next;
+                                setSelectedFiles(next);
+                              }}
+                              aria-label={`Remove ${file.name} from queue`}
+                              className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          ) : pct >= 100 ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                    {hiddenCount > 0 && (
+                      <li className="rounded-xl border border-dashed border-[#DFD5FA] bg-[#FAF8FF] px-3 py-2 text-center text-[11px] font-semibold text-slate-600 tabular-nums">
+                        {lang === 'bn'
+                          ? `আরও ${hiddenCount}টি ফাইল কিউতে রয়েছে`
+                          : `+ ${hiddenCount} more files queued`}
+                      </li>
+                    )}
+                  </ul>
                 );
-              })}
-            </ul>
+              })()}
+            </div>
           )}
 
         </div>

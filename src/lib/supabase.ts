@@ -1,6 +1,8 @@
-import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import {
+  buildOAuthRedirectUrl,
   classifySupabaseTableProbe,
+  isExplicitInvalidSessionError,
   resolveSupabaseClientConfig,
   type SupabaseClientConfigShape,
   type SupabaseClientEnvOverrides,
@@ -131,6 +133,48 @@ export async function getCurrentSupabaseUser(): Promise<User | null> {
   return data.user ?? null;
 }
 
+export async function resolveLiveSupabaseSession(client: SupabaseClient): Promise<{
+  session: Session | null;
+  invalidRefreshToken: boolean;
+}> {
+  try {
+    const { data, error } = await client.auth.getSession();
+    if (error && isExplicitInvalidSessionError(error)) {
+      return { session: null, invalidRefreshToken: true };
+    }
+    const existing = data.session ?? null;
+    if (existing) {
+      const expiresAtMs = (existing.expires_at ?? 0) * 1000;
+      const needsRefresh = expiresAtMs > 0 && expiresAtMs <= Date.now() + 60_000;
+      if (!needsRefresh) {
+        return { session: existing, invalidRefreshToken: false };
+      }
+      const { data: refreshed, error: refreshErr } = await client.auth.refreshSession();
+      if (refreshed.session) {
+        return { session: refreshed.session, invalidRefreshToken: false };
+      }
+      if (refreshErr && isExplicitInvalidSessionError(refreshErr)) {
+        return { session: null, invalidRefreshToken: true };
+      }
+      return { session: existing, invalidRefreshToken: false };
+    }
+
+    const { data: refreshed, error: refreshErr } = await client.auth.refreshSession();
+    if (refreshed.session) {
+      return { session: refreshed.session, invalidRefreshToken: false };
+    }
+    if (refreshErr && isExplicitInvalidSessionError(refreshErr)) {
+      return { session: null, invalidRefreshToken: true };
+    }
+    return { session: null, invalidRefreshToken: false };
+  } catch (err) {
+    return {
+      session: null,
+      invalidRefreshToken: isExplicitInvalidSessionError(err),
+    };
+  }
+}
+
 export function isEmbeddedPreviewFrame(): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -147,7 +191,8 @@ export async function startGoogleOAuthLogin(options?: {
     await ensureSupabaseConfigured();
   }
   const client = requireSupabaseClient();
-  const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const redirectTo =
+    typeof window !== 'undefined' ? buildOAuthRedirectUrl(window.location.origin) : undefined;
   const embedded = isEmbeddedPreviewFrame();
   const { data, error } = await client.auth.signInWithOAuth({
     provider: 'google',

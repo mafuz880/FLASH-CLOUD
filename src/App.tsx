@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckSquare,
+  CloudUpload,
   Download,
   FolderInput,
   FolderPlus,
@@ -50,6 +51,7 @@ import {
   getSupabaseClient,
   getSupabaseConfigStatus,
   isSupabaseReady,
+  resolveLiveSupabaseSession,
   runLiveSupabaseHealthCheck,
   setCachedGmailAccessToken,
   startGoogleOAuthLogin,
@@ -90,6 +92,7 @@ import {
   SCHEMA_LIMITS,
   TELEGRAM_DIRECT_PART_BYTES,
   buildBulkDeletePlan,
+  buildPersistentSessionSnapshot,
   buildStorageUrl,
   categorizeFile,
   collectFolderSubtree,
@@ -97,9 +100,12 @@ import {
   filterAndSearchItems,
   formatSupabaseAuthError,
   generateLockerSalt,
+  hasPendingOAuthCallbackInUrl,
   hashLockerPin,
   isDeveloperAdminEmail,
   isDeveloperPortalUnlockPin,
+  isExplicitInvalidSessionError,
+  parsePersistentSessionSnapshot,
   pruneSelectedIds,
   recordRecentItem,
   resolveRecentItems,
@@ -107,6 +113,7 @@ import {
   toggleIdInSet,
   verifyLockerPin,
   type FormattedSupabaseAuthError,
+  type PersistentSessionSnapshot,
   type RecentItemRef,
 } from './utils/cloudLogic';
 
@@ -114,10 +121,109 @@ const SANDBOX_STORAGE_KEY = 'flash_cloud_sandbox_v1';
 const SANDBOX_ADMIN_STORAGE_KEY = 'flash_cloud_sandbox_admin_v1';
 const RECENT_STORAGE_PREFIX = 'flash_cloud_recent_v1_';
 const OAUTH_PENDING_DRAFT_KEY = 'flash_cloud_pending_oauth_v1';
+const PERSISTENT_SESSION_KEY = 'flash_cloud_session_snapshot_v1';
+const WORKSPACE_CACHE_PREFIX = 'flash_cloud_workspace_v1_';
 
 function isAutostartMode(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('autostart') === '1';
+}
+
+function readBootSessionState(): {
+  snapshot: PersistentSessionSnapshot | null;
+  expired: boolean;
+  pendingOAuth: boolean;
+} {
+  if (typeof window === 'undefined' || isAutostartMode()) {
+    return { snapshot: null, expired: false, pendingOAuth: false };
+  }
+  const pendingOAuth = hasPendingOAuthCallbackInUrl(window.location.search, window.location.hash);
+  try {
+    const raw = window.localStorage.getItem(PERSISTENT_SESSION_KEY);
+    const parsed = parsePersistentSessionSnapshot(raw);
+    if (parsed.expired) {
+      window.localStorage.removeItem(PERSISTENT_SESSION_KEY);
+    }
+    return {
+      snapshot: parsed.snapshot,
+      expired: parsed.expired,
+      pendingOAuth,
+    };
+  } catch {
+    return { snapshot: null, expired: false, pendingOAuth };
+  }
+}
+
+function readCachedWorkspace(uid: string | null): {
+  folders: CloudFolder[];
+  files: CloudFile[];
+} {
+  if (typeof window === 'undefined' || !uid) {
+    return { folders: [], files: [] };
+  }
+  try {
+    const raw = window.localStorage.getItem(`${WORKSPACE_CACHE_PREFIX}${sanitizeId(uid)}`);
+    if (!raw) return { folders: [], files: [] };
+    const parsed = JSON.parse(raw) as {
+      folders?: CloudFolder[];
+      files?: CloudFile[];
+    };
+    return {
+      folders: Array.isArray(parsed.folders)
+        ? parsed.folders.filter((f) => f && !f.isLocked)
+        : [],
+      files: Array.isArray(parsed.files)
+        ? parsed.files.filter((f) => f && !f.isLocked)
+        : [],
+    };
+  } catch {
+    return { folders: [], files: [] };
+  }
+}
+
+function savePersistentSessionSnapshot(
+  nextProfile: UserProfile,
+  nextAuthMeta: { email: string; emailVerified: boolean; photoUrl: string },
+  resetSignedInWindow = false
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    let existingSignedInAtMs: number | undefined;
+    let existingHasLockerPin = false;
+    const existing = parsePersistentSessionSnapshot(
+      window.localStorage.getItem(PERSISTENT_SESSION_KEY)
+    );
+    if (existing.snapshot && existing.snapshot.uid === nextProfile.uid) {
+      if (!resetSignedInWindow) {
+        existingSignedInAtMs = existing.snapshot.signedInAtMs;
+      }
+      existingHasLockerPin = Boolean(existing.snapshot.profile.hasLockerPin);
+    }
+    const snapshot = buildPersistentSessionSnapshot(
+      nextProfile,
+      nextAuthMeta,
+      Date.now(),
+      existingSignedInAtMs
+    );
+    if (!snapshot.profile.hasLockerPin && existingHasLockerPin) {
+      snapshot.profile.hasLockerPin = true;
+    }
+    window.localStorage.setItem(PERSISTENT_SESSION_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota / privacy restrictions
+  }
+}
+
+function clearPersistentSessionStorage(uid?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PERSISTENT_SESSION_KEY);
+    if (uid) {
+      window.localStorage.removeItem(`${WORKSPACE_CACHE_PREFIX}${sanitizeId(uid)}`);
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
 }
 
 function createSandboxSeed(): {
@@ -344,50 +450,74 @@ function createSandboxAdminSeed(): {
 export default function App() {
   const { lang, t } = useLanguage();
   const [autostartActive, setAutostartActive] = useState<boolean>(() => isAutostartMode());
-  const [authReady, setAuthReady] = useState<boolean>(() => isAutostartMode());
-  const [authUid, setAuthUid] = useState<string | null>(null);
+  const [bootState] = useState(() => readBootSessionState());
+  const [authReady, setAuthReady] = useState<boolean>(() => {
+    if (isAutostartMode()) return true;
+    if (bootState.snapshot) return true;
+    return !bootState.pendingOAuth;
+  });
+  const [authUid, setAuthUid] = useState<string | null>(() =>
+    isAutostartMode() ? null : bootState.snapshot?.uid ?? null
+  );
   const [authMeta, setAuthMeta] = useState<{
     email: string;
     emailVerified: boolean;
     photoUrl: string;
-  }>({ email: '', emailVerified: false, photoUrl: '' });
+  }>(() =>
+    !isAutostartMode() && bootState.snapshot
+      ? bootState.snapshot.authMeta
+      : { email: '', emailVerified: false, photoUrl: '' }
+  );
   const [profile, setProfile] = useState<UserProfile | null>(() => {
-    if (!isAutostartMode()) return null;
-    try {
-      const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
-      if (raw) {
-        return (JSON.parse(raw) as { profile: UserProfile }).profile;
+    if (isAutostartMode()) {
+      try {
+        const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
+        if (raw) {
+          return (JSON.parse(raw) as { profile: UserProfile }).profile;
+        }
+      } catch {
+        // fall through
       }
-    } catch {
-      // fall through
+      return createSandboxSeed().profile;
     }
-    return createSandboxSeed().profile;
+    if (bootState.snapshot) {
+      return {
+        ...bootState.snapshot.profile,
+        lockerPinHash: '',
+        lockerPinSalt: '',
+      };
+    }
+    return null;
   });
 
   const [folders, setFolders] = useState<CloudFolder[]>(() => {
-    if (!isAutostartMode()) return [];
-    try {
-      const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
-      if (raw) {
-        return (JSON.parse(raw) as { folders: CloudFolder[] }).folders;
+    if (isAutostartMode()) {
+      try {
+        const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
+        if (raw) {
+          return (JSON.parse(raw) as { folders: CloudFolder[] }).folders;
+        }
+      } catch {
+        // fall through
       }
-    } catch {
-      // fall through
+      return createSandboxSeed().folders;
     }
-    return createSandboxSeed().folders;
+    return bootState.snapshot ? readCachedWorkspace(bootState.snapshot.uid).folders : [];
   });
 
   const [files, setFiles] = useState<CloudFile[]>(() => {
-    if (!isAutostartMode()) return [];
-    try {
-      const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
-      if (raw) {
-        return (JSON.parse(raw) as { files: CloudFile[] }).files;
+    if (isAutostartMode()) {
+      try {
+        const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
+        if (raw) {
+          return (JSON.parse(raw) as { files: CloudFile[] }).files;
+        }
+      } catch {
+        // fall through
       }
-    } catch {
-      // fall through
+      return createSandboxSeed().files;
     }
-    return createSandboxSeed().files;
+    return bootState.snapshot ? readCachedWorkspace(bootState.snapshot.uid).files : [];
   });
 
   const [authError, setAuthError] = useState<string | null>(null);
@@ -455,6 +585,8 @@ export default function App() {
   } | null>(null);
   const [unlockTransferFiles, setUnlockTransferFiles] = useState<CloudFile[]>([]);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [queuedDropFiles, setQueuedDropFiles] = useState<File[]>([]);
+  const [pageDragActive, setPageDragActive] = useState(false);
   const [helplineOpen, setHelplineOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<CloudFile | null>(null);
@@ -487,7 +619,15 @@ export default function App() {
     phone: string;
   } | null>(null);
   const handledAuthUserRef = useRef<string | null>(null);
+  const profileRef = useRef<UserProfile | null>(profile);
+  profileRef.current = profile;
+  const authUidRef = useRef<string | null>(authUid);
+  authUidRef.current = authUid;
+  const authMetaRef = useRef(authMeta);
+  authMetaRef.current = authMeta;
+  const sessionExpiredOnBootRef = useRef<boolean>(bootState.expired);
   const lastEmptyTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const pageDragDepthRef = useRef(0);
 
   // Persist sandbox state if autostart mode is active
   useEffect(() => {
@@ -540,6 +680,28 @@ export default function App() {
 
     let cancelled = false;
     let unsubscribeAuth: (() => void) | null = null;
+    let oauthCallbackTimer: number | null = null;
+
+    const clearToLogin = () => {
+      if (cancelled) return;
+      handledAuthUserRef.current = null;
+      setCachedGmailAccessToken(null);
+      clearPersistentSessionStorage(authUidRef.current);
+      setAuthUid(null);
+      setAuthMeta({ email: '', emailVerified: false, photoUrl: '' });
+      setProfile(null);
+      setFolders([]);
+      setFiles([]);
+      setLockerUnlocked(false);
+      setLockerPinModalOpen(false);
+      setDeveloperPortalOpen(false);
+      setAdminUsers([]);
+      setAdminFolders([]);
+      setAdminFiles([]);
+      setPendingLockerMove(null);
+      setIsSigningIn(false);
+      setAuthReady(true);
+    };
 
     const bootAuth = async () => {
       let client = getSupabaseClient();
@@ -552,6 +714,13 @@ export default function App() {
 
       if (!client) {
         setAuthReady(true);
+        return;
+      }
+
+      if (sessionExpiredOnBootRef.current) {
+        sessionExpiredOnBootRef.current = false;
+        await client.auth.signOut().catch(() => {});
+        clearToLogin();
         return;
       }
 
@@ -595,28 +764,35 @@ export default function App() {
       };
 
       const syncSession = async (
-        session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session']
+        session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session'],
+        event: string
       ) => {
         if (cancelled) return;
         const user = session?.user ?? null;
         if (!user) {
-          handledAuthUserRef.current = null;
-          setCachedGmailAccessToken(null);
-          setAuthUid(null);
-          setAuthMeta({ email: '', emailVerified: false, photoUrl: '' });
-          setProfile(null);
-          setFolders([]);
-          setFiles([]);
-          setLockerUnlocked(false);
-          setLockerPinModalOpen(false);
-          setDeveloperPortalOpen(false);
-          setAdminUsers([]);
-          setAdminFolders([]);
-          setAdminFiles([]);
-          setPendingLockerMove(null);
-          setIsSigningIn(false);
-          setAuthReady(true);
+          if (event === 'SIGNED_OUT') {
+            clearToLogin();
+            return;
+          }
+          const hasPendingOAuth =
+            typeof window !== 'undefined' &&
+            hasPendingOAuthCallbackInUrl(window.location.search, window.location.hash);
+          if (hasPendingOAuth) {
+            return;
+          }
+          // If a valid <30-day cached snapshot is already open, keep the workspace available while offline.
+          if (profileRef.current) {
+            setIsSigningIn(false);
+            setAuthReady(true);
+            return;
+          }
+          clearToLogin();
           return;
+        }
+
+        if (oauthCallbackTimer !== null) {
+          window.clearTimeout(oauthCallbackTimer);
+          oauthCallbackTimer = null;
         }
 
         if (session?.provider_token) {
@@ -624,6 +800,19 @@ export default function App() {
         }
 
         const pending = consumePendingDraft();
+        const isFreshInteractiveLogin = Boolean(pending) || event === 'SIGNED_IN';
+
+        if (!isFreshInteractiveLogin && typeof window !== 'undefined') {
+          const stored = parsePersistentSessionSnapshot(
+            window.localStorage.getItem(PERSISTENT_SESSION_KEY)
+          );
+          if (stored.expired) {
+            await client.auth.signOut().catch(() => {});
+            clearToLogin();
+            return;
+          }
+        }
+
         if (!pending && handledAuthUserRef.current === user.id) {
           setIsSigningIn(false);
           setAuthReady(true);
@@ -650,27 +839,44 @@ export default function App() {
           );
           if (cancelled) return;
           handledAuthUserRef.current = user.id;
-          setAuthMeta({
+          const nextAuthMeta = {
             email: user.email || hydrated.email || '',
             emailVerified: verified,
             photoUrl,
-          });
+          };
+          savePersistentSessionSnapshot(hydrated, nextAuthMeta, isFreshInteractiveLogin);
+          if (
+            typeof window !== 'undefined' &&
+            hasPendingOAuthCallbackInUrl(window.location.search, window.location.hash)
+          ) {
+            const cleanSearchParams = new URLSearchParams(window.location.search);
+            cleanSearchParams.delete('code');
+            cleanSearchParams.delete('state');
+            const nextQuery = cleanSearchParams.toString();
+            const cleanedPath = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}`;
+            window.history.replaceState({}, '', cleanedPath);
+          }
+          setAuthMeta(nextAuthMeta);
           setAuthUid(user.id);
           setProfile(hydrated);
         } catch (err) {
           if (cancelled) return;
-          handledAuthUserRef.current = null;
           if (err instanceof AccountNotFoundError && !pending) {
             await client.auth.signOut().catch(() => {});
-            setAuthUid(null);
-            setProfile(null);
+            clearToLogin();
           } else if (err instanceof UsernameTakenError || err instanceof AccountNotFoundError) {
             setAuthError(err.message);
             setAuthErrorDetail(null);
             await client.auth.signOut().catch(() => {});
-            setAuthUid(null);
-            setProfile(null);
+            clearToLogin();
+          } else if (isExplicitInvalidSessionError(err)) {
+            await client.auth.signOut().catch(() => {});
+            clearToLogin();
+          } else if (profileRef.current?.uid === user.id) {
+            // Preserve active 30-day cached session when profile hydration hits a transient network error.
+            console.warn('Background profile refresh deferred; keeping active session:', err);
           } else {
+            handledAuthUserRef.current = null;
             console.error('Failed to hydrate user profile:', err);
             const formatted = formatSupabaseAuthError(err, {
               origin: typeof window !== 'undefined' ? window.location.origin : '',
@@ -679,7 +885,6 @@ export default function App() {
             });
             setAuthError(formatted.message);
             setAuthErrorDetail(formatted);
-            await client.auth.signOut().catch(() => {});
             setAuthUid(null);
             setProfile(null);
           }
@@ -691,26 +896,111 @@ export default function App() {
         }
       };
 
-      const { data } = await client.auth.getSession();
-      if (cancelled) return;
-      await syncSession(data.session);
-
-      if (cancelled) return;
-      const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
-        void syncSession(session);
+      const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
+        void syncSession(session, event);
       });
       unsubscribeAuth = () => {
         authListener.subscription.unsubscribe();
       };
+
+      const live = await resolveLiveSupabaseSession(client);
+      if (cancelled) return;
+
+      if (live.session) {
+        await syncSession(live.session, 'INITIAL_SESSION');
+        return;
+      }
+
+      if (live.invalidRefreshToken) {
+        await client.auth.signOut().catch(() => {});
+        clearToLogin();
+        return;
+      }
+
+      const pendingOAuth =
+        typeof window !== 'undefined' &&
+        hasPendingOAuthCallbackInUrl(window.location.search, window.location.hash);
+
+      if (pendingOAuth) {
+        oauthCallbackTimer = window.setTimeout(() => {
+          if (!cancelled) {
+            setAuthReady(true);
+          }
+        }, 6000);
+        return;
+      }
+
+      if (profileRef.current) {
+        setAuthReady(true);
+        return;
+      }
+
+      clearToLogin();
     };
 
     void bootAuth();
 
     return () => {
       cancelled = true;
+      if (oauthCallbackTimer !== null) {
+        window.clearTimeout(oauthCallbackTimer);
+      }
       unsubscribeAuth?.();
     };
   }, [autostartActive]);
+
+  // Keep 30-day session snapshot synced with profile updates and cache unlocked workspace items for instant reloads
+  useEffect(() => {
+    if (autostartActive || !authUid || !profile || profile.uid !== authUid) return;
+    savePersistentSessionSnapshot(profile, authMetaRef.current, false);
+  }, [autostartActive, authUid, profile]);
+
+  useEffect(() => {
+    if (autostartActive || !authUid || !profile || dataLoading || dataError) return;
+    try {
+      const safeFolders = folders.filter((f) => !f.isLocked);
+      const safeFiles = files.filter((f) => !f.isLocked);
+      window.localStorage.setItem(
+        `${WORKSPACE_CACHE_PREFIX}${sanitizeId(authUid)}`,
+        JSON.stringify({ folders: safeFolders, files: safeFiles })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [autostartActive, authUid, profile, folders, files, dataLoading, dataError]);
+
+  // Enforce 30-day session expiry when returning to an already-open tab
+  useEffect(() => {
+    if (autostartActive || !authUid) return;
+    const checkExpiry = async () => {
+      const parsed = parsePersistentSessionSnapshot(
+        window.localStorage.getItem(PERSISTENT_SESSION_KEY)
+      );
+      if (parsed.expired) {
+        clearPersistentSessionStorage(authUid);
+        const client = getSupabaseClient();
+        if (client) {
+          await client.auth.signOut().catch(() => {});
+        }
+        handledAuthUserRef.current = null;
+        setAuthUid(null);
+        setProfile(null);
+        setFolders([]);
+        setFiles([]);
+      }
+    };
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void checkExpiry();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [autostartActive, authUid]);
 
   // Subscribe to Supabase PostgreSQL tables once authenticated
   useEffect(() => {
@@ -921,6 +1211,10 @@ export default function App() {
     setSelectionMode(false);
     setSelectedFileIds(new Set());
     setSelectedFolderIds(new Set());
+    setUploadOpen(false);
+    setQueuedDropFiles([]);
+    setPageDragActive(false);
+    pageDragDepthRef.current = 0;
     if (autostartActive) {
       setAutostartActive(false);
       setProfile(null);
@@ -929,14 +1223,20 @@ export default function App() {
       setAuthReady(true);
       return;
     }
+    clearPersistentSessionStorage(authUid);
+    setAuthUid(null);
+    setAuthMeta({ email: '', emailVerified: false, photoUrl: '' });
+    setProfile(null);
+    setFolders([]);
+    setFiles([]);
+    setActiveFolderId('');
+    setActiveSection('files');
+    setSearchQuery('');
     try {
       const client = getSupabaseClient();
       if (client) {
         await client.auth.signOut();
       }
-      setActiveFolderId('');
-      setActiveSection('files');
-      setSearchQuery('');
     } catch (err) {
       console.error('Sign out failed:', err);
     }
@@ -944,7 +1244,10 @@ export default function App() {
 
   // Actions (works identically in Supabase mode or ?autostart=1 test mode)
   const currentUid = profile?.uid || '';
-  const hasLockerPin = Boolean(profile?.lockerPinHash && profile?.lockerPinSalt);
+  const hasLockerPin = Boolean(
+    (profile?.lockerPinHash && profile?.lockerPinSalt) ||
+      (!autostartActive && bootState.snapshot?.uid === currentUid && bootState.snapshot?.profile.hasLockerPin)
+  );
 
   const handleCreateFolder = async (name: string, forceUnlocked = false): Promise<string> => {
     const isLockerTarget = !forceUnlocked && activeSection === 'locker' && lockerUnlocked;
@@ -1040,6 +1343,19 @@ export default function App() {
     const indexed = selected.map((file, index) => ({ file, index }));
     const smallFiles = indexed.filter((entry) => entry.file.size <= TELEGRAM_DIRECT_PART_BYTES);
     const largeFiles = indexed.filter((entry) => entry.file.size > TELEGRAM_DIRECT_PART_BYTES);
+    const failures: Array<{ index: number; name: string; message: string }> = [];
+
+    const runIsolatedUpload = async (file: File, index: number) => {
+      try {
+        await processSingleUpload(file, index);
+      } catch (err) {
+        failures.push({
+          index,
+          name: file.name,
+          message: err instanceof Error ? err.message : 'Upload failed',
+        });
+      }
+    };
 
     // Upload multiple small single-part files concurrently (up to 3 workers) for faster multi-file drops.
     if (smallFiles.length > 0) {
@@ -1050,18 +1366,30 @@ export default function App() {
           while (cursor < smallFiles.length) {
             const current = smallFiles[cursor];
             cursor += 1;
-            await processSingleUpload(current.file, current.index);
+            await runIsolatedUpload(current.file, current.index);
           }
         })
       );
     }
 
-    // Multi-part chunked files (> 4 MB up to 100 MB) run 4 parallel chunk workers internally per file.
+    // Multi-part chunked files (> 4 MB up to 100 MB) run 3–4 parallel chunk workers internally per file.
     for (const entry of largeFiles) {
-      await processSingleUpload(entry.file, entry.index);
+      await runIsolatedUpload(entry.file, entry.index);
     }
 
     setUploadNotice(lastWarning);
+
+    if (failures.length > 0) {
+      const first = failures[0];
+      if (failures.length === selected.length && failures.length === 1) {
+        throw new Error(first.message);
+      }
+      throw new Error(
+        lang === 'bn'
+          ? `${failures.length}টি ফাইল আপলোড হয়নি (${first.name}: ${first.message})। সম্পন্ন ফাইলগুলো সেভ হয়েছে — বাকিগুলো আবার আপলোড করুন।`
+          : `${failures.length} of ${selected.length} files failed (${first.name}: ${first.message}). Completed files are saved — retry the remaining files below.`
+      );
+    }
   };
 
   const handleToggleFavorite = async (kind: 'folder' | 'file', id: string, current: boolean) => {
@@ -1322,6 +1650,9 @@ export default function App() {
       setActiveSection('files');
       setActiveFolderId('');
       setSearchQuery('');
+      setQueuedDropFiles([]);
+      setPageDragActive(false);
+      pageDragDepthRef.current = 0;
     }
   };
 
@@ -1407,10 +1738,13 @@ export default function App() {
       return true;
     }
 
+    if (!profile?.lockerPinHash || !profile?.lockerPinSalt) {
+      throw new Error(t.unableToVerifyPin);
+    }
     const ok = await verifyLockerPin(
       pin,
-      profile?.lockerPinSalt || '',
-      profile?.lockerPinHash || ''
+      profile.lockerPinSalt,
+      profile.lockerPinHash
     );
     if (!ok) {
       return false;
@@ -1924,8 +2258,107 @@ export default function App() {
     lastEmptyTapRef.current = { time: now, x: e.clientX, y: e.clientY };
   };
 
+  const canAcceptPageFileDrop =
+    Boolean(profile) &&
+    !(profile.isBanned && !isDeveloperAdminEmail(profile.email)) &&
+    !developerPortalOpen &&
+    !(activeSection === 'locker' && !lockerUnlocked) &&
+    !uploadOpen &&
+    !helplineOpen &&
+    !previewFile &&
+    !newFolderOpen &&
+    !renameTarget &&
+    transferTargets.length === 0 &&
+    unlockTransferFiles.length === 0 &&
+    !lockerPinModalOpen &&
+    !confirmState;
+
+  useEffect(() => {
+    if (!canAcceptPageFileDrop && pageDragActive) {
+      pageDragDepthRef.current = 0;
+      setPageDragActive(false);
+    }
+  }, [canAcceptPageFileDrop, pageDragActive]);
+
+  useEffect(() => {
+    const resetDragState = () => {
+      pageDragDepthRef.current = 0;
+      setPageDragActive(false);
+    };
+    window.addEventListener('blur', resetDragState);
+    window.addEventListener('dragend', resetDragState);
+    return () => {
+      window.removeEventListener('blur', resetDragState);
+      window.removeEventListener('dragend', resetDragState);
+    };
+  }, []);
+
+  const isExternalFileDrag = (e: React.DragEvent<HTMLElement>): boolean =>
+    Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files'));
+
+  const handlePageDragEnter = (e: React.DragEvent<HTMLElement>) => {
+    if (!canAcceptPageFileDrop || !isExternalFileDrag(e)) return;
+    e.preventDefault();
+    pageDragDepthRef.current += 1;
+    setPageDragActive(true);
+  };
+
+  const handlePageDragOver = (e: React.DragEvent<HTMLElement>) => {
+    if (!canAcceptPageFileDrop || !isExternalFileDrag(e)) return;
+    e.preventDefault();
+    if (!pageDragActive) {
+      setPageDragActive(true);
+    }
+  };
+
+  const handlePageDragLeave = (e: React.DragEvent<HTMLElement>) => {
+    if (!canAcceptPageFileDrop) return;
+    e.preventDefault();
+    pageDragDepthRef.current = Math.max(0, pageDragDepthRef.current - 1);
+    if (pageDragDepthRef.current === 0) {
+      setPageDragActive(false);
+    }
+  };
+
+  const handlePageDrop = (e: React.DragEvent<HTMLElement>) => {
+    pageDragDepthRef.current = 0;
+    setPageDragActive(false);
+    if (!canAcceptPageFileDrop || !isExternalFileDrag(e)) return;
+    e.preventDefault();
+    const dropped = Array.from(e.dataTransfer.files || []);
+    if (dropped.length === 0) return;
+    setQueuedDropFiles(dropped);
+    setUploadOpen(true);
+  };
+
   return (
-    <div className="min-h-screen w-full bg-white text-[#1E1B4B] flex">
+    <div
+      onDragEnter={handlePageDragEnter}
+      onDragOver={handlePageDragOver}
+      onDragLeave={handlePageDragLeave}
+      onDrop={handlePageDrop}
+      className="min-h-screen w-full bg-white text-[#1E1B4B] flex relative"
+    >
+      {pageDragActive && (
+        <div
+          data-testid="page-drop-overlay"
+          className="fixed inset-0 z-40 pointer-events-none bg-[#5423B8]/12 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="max-w-md w-full rounded-3xl border-2 border-dashed border-[#5423B8] bg-white/95 px-6 py-8 text-center shadow-[0_24px_64px_rgba(84,35,184,0.22)]">
+            <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto mb-3">
+              <CloudUpload className="w-7 h-7" />
+            </div>
+            <h2 className="text-base font-bold text-[#1E1B4B] mb-1">
+              {t.pageDropTitle}
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {activeSection === 'locker' && lockerUnlocked
+                ? t.pageDropSubtitleLocker
+                : t.pageDropSubtitleCloud}
+            </p>
+          </div>
+        </div>
+      )}
       {/* Left Navigation Sidebar */}
       <Sidebar
         activeSection={activeSection}
@@ -2582,7 +3015,12 @@ export default function App() {
             ? activeFolderId
             : ''
         }
-        onClose={() => setUploadOpen(false)}
+        initialFiles={queuedDropFiles}
+        onConsumeInitialFiles={() => setQueuedDropFiles([])}
+        onClose={() => {
+          setUploadOpen(false);
+          setQueuedDropFiles([]);
+        }}
         onUploadFiles={handleUploadFiles}
         onCreateFolderInline={(name) => handleCreateFolder(name, false)}
       />

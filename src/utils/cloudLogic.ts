@@ -530,7 +530,8 @@ export function buildGalleryThumbnailUrl(file: CloudFile): string {
   return buildStorageUrl(file, false);
 }
 
-export const MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per file (Telegram chunked storage)
+export const MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per single file (Telegram chunked storage)
+export const MAX_BATCH_UPLOAD_FILES = Number.POSITIVE_INFINITY; // Unlimited files and unlimited combined size per batch
 export const UPLOAD_CHUNK_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB per chunk (disk session fallback)
 export const TELEGRAM_DIRECT_PART_BYTES = 4 * 1000 * 1000; // 4 MB decimal per serverless chunk (safely under 4.5 MB Vercel cap)
 export const TELEGRAM_LARGE_PART_BYTES = 20 * 1000 * 1000; // 20 MB decimal per Node chunk (safely under 20 MiB Telegram getFile cap)
@@ -1653,15 +1654,24 @@ export function formatSupabaseAuthError(
     };
   }
 
-  if (lower.includes('redirect') && (lower.includes('not allowed') || lower.includes('invalid'))) {
+  if (
+    lower.includes('pkce') ||
+    lower.includes('code verifier') ||
+    lower.includes('both auth code') ||
+    lower.includes('bad_oauth_state') ||
+    (lower.includes('redirect') && (lower.includes('not allowed') || lower.includes('invalid')))
+  ) {
+    const exactOrigin = origin ? `${origin}/` : '';
+    const wildcardOrigin = origin ? `${origin}/**` : '';
     return {
       code: 'supabase/redirect-url-not-allowed',
       message: origin
-        ? `Redirect URL "${origin}" is not in your Supabase Redirect URLs allowlist.`
+        ? `Google Sign-In redirect for "${origin}" is not allowlisted in Supabase yet (which can send users back to an old Site URL such as Vercel).`
         : 'This domain is not in your Supabase Redirect URLs allowlist.',
-      setupHint:
-        'Open Supabase Dashboard -> Authentication -> URL Configuration -> Redirect URLs and add this site URL.',
-      currentOrigin: origin || undefined,
+      setupHint: origin
+        ? `Open Supabase Dashboard -> Authentication -> URL Configuration: set Site URL to "${origin}" and add "${wildcardOrigin}" and "${exactOrigin}" under Redirect URLs.`
+        : 'Open Supabase Dashboard -> Authentication -> URL Configuration and update Site URL and Redirect URLs to match this domain.',
+      currentOrigin: wildcardOrigin || origin || undefined,
     };
   }
 
@@ -1746,4 +1756,306 @@ export function buildBulkDeletePlan(
   const standaloneFilesToDelete = selectedFiles.filter((file) => !coveredFileIds.has(file.id));
   return { foldersToDelete, standaloneFilesToDelete };
 }
+
+export interface MergeUploadQueueResult {
+  nextFiles: File[];
+  addedCount: number;
+  oversizedFiles: File[];
+  skippedDuplicateCount: number;
+  overflowCount: number;
+}
+
+export function mergeUploadQueueFiles(
+  existing: readonly File[],
+  incoming: readonly File[],
+  maxFiles = MAX_BATCH_UPLOAD_FILES,
+  maxFileBytes = MAX_UPLOAD_FILE_BYTES
+): MergeUploadQueueResult {
+  const nextFiles = [...existing];
+  const seenKeys = new Set(
+    existing.map((f) => `${f.name}::${f.size}::${f.lastModified}`)
+  );
+  const oversizedFiles: File[] = [];
+  let addedCount = 0;
+  let skippedDuplicateCount = 0;
+  let overflowCount = 0;
+
+  for (const file of incoming) {
+    if (file.size > maxFileBytes) {
+      oversizedFiles.push(file);
+      continue;
+    }
+    const key = `${file.name}::${file.size}::${file.lastModified}`;
+    if (seenKeys.has(key)) {
+      skippedDuplicateCount += 1;
+      continue;
+    }
+    if (Number.isFinite(maxFiles) && nextFiles.length >= maxFiles) {
+      overflowCount += 1;
+      continue;
+    }
+    seenKeys.add(key);
+    nextFiles.push(file);
+    addedCount += 1;
+  }
+
+  return {
+    nextFiles,
+    addedCount,
+    oversizedFiles,
+    skippedDuplicateCount,
+    overflowCount,
+  };
+}
+
+export interface BatchUploadProgressSummary {
+  totalFiles: number;
+  completedFiles: number;
+  totalBytes: number;
+  uploadedBytes: number;
+  overallPercent: number;
+}
+
+export function computeBatchUploadProgress(
+  files: readonly Pick<File, 'size'>[],
+  progressMap: Readonly<Record<number, number>>
+): BatchUploadProgressSummary {
+  const totalFiles = files.length;
+  if (totalFiles === 0) {
+    return {
+      totalFiles: 0,
+      completedFiles: 0,
+      totalBytes: 0,
+      uploadedBytes: 0,
+      overallPercent: 0,
+    };
+  }
+
+  let completedFiles = 0;
+  let totalBytes = 0;
+  let uploadedBytes = 0;
+  let pctSum = 0;
+
+  for (let i = 0; i < totalFiles; i += 1) {
+    const size = Math.max(0, Number(files[i].size) || 0);
+    const rawPct = progressMap[i] ?? 0;
+    const pct = Number.isFinite(rawPct) ? Math.min(100, Math.max(0, rawPct)) : 0;
+    if (pct >= 100) {
+      completedFiles += 1;
+    }
+    totalBytes += size;
+    uploadedBytes += size * (pct / 100);
+    pctSum += pct;
+  }
+
+  const overallPercent =
+    totalBytes > 0
+      ? Math.min(100, Math.max(0, Math.round((uploadedBytes / totalBytes) * 100)))
+      : Math.min(100, Math.max(0, Math.round(pctSum / totalFiles)));
+
+  return {
+    totalFiles,
+    completedFiles,
+    totalBytes: totalBytes,
+    uploadedBytes: Math.round(uploadedBytes),
+    overallPercent,
+  };
+}
+
+export const PERSISTENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days automatic sign-in
+
+export interface PersistentSessionSnapshot {
+  version: 1;
+  uid: string;
+  profile: {
+    uid: string;
+    username: string;
+    usernameKey?: string;
+    email: string;
+    phone: string;
+    photoURL: string;
+    isBanned?: boolean;
+    bannedAt?: string;
+    createdAtMs?: number;
+    updatedAtMs?: number;
+    hasLockerPin?: boolean;
+  };
+  authMeta: {
+    email: string;
+    emailVerified: boolean;
+    photoUrl: string;
+  };
+  signedInAtMs: number;
+  expiresAtMs: number;
+}
+
+export function buildPersistentSessionSnapshot(
+  profile: UserProfile,
+  authMeta: { email: string; emailVerified: boolean; photoUrl: string },
+  nowMs = Date.now(),
+  existingSignedInAtMs?: number
+): PersistentSessionSnapshot {
+  const validExisting =
+    typeof existingSignedInAtMs === 'number' &&
+    Number.isFinite(existingSignedInAtMs) &&
+    existingSignedInAtMs > 0 &&
+    existingSignedInAtMs <= nowMs &&
+    nowMs - existingSignedInAtMs < PERSISTENT_SESSION_TTL_MS;
+
+  const signedInAtMs = validExisting ? existingSignedInAtMs : nowMs;
+  // Never persist Private Locker PIN hashes/salts or OAuth tokens in custom client caches.
+  return {
+    version: 1,
+    uid: profile.uid,
+    profile: {
+      uid: profile.uid,
+      username: profile.username,
+      usernameKey: profile.usernameKey,
+      email: profile.email,
+      phone: profile.phone,
+      photoURL: profile.photoURL || authMeta.photoUrl || '',
+      isBanned: Boolean(profile.isBanned),
+      bannedAt: profile.bannedAt || '',
+      createdAtMs: profile.createdAtMs,
+      updatedAtMs: profile.updatedAtMs,
+      hasLockerPin: Boolean(profile.lockerPinHash && profile.lockerPinSalt),
+    },
+    authMeta: {
+      email: authMeta.email || profile.email || '',
+      emailVerified: Boolean(authMeta.emailVerified),
+      photoUrl: authMeta.photoUrl || profile.photoURL || '',
+    },
+    signedInAtMs,
+    expiresAtMs: signedInAtMs + PERSISTENT_SESSION_TTL_MS,
+  };
+}
+
+export function parsePersistentSessionSnapshot(
+  raw: string | null | undefined,
+  nowMs = Date.now()
+): { snapshot: PersistentSessionSnapshot | null; expired: boolean } {
+  if (!raw || typeof raw !== 'string') {
+    return { snapshot: null, expired: false };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistentSessionSnapshot>;
+    if (
+      !parsed ||
+      parsed.version !== 1 ||
+      typeof parsed.uid !== 'string' ||
+      !parsed.uid.trim() ||
+      !parsed.profile ||
+      parsed.profile.uid !== parsed.uid ||
+      typeof parsed.signedInAtMs !== 'number' ||
+      !Number.isFinite(parsed.signedInAtMs) ||
+      typeof parsed.expiresAtMs !== 'number' ||
+      !Number.isFinite(parsed.expiresAtMs)
+    ) {
+      return { snapshot: null, expired: false };
+    }
+
+    if (nowMs >= parsed.expiresAtMs) {
+      return { snapshot: null, expired: true };
+    }
+
+    return {
+      snapshot: {
+        version: 1,
+        uid: parsed.uid,
+        profile: {
+          uid: parsed.profile.uid,
+          username: String(parsed.profile.username || ''),
+          usernameKey:
+            typeof parsed.profile.usernameKey === 'string'
+              ? parsed.profile.usernameKey
+              : undefined,
+          email: String(parsed.profile.email || ''),
+          phone: String(parsed.profile.phone || ''),
+          photoURL: String(parsed.profile.photoURL || ''),
+          isBanned: Boolean(parsed.profile.isBanned),
+          bannedAt: typeof parsed.profile.bannedAt === 'string' ? parsed.profile.bannedAt : '',
+          createdAtMs:
+            typeof parsed.profile.createdAtMs === 'number' ? parsed.profile.createdAtMs : undefined,
+          updatedAtMs:
+            typeof parsed.profile.updatedAtMs === 'number' ? parsed.profile.updatedAtMs : undefined,
+          hasLockerPin: Boolean(parsed.profile.hasLockerPin),
+        },
+        authMeta: {
+          email: String(parsed.authMeta?.email || parsed.profile.email || ''),
+          emailVerified: Boolean(parsed.authMeta?.emailVerified),
+          photoUrl: String(parsed.authMeta?.photoUrl || parsed.profile.photoURL || ''),
+        },
+        signedInAtMs: parsed.signedInAtMs,
+        expiresAtMs: parsed.expiresAtMs,
+      },
+      expired: false,
+    };
+  } catch {
+    return { snapshot: null, expired: false };
+  }
+}
+
+export function isExplicitInvalidSessionError(error: unknown): boolean {
+  if (!error) return false;
+  const name =
+    error instanceof Error ? error.name : String((error as { name?: unknown }).name || '');
+  if (name === 'AccountNotFoundError' || name === 'UsernameTakenError') {
+    return true;
+  }
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message || '')
+      : String(error);
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const combined = `${code} ${message}`.toLowerCase();
+
+  return (
+    combined.includes('invalid_grant') ||
+    combined.includes('refresh_token_not_found') ||
+    combined.includes('invalid refresh token') ||
+    combined.includes('refresh token not found') ||
+    combined.includes('session_not_found') ||
+    combined.includes('user_not_found') ||
+    combined.includes('user from sub claim in jwt does not exist')
+  );
+}
+
+export function hasPendingOAuthCallbackInUrl(search: string, hash: string): boolean {
+  const cleanSearch = search.startsWith('?') ? search.slice(1) : search;
+  const searchParams = new URLSearchParams(cleanSearch);
+  if (searchParams.has('error') || searchParams.has('error_description')) {
+    return false;
+  }
+  if (searchParams.has('code')) {
+    return true;
+  }
+  const cleanHash = hash.startsWith('#') ? hash.slice(1) : hash;
+  const hashParams = new URLSearchParams(cleanHash);
+  if (hashParams.has('error') || hashParams.has('error_description')) {
+    return false;
+  }
+  return hashParams.has('access_token') || hashParams.has('refresh_token');
+}
+
+export function buildOAuthRedirectUrl(originInput?: string | null): string | undefined {
+  const raw = typeof originInput === 'string' ? originInput.trim() : '';
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return undefined;
+    }
+    return `${parsed.origin}/`;
+  } catch {
+    return undefined;
+  }
+}
+
+
+
 

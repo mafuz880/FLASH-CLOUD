@@ -200,6 +200,13 @@ interface Translations {
   chooseOneFileError: string;
   couldNotCreateFolder: string;
   uploadFailed: string;
+  addMoreFilesBtn: string;
+  clearQueueBtn: string;
+  batchProgressLabel: string;
+  pageDropTitle: string;
+  pageDropSubtitleLocker: string;
+  pageDropSubtitleCloud: string;
+  maxBatchSubtitle: string;
 
   // Preview Modal
   previewUnavailableImg: string;
@@ -325,7 +332,7 @@ const EN: Translations = {
   highlight3Title: '03. Safe Trash & Helpline',
   highlight3Desc: 'Deleted files move to Trash for recovery first, backed by direct Helpline support.',
   welcomeBack: 'Welcome back',
-  welcomeBackSub: 'Sign in with the Gmail linked to your Flash Cloud vault.',
+  welcomeBackSub: 'Sign in once with your Gmail — stays signed in automatically for 30 days.',
   createAccountTitle: 'Create your vault account',
   createAccountSub: 'Set a unique username and phone number, then verify once with Gmail.',
   usernameLabel: 'Username',
@@ -471,14 +478,21 @@ const EN: Translations = {
   newFolderPlaceholder: 'Enter new folder name...',
   lockerVaultRoot: 'Locker Vault (Root)',
   dropFilesPrompt: 'Drop photos, videos, or documents here',
-  maxUploadSubtitle: 'Max 100 MB per file · Photos and videos appear in Gallery',
-  maxUploadWarning: 'Files larger than 100 MB will not be uploaded.',
+  maxUploadSubtitle: 'Max 100 MB per file · Unlimited total size',
+  maxUploadWarning: 'Files up to 100 MB are queued automatically; files over 100 MB are skipped.',
   chooseFilesBtn: 'Choose Files',
   finalizing: 'Finalizing...',
   uploadingLabel: 'Uploading...',
   chooseOneFileError: 'Please choose at least one file to upload.',
   couldNotCreateFolder: 'Could not create folder',
   uploadFailed: 'Upload failed',
+  addMoreFilesBtn: 'Add More',
+  clearQueueBtn: 'Clear All',
+  batchProgressLabel: 'Overall Batch Progress',
+  pageDropTitle: 'Drop any number of files anywhere to upload',
+  pageDropSubtitleLocker: 'Dropped files will open inside your Private Locker upload queue',
+  pageDropSubtitleCloud: 'Dropped files will open directly in the Flash Cloud upload queue',
+  maxBatchSubtitle: '100 MB per file · Unlimited total size & file count',
 
   previewUnavailableImg: 'Could not load the image preview right now.',
   retryPreview: 'Retry Preview',
@@ -589,7 +603,7 @@ const BN: Translations = {
   highlight3Title: '০৩. নিরাপদ ট্র্যাশ ও হেল্পলাইন',
   highlight3Desc: 'ভুল করে মুছে ফেলা ফাইল ট্র্যাশ থেকে ফিরিয়ে আনুন, সাথে সরাসরি হেল্পলাইন সহায়তা।',
   welcomeBack: 'স্বাগতম',
-  welcomeBackSub: 'আপনার ফ্ল্যাশ ক্লাউড অ্যাকাউন্টের সাথে যুক্ত Gmail দিয়ে প্রবেশ করুন।',
+  welcomeBackSub: 'একবার Gmail দিয়ে লগ ইন করলেই ৩০ দিন পর্যন্ত স্বয়ংক্রিয়ভাবে লগ ইন থাকবে।',
   createAccountTitle: 'নতুন ভল্ট অ্যাকাউন্ট খুলুন',
   createAccountSub: 'একটি ইউনিক ইউজারনেম ও ফোন নম্বর দিন, এরপর Gmail দিয়ে যাচাই সম্পন্ন করুন।',
   usernameLabel: 'ইউজারনেম',
@@ -726,14 +740,21 @@ const BN: Translations = {
   newFolderPlaceholder: 'নতুন ফোল্ডারের নাম লিখুন...',
   lockerVaultRoot: 'লকার ভল্ট (মূল)',
   dropFilesPrompt: 'ছবি, ভিডিও বা ডকুমেন্ট এখানে ছাড়ুন',
-  maxUploadSubtitle: 'প্রতি ফাইল সর্বোচ্চ ১০০ MB · ছবি ও ভিডিও গ্যালারিতে দেখাবে',
-  maxUploadWarning: '১০০ MB-এর বেশি বড় ফাইল আপলোড করা হবে না।',
+  maxUploadSubtitle: 'প্রতি ফাইল সর্বোচ্চ ১০০ MB · মোট সাইজ আনলিমিটেড',
+  maxUploadWarning: '১০০ MB পর্যন্ত ফাইলগুলো অটোমেটিক কিউতে যোগ হবে; ১০০ MB-এর বড় ফাইলগুলো বাদ দেওয়া হবে।',
   chooseFilesBtn: 'ফাইল বাছাই করুন',
   finalizing: 'সম্পন্ন হচ্ছে...',
   uploadingLabel: 'আপলোড হচ্ছে...',
   chooseOneFileError: 'আপলোডের জন্য অন্তত একটি ফাইল বাছাই করুন।',
   couldNotCreateFolder: 'ফোল্ডার তৈরি করা যায়নি',
   uploadFailed: 'আপলোড ব্যর্থ হয়েছে',
+  addMoreFilesBtn: 'আরও যোগ করুন',
+  clearQueueBtn: 'সব মুছুন',
+  batchProgressLabel: 'সামগ্রিক আপলোড অগ্রগতি',
+  pageDropTitle: 'আপলোড করতে যেকোনো জায়গায় যত খুশি ফাইল ছাড়ুন',
+  pageDropSubtitleLocker: 'ফাইলগুলো আপনার প্রাইভেট লকার আপলোড তালিকায় যোগ হবে',
+  pageDropSubtitleCloud: 'ফাইলগুলো সরাসরি ফ্ল্যাশ ক্লাউড আপলোড তালিকায় খুলে যাবে',
+  maxBatchSubtitle: 'প্রতি ফাইল সর্বোচ্চ ১০০ MB · মোট সাইজ ও ফাইল সংখ্যা আনলিমিটেড',
 
   previewUnavailableImg: 'এই মুহূর্তে ছবির প্রিভিউ লোড করা যায়নি।',
   retryPreview: 'আবার চেষ্টা করুন',
@@ -1115,5 +1136,38 @@ export function formatBulkLockerContext(
     ? `Enter your 6-character Locker PIN to transfer ${count} selected items to Private Locker.`
     : `Enter your 6-character Locker PIN to transfer ${count} selected items out of Private Locker.`;
 }
+
+export function formatQueueSummary(
+  lang: AppLanguage,
+  count: number,
+  totalSizeLabel: string
+): string {
+  return lang === 'bn'
+    ? `${count}টি ফাইল · মোট ${totalSizeLabel}`
+    : `${count} ${count === 1 ? 'file' : 'files'} · ${totalSizeLabel}`;
+}
+
+export function formatBatchCompletedCount(
+  lang: AppLanguage,
+  completed: number,
+  total: number
+): string {
+  return lang === 'bn'
+    ? `${completed} / ${total}টি সম্পন্ন`
+    : `${completed} / ${total} uploaded`;
+}
+
+export function formatQueueOverflowWarning(
+  lang: AppLanguage,
+  overflowCount: number,
+  maxFiles: number
+): string {
+  return lang === 'bn'
+    ? `একসাথে সর্বোচ্চ ${maxFiles}টি ফাইল আপলোড করা যায় — অতিরিক্ত ${overflowCount}টি ফাইল যোগ করা হয়নি।`
+    : `Maximum ${maxFiles} files can be uploaded per batch — ${overflowCount} extra ${
+        overflowCount === 1 ? 'file was' : 'files were'
+      } skipped.`;
+}
+
 
 

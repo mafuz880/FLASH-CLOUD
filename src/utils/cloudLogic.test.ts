@@ -1008,7 +1008,7 @@ test('buildStorageUrl uses Supabase signedUrl when present and resolves Supabase
     { origin: 'https://flashcloud-lake.vercel.app' }
   );
   assert.equal(redirectErr.code, 'supabase/redirect-url-not-allowed');
-  assert.equal(redirectErr.currentOrigin, 'https://flashcloud-lake.vercel.app');
+  assert.equal(redirectErr.currentOrigin, 'https://flashcloud-lake.vercel.app/**');
   assert.ok(redirectErr.setupHint);
 
   // Handles Vercel Supabase integration aliases, quoted values, and publishable keys
@@ -1107,6 +1107,136 @@ test('toggleIdInSet, pruneSelectedIds, and buildBulkDeletePlan handle multi-sele
     ['standalone_file']
   );
 });
+
+test('mergeUploadQueueFiles allows unlimited batch count and unlimited total size while enforcing 100 MB per-file limit', async () => {
+  const {
+    MAX_BATCH_UPLOAD_FILES,
+    MAX_UPLOAD_FILE_BYTES,
+    mergeUploadQueueFiles,
+    computeBatchUploadProgress,
+  } = await import('./cloudLogic.ts');
+
+  assert.equal(MAX_BATCH_UPLOAD_FILES, Number.POSITIVE_INFINITY);
+
+  const makeMockFile = (name: string, size: number, lastModified = 1000) =>
+    ({ name, size, lastModified } as unknown as File);
+
+  const initial = [makeMockFile('photo-1.jpg', 50 * 1024 * 1024, 1)];
+  const incoming = [
+    makeMockFile('photo-1.jpg', 50 * 1024 * 1024, 1), // duplicate
+    makeMockFile('too-big.iso', MAX_UPLOAD_FILE_BYTES + 1, 2), // > 100 MB skipped
+    ...Array.from({ length: 260 }, (_, idx) =>
+      makeMockFile(`batch-${idx}.bin`, 20 * 1024 * 1024, idx + 10)
+    ),
+  ];
+
+  const merged = mergeUploadQueueFiles(initial, incoming);
+  assert.equal(merged.nextFiles.length, 261);
+  assert.equal(merged.addedCount, 260);
+  assert.equal(merged.skippedDuplicateCount, 1);
+  assert.equal(merged.oversizedFiles.length, 1);
+  assert.equal(merged.overflowCount, 0);
+
+  // Combined batch exceeds 5 GiB even though each individual file is <= 100 MB
+  const progress = computeBatchUploadProgress(merged.nextFiles, { 0: 100, 1: 50 });
+  assert.equal(progress.totalFiles, 261);
+  assert.equal(progress.completedFiles, 1);
+  assert.ok(progress.totalBytes > 5 * 1024 * 1024 * 1024);
+  assert.equal(progress.uploadedBytes, 60 * 1024 * 1024);
+
+  // Explicit finite override remains respected if passed
+  const capped = mergeUploadQueueFiles([], incoming.slice(2, 10), 3);
+  assert.equal(capped.nextFiles.length, 3);
+  assert.equal(capped.overflowCount, 5);
+});
+
+test('30-day persistent session snapshots strip PIN secrets, expire after 30 days, and classify invalid tokens vs network errors', async () => {
+  const {
+    PERSISTENT_SESSION_TTL_MS,
+    buildPersistentSessionSnapshot,
+    parsePersistentSessionSnapshot,
+    isExplicitInvalidSessionError,
+    hasPendingOAuthCallbackInUrl,
+  } = await import('./cloudLogic.ts');
+
+  assert.equal(PERSISTENT_SESSION_TTL_MS, 30 * 24 * 60 * 60 * 1000);
+
+  const loginTime = 1_700_000_000_000;
+  const snapshot = buildPersistentSessionSnapshot(
+    {
+      uid: 'user_abc',
+      username: 'Hunter',
+      email: 'hunter@gmail.com',
+      phone: '+8801711',
+      photoURL: 'https://example.com/p.jpg',
+      lockerPinHash: 'secret_hash_should_not_persist',
+      lockerPinSalt: 'secret_salt_should_not_persist',
+    },
+    { email: 'hunter@gmail.com', emailVerified: true, photoUrl: 'https://example.com/p.jpg' },
+    loginTime
+  );
+
+  const serialized = JSON.stringify(snapshot);
+  assert.equal(serialized.includes('secret_hash_should_not_persist'), false);
+  assert.equal(serialized.includes('secret_salt_should_not_persist'), false);
+
+  // Within 29 days -> valid
+  const day29 = parsePersistentSessionSnapshot(serialized, loginTime + 29 * 24 * 60 * 60 * 1000);
+  assert.equal(day29.expired, false);
+  assert.equal(day29.snapshot?.uid, 'user_abc');
+
+  // Updating snapshot keeps original signedInAtMs so 30-day TTL counts from sign-in
+  const refreshed = buildPersistentSessionSnapshot(
+    snapshot.profile,
+    snapshot.authMeta,
+    loginTime + 10 * 24 * 60 * 60 * 1000,
+    day29.snapshot?.signedInAtMs
+  );
+  assert.equal(refreshed.signedInAtMs, loginTime);
+  assert.equal(refreshed.expiresAtMs, loginTime + PERSISTENT_SESSION_TTL_MS);
+
+  // At 30 days -> expired cleanly
+  const day30 = parsePersistentSessionSnapshot(serialized, loginTime + PERSISTENT_SESSION_TTL_MS);
+  assert.equal(day30.expired, true);
+  assert.equal(day30.snapshot, null);
+
+  // Network hiccups must NOT trigger forced sign-out; revoked refresh tokens DO
+  assert.equal(isExplicitInvalidSessionError(new Error('Failed to fetch')), false);
+  assert.equal(isExplicitInvalidSessionError(new Error('503 Service Unavailable')), false);
+  assert.equal(isExplicitInvalidSessionError(new Error('invalid_grant: Invalid Refresh Token')), true);
+  assert.equal(isExplicitInvalidSessionError({ code: 'refresh_token_not_found' }), true);
+
+  assert.equal(hasPendingOAuthCallbackInUrl('?code=pkce_123', ''), true);
+  assert.equal(hasPendingOAuthCallbackInUrl('?error=access_denied', ''), false);
+  assert.equal(hasPendingOAuthCallbackInUrl('', '#access_token=abc'), true);
+  assert.equal(hasPendingOAuthCallbackInUrl('', ''), false);
+});
+
+test('buildOAuthRedirectUrl normalizes valid custom http/https origins with trailing slash and rejects unsafe schemes', async () => {
+  const { buildOAuthRedirectUrl, formatSupabaseAuthError } = await import('./cloudLogic.ts');
+
+  assert.equal(
+    buildOAuthRedirectUrl('https://cloud.mydomain.com'),
+    'https://cloud.mydomain.com/'
+  );
+  assert.equal(
+    buildOAuthRedirectUrl('https://cloud.mydomain.com/login?foo=1#bar'),
+    'https://cloud.mydomain.com/'
+  );
+  assert.equal(buildOAuthRedirectUrl('http://localhost:3000'), 'http://localhost:3000/');
+  assert.equal(buildOAuthRedirectUrl('javascript:alert(1)'), undefined);
+  assert.equal(buildOAuthRedirectUrl(''), undefined);
+
+  const pkceMismatch = formatSupabaseAuthError('both auth code and code verifier should be non-empty', {
+    origin: 'https://cloud.mydomain.com',
+  });
+  assert.equal(pkceMismatch.code, 'supabase/redirect-url-not-allowed');
+  assert.equal(pkceMismatch.currentOrigin, 'https://cloud.mydomain.com/**');
+  assert.match(pkceMismatch.setupHint ?? '', /Site URL/i);
+});
+
+
+
 
 
 

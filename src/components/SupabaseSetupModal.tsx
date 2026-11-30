@@ -69,9 +69,9 @@ export function SupabaseSetupModal({
 
   const activeConfig = health?.config ?? supabaseStatus;
   const links = buildSupabaseDashboardLinks(activeConfig.url);
-  const currentOrigin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://flashcloud-lake.vercel.app';
-  const redirectWildcard = `${currentOrigin}/**`;
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const exactOriginUrl = currentOrigin ? `${currentOrigin}/` : '';
+  const redirectWildcard = currentOrigin ? `${currentOrigin}/**` : '';
 
   const copyValue = async (id: string, value: string) => {
     try {
@@ -317,34 +317,72 @@ export function SupabaseSetupModal({
                 </div>
               )}
 
-              <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-slate-500">
-                    Supabase Site URL & Redirect URLs
+              {currentOrigin && (
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      Supabase Site URL (Replace old Vercel URL with your custom domain)
+                    </div>
+                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
+                      {currentOrigin}
+                    </div>
                   </div>
-                  <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
-                    {redirectWildcard}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyValue('site-url', currentOrigin)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
+                  >
+                    {copiedId === 'site-url' ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void copyValue('redirect', redirectWildcard)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
-                >
-                  {copiedId === 'redirect' ? (
-                    <>
-                      <Check className="w-3 h-3" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3" />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              )}
+
+              {redirectWildcard && (
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      Supabase Redirect URLs (Add wildcard + trailing-slash URL)
+                    </div>
+                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
+                      {redirectWildcard} · {exactOriginUrl}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyValue('redirect', redirectWildcard)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
+                  >
+                    {copiedId === 'redirect' ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
+            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
+              If Gmail login sends users to a Vercel login page, update <strong>Site URL</strong> in
+              Supabase URL Configuration to <strong>{currentOrigin || 'your custom domain'}</strong>{' '}
+              and add <strong>{redirectWildcard || 'https://your-domain/**'}</strong> to{' '}
+              <strong>Redirect URLs</strong>.
+            </p>
           </section>
         </div>
 

@@ -1968,6 +1968,41 @@ export default function App() {
     confirmState,
   ]);
 
+  const canAcceptPageFileDrop =
+    Boolean(profile) &&
+    !(profile?.isBanned && !isDeveloperAdminEmail(profile.email)) &&
+    !developerPortalOpen &&
+    !(activeSection === 'locker' && !lockerUnlocked) &&
+    !uploadOpen &&
+    !helplineOpen &&
+    !previewFile &&
+    !newFolderOpen &&
+    !renameTarget &&
+    transferTargets.length === 0 &&
+    unlockTransferFiles.length === 0 &&
+    !lockerPinModalOpen &&
+    !confirmState;
+
+  useEffect(() => {
+    if (!canAcceptPageFileDrop && pageDragActive) {
+      pageDragDepthRef.current = 0;
+      setPageDragActive(false);
+    }
+  }, [canAcceptPageFileDrop, pageDragActive]);
+
+  useEffect(() => {
+    const resetDragState = () => {
+      pageDragDepthRef.current = 0;
+      setPageDragActive(false);
+    };
+    window.addEventListener('blur', resetDragState);
+    window.addEventListener('dragend', resetDragState);
+    return () => {
+      window.removeEventListener('blur', resetDragState);
+      window.removeEventListener('dragend', resetDragState);
+    };
+  }, []);
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F3FF]">
@@ -2257,41 +2292,6 @@ export default function App() {
     }
     lastEmptyTapRef.current = { time: now, x: e.clientX, y: e.clientY };
   };
-
-  const canAcceptPageFileDrop =
-    Boolean(profile) &&
-    !(profile.isBanned && !isDeveloperAdminEmail(profile.email)) &&
-    !developerPortalOpen &&
-    !(activeSection === 'locker' && !lockerUnlocked) &&
-    !uploadOpen &&
-    !helplineOpen &&
-    !previewFile &&
-    !newFolderOpen &&
-    !renameTarget &&
-    transferTargets.length === 0 &&
-    unlockTransferFiles.length === 0 &&
-    !lockerPinModalOpen &&
-    !confirmState;
-
-  useEffect(() => {
-    if (!canAcceptPageFileDrop && pageDragActive) {
-      pageDragDepthRef.current = 0;
-      setPageDragActive(false);
-    }
-  }, [canAcceptPageFileDrop, pageDragActive]);
-
-  useEffect(() => {
-    const resetDragState = () => {
-      pageDragDepthRef.current = 0;
-      setPageDragActive(false);
-    };
-    window.addEventListener('blur', resetDragState);
-    window.addEventListener('dragend', resetDragState);
-    return () => {
-      window.removeEventListener('blur', resetDragState);
-      window.removeEventListener('dragend', resetDragState);
-    };
-  }, []);
 
   const isExternalFileDrag = (e: React.DragEvent<HTMLElement>): boolean =>
     Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files'));

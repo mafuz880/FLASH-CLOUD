@@ -981,6 +981,20 @@ export function LoginScreen({
                     {authErrorDetail?.setupHint && (
                       <div className="ml-6 pt-2 border-t border-red-200/80 space-y-2 text-[11px] text-red-900/90">
                         <p className="leading-relaxed">{authErrorDetail.setupHint}</p>
+                        {onOpenSetupGuide &&
+                          (authErrorDetail.code === 'supabase/rls-policy-error' ||
+                            authErrorDetail.code === 'supabase/schema-missing' ||
+                            authErrorDetail.code === 'supabase/missing-config') && (
+                            <button
+                              type="button"
+                              data-testid="error-open-setup-guide-button"
+                              onClick={onOpenSetupGuide}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                            >
+                              <Database className="w-3.5 h-3.5" />
+                              <span>{t.setupGuideButton}</span>
+                            </button>
+                          )}
                         {authErrorDetail.currentOrigin && (
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="font-mono tabular-nums text-[#1E1B4B] font-semibold">

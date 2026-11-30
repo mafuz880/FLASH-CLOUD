@@ -108,6 +108,9 @@ begin
     if not public.is_developer_admin() then
       new.is_banned := false;
       new.banned_at := '';
+    else
+      new.is_banned := coalesce(new.is_banned, false);
+      new.banned_at := coalesce(new.banned_at, '');
     end if;
     return new;
   end if;
@@ -146,7 +149,11 @@ using (auth.uid() = uid or public.is_developer_admin());
 drop policy if exists "user_profiles_insert" on public.user_profiles;
 create policy "user_profiles_insert" on public.user_profiles
 for insert to authenticated
-with check (auth.uid() = uid and is_banned = false and banned_at = '');
+with check (
+  auth.uid() = uid
+  and coalesce(is_banned, false) = false
+  and coalesce(banned_at, '') = ''
+);
 
 drop policy if exists "user_profiles_update" on public.user_profiles;
 create policy "user_profiles_update" on public.user_profiles
@@ -303,4 +310,11 @@ exception
   when others then
     raise notice 'Realtime publication notice: %', sqlerrm;
 end $$;
+
+-- 6. Ensure Authenticated Role Grants
+grant usage on schema public to authenticated;
+grant select, insert, update on public.user_profiles to authenticated;
+grant select, insert, update, delete on public.username_claims to authenticated;
+grant select, insert, update, delete on public.folders to authenticated;
+grant select, insert, update, delete on public.files to authenticated;
 

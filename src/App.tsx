@@ -830,6 +830,18 @@ export default function App() {
           (typeof metaObj.picture === 'string' && metaObj.picture) ||
           '';
 
+        if (
+          typeof window !== 'undefined' &&
+          hasPendingOAuthCallbackInUrl(window.location.search, window.location.hash)
+        ) {
+          const cleanSearchParams = new URLSearchParams(window.location.search);
+          cleanSearchParams.delete('code');
+          cleanSearchParams.delete('state');
+          const nextQuery = cleanSearchParams.toString();
+          const cleanedPath = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}`;
+          window.history.replaceState({}, '', cleanedPath);
+        }
+
         try {
           const hydrated = await upsertUserProfile(
             user,
@@ -845,17 +857,6 @@ export default function App() {
             photoUrl,
           };
           savePersistentSessionSnapshot(hydrated, nextAuthMeta, isFreshInteractiveLogin);
-          if (
-            typeof window !== 'undefined' &&
-            hasPendingOAuthCallbackInUrl(window.location.search, window.location.hash)
-          ) {
-            const cleanSearchParams = new URLSearchParams(window.location.search);
-            cleanSearchParams.delete('code');
-            cleanSearchParams.delete('state');
-            const nextQuery = cleanSearchParams.toString();
-            const cleanedPath = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}`;
-            window.history.replaceState({}, '', cleanedPath);
-          }
           setAuthMeta(nextAuthMeta);
           setAuthUid(user.id);
           setProfile(hydrated);

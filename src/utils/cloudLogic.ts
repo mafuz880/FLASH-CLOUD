@@ -1618,6 +1618,10 @@ export function formatSupabaseAuthError(
       : error && typeof error === 'object' && 'message' in error
       ? String((error as { message?: unknown }).message || '')
       : String(error ?? '');
+  const rawCode =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
   const lower = rawMessage.toLowerCase();
   const origin = (context.origin || '').trim();
 
@@ -1641,6 +1645,21 @@ export function formatSupabaseAuthError(
       message: 'Your Supabase database tables are not created yet.',
       setupHint:
         'Open the Setup Guide & Live Check below, copy the SQL script, and click Run inside your Supabase SQL Editor.',
+    };
+  }
+
+  if (
+    rawCode === '42501' ||
+    lower.includes('row-level security') ||
+    lower.includes('violates row-level security policy') ||
+    lower.includes('permission denied for table')
+  ) {
+    return {
+      code: 'supabase/rls-policy-error',
+      message:
+        'Supabase account creation is blocked by missing or outdated Row-Level Security (RLS) policies on user_profiles.',
+      setupHint:
+        'Open Setup Guide & Live Check below, click Copy SQL, paste it into your Supabase SQL Editor, and click Run to apply the latest RLS policies.',
     };
   }
 

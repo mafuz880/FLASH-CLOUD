@@ -448,6 +448,10 @@ export async function upsertUserProfile(
       email,
       phone: nextPhone,
       photo_url: photoURL,
+      locker_pin_hash: '',
+      locker_pin_salt: '',
+      is_banned: false,
+      banned_at: '',
       created_at: nowIso,
       updated_at: nowIso,
     })

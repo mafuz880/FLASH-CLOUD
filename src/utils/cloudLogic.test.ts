@@ -1061,6 +1061,14 @@ test('buildStorageUrl uses Supabase signedUrl when present and resolves Supabase
   });
   assert.equal(schemaErr.code, 'supabase/schema-missing');
   assert.ok(schemaErr.setupHint);
+
+  const rlsErr = formatSupabaseAuthError({
+    code: '42501',
+    message: 'new row violates row-level security policy for table "user_profiles"',
+  });
+  assert.equal(rlsErr.code, 'supabase/rls-policy-error');
+  assert.match(rlsErr.message, /Row-Level Security/i);
+  assert.ok(rlsErr.setupHint);
 });
 
 test('toggleIdInSet, pruneSelectedIds, and buildBulkDeletePlan handle multi-select without duplicate deletions', async () => {

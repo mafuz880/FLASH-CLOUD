@@ -3,8 +3,6 @@ import {
   ArrowBigUp,
   Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   CloudUpload,
   Copy,
   Database,
@@ -26,6 +24,7 @@ import {
   Music,
   Play,
   RotateCcw,
+  RotateCw,
   Send,
   ShieldCheck,
   Star,
@@ -40,12 +39,20 @@ import {
   SCHEMA_LIMITS,
   buildGalleryThumbnailUrl,
   buildStorageUrl,
+  clampPanOffset,
   computeBatchUploadProgress,
+  computeFocalZoomState,
+  computePullDismissVisuals,
+  computeRotatedMediaFrame,
   formatFileSize,
   formatShortDate,
   mergeUploadQueueFiles,
+  resolveCarouselPagerSlots,
+  resolveTargetSlideDirection,
+  shouldDismissVerticalSwipe,
   stepCarouselIndex,
   validateLockerPin,
+  type MediaPanOffset,
 } from '../utils/cloudLogic';
 import {
   formatBatchCompletedCount,
@@ -678,10 +685,10 @@ function PreviewThumbnailTile({
       aria-label={item.name}
       aria-current={active ? 'true' : undefined}
       title={item.name}
-      className={`relative shrink-0 rounded-[10px] overflow-hidden bg-[#18142B] flex items-center justify-center transition-[transform,opacity,box-shadow] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] ${
+      className={`relative w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-[14px] overflow-hidden bg-black flex items-center justify-center transition-[transform,opacity,box-shadow] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
         active
-          ? 'w-12 h-12 sm:w-14 sm:h-14 -translate-y-0.5 ring-2 ring-[#7C4DFF] ring-offset-2 ring-offset-[#120F1F] opacity-100 shadow-[0_0_20px_rgba(124,77,255,0.55),0_8px_18px_rgba(0,0,0,0.45)]'
-          : 'w-11 h-11 sm:w-12 sm:h-12 ring-1 ring-white/15 opacity-55 hover:opacity-90 hover:scale-[1.04]'
+          ? 'scale-110 mx-1 ring-2 ring-white opacity-100 shadow-[0_4px_14px_rgba(255,255,255,0.22)]'
+          : 'ring-1 ring-white/15 opacity-55 hover:opacity-90 hover:scale-105'
       }`}
     >
       {item.category === 'image' && !thumbFailed && thumbSrc ? (
@@ -695,7 +702,7 @@ function PreviewThumbnailTile({
           className="w-full h-full object-cover"
         />
       ) : item.category === 'video' ? (
-        <div className="w-full h-full relative bg-[#120F24] flex items-center justify-center">
+        <div className="w-full h-full relative bg-black flex items-center justify-center">
           {item.previewUrl && item.previewUrl.startsWith('/assets/') && !thumbFailed ? (
             <img
               src={item.previewUrl}
@@ -743,6 +750,242 @@ function PreviewThumbnailTile({
   );
 }
 
+const SLIDE_GAP_PX = 16;
+
+interface PreviewSlideMediaProps {
+  slotFile: CloudFile;
+  slotRole: 'prev' | 'center' | 'next';
+  isSettled: boolean;
+  isPausedForSlide: boolean;
+  zoomScale: number;
+  panOffset: MediaPanOffset;
+  isZoomGesturing: boolean;
+  rotationDeg?: number;
+  stageWidth?: number;
+  stageHeight?: number;
+  downloadUrl: string;
+  isVideoControlBarTarget: (target: EventTarget | null, clientY: number) => boolean;
+  onCenterImageZoomableChange?: (ready: boolean) => void;
+}
+
+function PreviewSlideMedia({
+  slotFile,
+  slotRole,
+  isSettled,
+  isPausedForSlide,
+  zoomScale,
+  panOffset,
+  isZoomGesturing,
+  rotationDeg = 0,
+  stageWidth = 375,
+  stageHeight = 667,
+  downloadUrl,
+  isVideoControlBarTarget,
+  onCenterImageZoomableChange,
+}: PreviewSlideMediaProps) {
+  const { t } = useLanguage();
+  const inlineUrl = buildStorageUrl(slotFile, false);
+  const staticAssetFallback =
+    slotFile.previewUrl && slotFile.previewUrl.startsWith('/assets/') ? slotFile.previewUrl : '';
+  const [useFallbackSrc, setUseFallbackSrc] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const wasPlayingBeforePauseRef = useRef(false);
+
+  React.useEffect(() => {
+    setUseFallbackSrc(false);
+    setImgFailed(false);
+    wasPlayingBeforePauseRef.current = false;
+  }, [slotFile.id, inlineUrl]);
+
+  const activeImgSrc = useFallbackSrc && staticAssetFallback ? staticAssetFallback : inlineUrl;
+  const isZoomableImgReady =
+    slotFile.category === 'image' && !imgFailed && Boolean(activeImgSrc);
+
+  React.useEffect(() => {
+    if (slotRole === 'center') {
+      onCenterImageZoomableChange?.(isZoomableImgReady);
+    }
+  }, [slotRole, isZoomableImgReady, onCenterImageZoomableChange]);
+
+  React.useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl || slotRole !== 'center' || slotFile.category !== 'video') return;
+    if (isPausedForSlide) {
+      if (!videoEl.paused) {
+        wasPlayingBeforePauseRef.current = true;
+        videoEl.pause();
+      }
+    } else if (wasPlayingBeforePauseRef.current) {
+      wasPlayingBeforePauseRef.current = false;
+      void videoEl.play().catch(() => {});
+    }
+  }, [isPausedForSlide, slotRole, slotFile.category]);
+
+  const isCenter = slotRole === 'center';
+  const isZoomableSlot =
+    isCenter && (isZoomableImgReady || slotFile.category === 'video');
+  const activeRotation = isCenter ? rotationDeg : 0;
+  const rotatedFrame = computeRotatedMediaFrame(stageWidth, stageHeight, activeRotation);
+
+  return (
+    <div
+      data-stage-backdrop="true"
+      style={{
+        transform: isZoomableSlot
+          ? `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`
+          : undefined,
+        transformOrigin: 'center center',
+        transition: isZoomGesturing
+          ? 'none'
+          : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
+      }}
+      className={`w-full h-full flex items-center justify-center motion-reduce:transition-none ${
+        !isCenter ? 'pointer-events-none' : ''
+      } ${isZoomableSlot && zoomScale > 1.01 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+    >
+      <div
+        data-stage-backdrop="true"
+        style={{
+          width: rotatedFrame.quarterTurn ? `${rotatedFrame.width}px` : '100%',
+          height: rotatedFrame.quarterTurn ? `${rotatedFrame.height}px` : '100%',
+          transform: activeRotation !== 0 ? `rotate(${activeRotation}deg)` : undefined,
+          transformOrigin: 'center center',
+          transition:
+            'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), width 220ms cubic-bezier(0.16, 1, 0.3, 1), height 220ms cubic-bezier(0.16, 1, 0.3, 1)',
+        }}
+        className="shrink-0 flex items-center justify-center motion-reduce:transition-none"
+      >
+      {slotFile.category === 'image' ? (
+        !imgFailed && activeImgSrc ? (
+          <img
+            key={slotFile.id}
+            src={activeImgSrc}
+            alt={slotFile.name}
+            draggable={false}
+            loading="eager"
+            referrerPolicy="no-referrer"
+            onError={() => {
+              if (
+                !useFallbackSrc &&
+                staticAssetFallback &&
+                staticAssetFallback !== inlineUrl
+              ) {
+                setUseFallbackSrc(true);
+              } else {
+                setImgFailed(true);
+              }
+            }}
+            className="w-full h-full object-contain shadow-2xl"
+          />
+        ) : (
+          <div className="bg-neutral-950 rounded-2xl p-6 sm:p-8 border border-white/15 text-center max-w-sm mx-4 text-white">
+            <ImageOff className="w-11 h-11 text-[#A78BFA] mx-auto mb-3" />
+            <p className="text-sm font-bold text-white mb-1 break-words">{slotFile.name}</p>
+            <p className="text-xs text-white/65 mb-4">{t.previewUnavailableImg}</p>
+            {isCenter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUseFallbackSrc(false);
+                  setImgFailed(false);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#6D38DE] cursor-pointer"
+              >
+                {t.retryPreview}
+              </button>
+            )}
+          </div>
+        )
+      ) : slotFile.category === 'video' ? (
+        isCenter ? (
+          <video
+            ref={videoRef}
+            key={slotFile.id}
+            src={inlineUrl}
+            controls
+            autoPlay
+            playsInline
+            onDoubleClick={(e) => {
+              if (!isVideoControlBarTarget(e.target, e.clientY)) {
+                e.preventDefault();
+              }
+            }}
+            className={`w-full h-full object-contain bg-black shadow-2xl ${
+              !isSettled ? 'pointer-events-none' : ''
+            }`}
+          />
+        ) : (
+          <div className="relative w-full h-full flex items-center justify-center bg-black pointer-events-none">
+            {staticAssetFallback ? (
+              <img
+                key={`${slotFile.id}-poster`}
+                src={staticAssetFallback}
+                alt={slotFile.name}
+                draggable={false}
+                loading="eager"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain bg-black"
+              />
+            ) : (
+              <video
+                key={`${slotFile.id}-frame`}
+                src={inlineUrl}
+                muted
+                playsInline
+                preload="metadata"
+                className="w-full h-full object-contain bg-black"
+              />
+            )}
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+            >
+              <span className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-sm border border-white/25 text-white flex items-center justify-center shadow-lg">
+                <Play className="w-6 h-6 fill-white ml-0.5" />
+              </span>
+            </span>
+          </div>
+        )
+      ) : slotFile.category === 'audio' ? (
+        <div className="w-full max-w-md mx-4 bg-neutral-950 rounded-2xl p-6 border border-white/15 text-center space-y-4">
+          <Music className="w-11 h-11 text-[#A78BFA] mx-auto" />
+          <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
+            {slotFile.name}
+          </p>
+          {isCenter && <audio key={slotFile.id} src={inlineUrl} controls className="w-full" />}
+        </div>
+      ) : slotFile.mimeType === 'application/pdf' ? (
+        <iframe
+          key={slotFile.id}
+          src={inlineUrl}
+          title={slotFile.name}
+          className={`w-full h-full border-0 bg-white ${
+            !isCenter || !isSettled ? 'pointer-events-none' : ''
+          }`}
+        />
+      ) : (
+        <div className="bg-neutral-950 rounded-2xl p-6 sm:p-8 border border-white/15 text-center max-w-sm mx-4">
+          <FileIcon className="w-11 h-11 text-[#A78BFA] mx-auto mb-3" />
+          <p className="text-sm font-bold text-white mb-1 break-words">{slotFile.name}</p>
+          <p className="text-xs text-white/65 mb-5">{t.previewUnavailableDoc}</p>
+          {isCenter && (
+            <a
+              href={downloadUrl}
+              download={slotFile.name}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#6D38DE]"
+            >
+              <Download className="w-4 h-4" />
+              <span>{t.downloadFileBtn}</span>
+            </a>
+          )}
+        </div>
+      )}
+      </div>
+    </div>
+  );
+}
+
 export function PreviewModal({
   file,
   files,
@@ -755,22 +998,81 @@ export function PreviewModal({
   const { t } = useLanguage();
   const inlineUrl = file ? buildStorageUrl(file, false) : '';
   const downloadUrl = file ? buildStorageUrl(file, true) : '';
-  const [useFallbackSrc, setUseFallbackSrc] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
+  const [centerImgZoomable, setCenterImgZoomable] = useState(true);
   const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const [isDismissingDown, setIsDismissingDown] = useState(false);
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [panOffset, setPanOffset] = useState<MediaPanOffset>({ x: 0, y: 0 });
+  const [isZoomGesturing, setIsZoomGesturing] = useState(false);
+  const [rotationDeg, setRotationDeg] = useState(0);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() =>
+    typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 375, height: 667 }
+  );
+  const stageWidth = stageSize.width;
+  const stageHeight = stageSize.height;
+  const [animateTrack, setAnimateTrack] = useState(false);
+  const [animateVertical, setAnimateVertical] = useState(false);
+  const [slideTransition, setSlideTransition] = useState<{
+    targetFile: CloudFile;
+    direction: -1 | 1;
+    stride: number;
+    phase: 'arming' | 'sliding';
+  } | null>(null);
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const thumbRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const justDraggedRef = useRef(false);
   const lastEmptyTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
-  const pointerGestureRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    startTime: number;
-    lockedAxis: 'x' | 'y' | null;
-    captured: boolean;
-  } | null>(null);
+  const lastMediaTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const dismissTimerRef = useRef<number | null>(null);
+  const verticalSpringTimerRef = useRef<number | null>(null);
+  const slideTimerRef = useRef<number | null>(null);
+  const slideSpringTimerRef = useRef<number | null>(null);
+  const slideRafRef = useRef<number | null>(null);
+  const slideTransitionRef = useRef(slideTransition);
+  slideTransitionRef.current = slideTransition;
+  const justSlidFileIdRef = useRef<string | null>(null);
+  const prevFileIdRef = useRef<string | null>(null);
+  const wasZoomedRef = useRef(false);
+  const zoomScaleRef = useRef(1);
+  const panOffsetRef = useRef<MediaPanOffset>({ x: 0, y: 0 });
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ lastDistance: number; lastMidX: number; lastMidY: number } | null>(null);
+  const committedStageAnimRef = useRef<{ id: string | null; cls: string }>({
+    id: null,
+    cls: 'preview-stage-enter',
+  });
+  const pointerGestureRef = useRef<
+    | {
+        mode: 'swipe';
+        pointerId: number;
+        startX: number;
+        startY: number;
+        startTime: number;
+        lockedAxis: 'x' | 'y' | null;
+        captured: boolean;
+      }
+    | {
+        mode: 'pan';
+        pointerId: number;
+        startX: number;
+        startY: number;
+        originPanX: number;
+        originPanY: number;
+        moved: boolean;
+        captured: boolean;
+      }
+    | null
+  >(null);
 
   const carouselFiles = React.useMemo(() => {
     if (!file) return [];
@@ -785,25 +1087,263 @@ export function PreviewModal({
   const hasPrev = carouselFiles.length > 1 && safeIndex > 0;
   const hasNext = carouselFiles.length > 1 && safeIndex < carouselFiles.length - 1;
 
+  const clearSlideTimers = React.useCallback(() => {
+    if (slideTimerRef.current !== null) {
+      window.clearTimeout(slideTimerRef.current);
+      slideTimerRef.current = null;
+    }
+    if (slideSpringTimerRef.current !== null) {
+      window.clearTimeout(slideSpringTimerRef.current);
+      slideSpringTimerRef.current = null;
+    }
+    if (slideRafRef.current !== null) {
+      window.cancelAnimationFrame(slideRafRef.current);
+      slideRafRef.current = null;
+    }
+  }, []);
+
+  const applyZoomState = React.useCallback((nextScale: number, nextPan: MediaPanOffset) => {
+    zoomScaleRef.current = nextScale;
+    panOffsetRef.current = nextPan;
+    setZoomScale(nextScale);
+    setPanOffset(nextPan);
+  }, []);
+
+  const resetZoom = React.useCallback(() => {
+    applyZoomState(1, { x: 0, y: 0 });
+    setChromeHidden(false);
+  }, [applyZoomState]);
+
+  const requestClose = React.useCallback(() => {
+    if (isClosing) return;
+    clearSlideTimers();
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      onClose();
+      return;
+    }
+    setIsClosing(true);
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setIsClosing(false);
+      onClose();
+    }, 195);
+  }, [isClosing, onClose, clearSlideTimers]);
+
+  const finishSlideTransition = React.useCallback(() => {
+    clearSlideTimers();
+    const active = slideTransitionRef.current;
+    if (!active) return;
+    slideTransitionRef.current = null;
+    justSlidFileIdRef.current = active.targetFile.id;
+    setAnimateTrack(false);
+    setSlideTransition(null);
+    setDragOffsetX(0);
+    setIsDragging(false);
+    onSelectFile?.(active.targetFile);
+  }, [clearSlideTimers, onSelectFile]);
+
+  const startSlideTransition = React.useCallback(
+    (targetFile: CloudFile, direction: -1 | 1, fromDragRelease: boolean) => {
+      if (isClosing || !onSelectFile) return;
+      clearSlideTimers();
+      applyZoomState(1, { x: 0, y: 0 });
+      setRotationDeg(0);
+      setIsDragging(false);
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (prefersReducedMotion) {
+        justSlidFileIdRef.current = targetFile.id;
+        slideTransitionRef.current = null;
+        setAnimateTrack(false);
+        setSlideTransition(null);
+        setDragOffsetX(0);
+        onSelectFile(targetFile);
+        return;
+      }
+
+      const measuredWidth =
+        stageRef.current?.getBoundingClientRect().width || stageWidth || 375;
+      const stride = measuredWidth + SLIDE_GAP_PX;
+
+      if (fromDragRelease) {
+        const nextState = { targetFile, direction, stride, phase: 'sliding' as const };
+        slideTransitionRef.current = nextState;
+        setDragOffsetX(0);
+        setAnimateTrack(true);
+        setSlideTransition(nextState);
+        slideTimerRef.current = window.setTimeout(finishSlideTransition, 240);
+        return;
+      }
+
+      const armedState = { targetFile, direction, stride, phase: 'arming' as const };
+      slideTransitionRef.current = armedState;
+      setDragOffsetX(0);
+      setAnimateTrack(false);
+      setSlideTransition(armedState);
+
+      slideRafRef.current = window.requestAnimationFrame(() => {
+        slideRafRef.current = window.requestAnimationFrame(() => {
+          slideRafRef.current = null;
+          const slidingState = { targetFile, direction, stride, phase: 'sliding' as const };
+          slideTransitionRef.current = slidingState;
+          setAnimateTrack(true);
+          setSlideTransition(slidingState);
+          slideTimerRef.current = window.setTimeout(finishSlideTransition, 240);
+        });
+      });
+    },
+    [
+      isClosing,
+      onSelectFile,
+      clearSlideTimers,
+      applyZoomState,
+      stageWidth,
+      finishSlideTransition,
+    ]
+  );
+
   const goToOffset = React.useCallback(
     (delta: -1 | 1) => {
-      if (!onSelectFile || carouselFiles.length <= 1) return;
+      if (isClosing || !onSelectFile || carouselFiles.length <= 1) return;
       const nextIdx = stepCarouselIndex(safeIndex, delta, carouselFiles.length);
       if (nextIdx >= 0 && nextIdx !== safeIndex && carouselFiles[nextIdx]) {
-        onSelectFile(carouselFiles[nextIdx]);
+        startSlideTransition(carouselFiles[nextIdx], delta, false);
       }
     },
-    [carouselFiles, onSelectFile, safeIndex]
+    [carouselFiles, isClosing, onSelectFile, safeIndex, startSlideTransition]
+  );
+
+  const triggerSlideToFile = React.useCallback(
+    (targetItem: CloudFile) => {
+      if (isClosing || !onSelectFile) return;
+      const targetIdx = carouselFiles.findIndex((item) => item.id === targetItem.id);
+      if (targetIdx < 0 || targetIdx === safeIndex) return;
+      if (slideTransitionRef.current?.targetFile.id === targetItem.id) return;
+      const dir = resolveTargetSlideDirection(safeIndex, targetIdx);
+      if (!dir) return;
+      startSlideTransition(targetItem, dir, false);
+    },
+    [isClosing, onSelectFile, carouselFiles, safeIndex, startSlideTransition]
   );
 
   React.useEffect(() => {
-    setUseFallbackSrc(false);
-    setImgFailed(false);
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+      if (dismissTimerRef.current !== null) {
+        window.clearTimeout(dismissTimerRef.current);
+      }
+      if (verticalSpringTimerRef.current !== null) {
+        window.clearTimeout(verticalSpringTimerRef.current);
+      }
+      if (singleTapTimerRef.current !== null) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+      clearSlideTimers();
+    };
+  }, [clearSlideTimers]);
+
+  React.useEffect(() => {
+    if (!file) {
+      setChromeHidden(false);
+      setIsDismissingDown(false);
+      setDragOffsetY(0);
+      setAnimateVertical(false);
+      prevFileIdRef.current = null;
+      justSlidFileIdRef.current = null;
+    }
+  }, [file]);
+
+  React.useEffect(() => {
+    if (!file) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateSize);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, [file?.id]);
+
+  React.useEffect(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (dismissTimerRef.current !== null) {
+      window.clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    if (verticalSpringTimerRef.current !== null) {
+      window.clearTimeout(verticalSpringTimerRef.current);
+      verticalSpringTimerRef.current = null;
+    }
+    if (singleTapTimerRef.current !== null) {
+      window.clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+    clearSlideTimers();
+    slideTransitionRef.current = null;
+    setSlideTransition(null);
+    setAnimateTrack(false);
+    setAnimateVertical(false);
+    setIsClosing(false);
+    setIsDismissingDown(false);
+    setCenterImgZoomable(true);
     setDragOffsetX(0);
+    setDragOffsetY(0);
     setIsDragging(false);
+    setIsZoomGesturing(false);
+    setRotationDeg(0);
+    applyZoomState(1, { x: 0, y: 0 });
     pointerGestureRef.current = null;
+    activePointersRef.current.clear();
+    pinchRef.current = null;
     lastEmptyTapRef.current = null;
-  }, [file?.id, inlineUrl]);
+    lastMediaTapRef.current = null;
+  }, [file?.id, inlineUrl, applyZoomState, clearSlideTimers]);
+
+  const entryStageAnimClass = !file
+    ? 'preview-stage-enter'
+    : committedStageAnimRef.current.id === file.id
+      ? committedStageAnimRef.current.cls
+      : justSlidFileIdRef.current === file.id
+        ? ''
+        : prevFileIdRef.current === null
+          ? 'preview-stage-enter'
+          : '';
+
+  React.useEffect(() => {
+    prevFileIdRef.current = file?.id ?? null;
+    if (file?.id && justSlidFileIdRef.current === file.id) {
+      justSlidFileIdRef.current = null;
+    }
+    committedStageAnimRef.current = {
+      id: file?.id ?? null,
+      cls: entryStageAnimClass,
+    };
+  }, [file?.id, entryStageAnimClass]);
 
   React.useEffect(() => {
     if (!file?.id) return;
@@ -824,7 +1364,7 @@ export function PreviewModal({
     if (!file) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        requestClose();
         return;
       }
       const activeTag = document.activeElement?.tagName;
@@ -846,19 +1386,80 @@ export function PreviewModal({
           e.preventDefault();
           goToOffset(1);
         }
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        setRotationDeg((prev) => prev + 90);
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [file, onClose, hasPrev, hasNext, goToOffset]);
+  }, [file, requestClose, hasPrev, hasNext, goToOffset]);
+
+  const staticAssetFallback =
+    file && file.previewUrl && file.previewUrl.startsWith('/assets/') ? file.previewUrl : '';
+  const effectiveDownloadUrl = downloadUrl || staticAssetFallback;
+  const isZoomableMedia = Boolean(
+    file && ((file.category === 'image' && centerImgZoomable) || file.category === 'video')
+  );
+  const isZoomedIn = isZoomableMedia && zoomScale > 1.01;
+  const shouldHideChrome = chromeHidden || isZoomedIn || dragOffsetY > 8 || isDismissingDown;
+
+  React.useEffect(() => {
+    if (wasZoomedRef.current && !isZoomedIn) {
+      setChromeHidden(false);
+    }
+    wasZoomedRef.current = isZoomedIn;
+  }, [isZoomedIn]);
+
+  React.useEffect(() => {
+    const stageEl = stageRef.current;
+    if (!stageEl || !file || !isZoomableMedia) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (isClosing) return;
+      const target = e.target;
+      if (
+        target instanceof Element &&
+        target.closest('button, a, input, select, textarea, iframe, audio, [data-no-swipe="true"]')
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const rawDeltaY =
+        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 320 : e.deltaY;
+      if (!rawDeltaY) return;
+      const factor = Math.max(0.7, Math.min(1.4, Math.exp(-rawDeltaY * 0.0022)));
+      const rect = stageEl.getBoundingClientRect();
+      const next = computeFocalZoomState({
+        currentScale: zoomScaleRef.current,
+        currentPan: panOffsetRef.current,
+        nextScale: zoomScaleRef.current * factor,
+        focalPointFromCenter: {
+          x: e.clientX - (rect.left + rect.width / 2),
+          y: e.clientY - (rect.top + rect.height / 2),
+        },
+        viewportWidth: rect.width,
+        viewportHeight: rect.height,
+      });
+      applyZoomState(next.scale, next.pan);
+    };
+
+    stageEl.addEventListener('wheel', handleWheel, { passive: false });
+    return () => stageEl.removeEventListener('wheel', handleWheel);
+  }, [file, isZoomableMedia, isClosing, applyZoomState]);
 
   if (!file) return null;
 
-  const staticAssetFallback =
-    file.previewUrl && file.previewUrl.startsWith('/assets/') ? file.previewUrl : '';
-  const activeImgSrc = useFallbackSrc && staticAssetFallback ? staticAssetFallback : inlineUrl;
-  const effectiveDownloadUrl =
-    imgFailed || useFallbackSrc ? staticAssetFallback || downloadUrl : downloadUrl;
+  const stageAnimClass = isClosing ? 'preview-stage-exit' : entryStageAnimClass;
+
+  const isVideoControlBarTarget = (target: EventTarget | null, clientY: number): boolean => {
+    if (!(target instanceof Element)) return false;
+    const videoEl = target.closest('video');
+    if (!videoEl) return false;
+    const rect = videoEl.getBoundingClientRect();
+    // Preserve native HTML5 video scrubber & transport controls along the bottom edge
+    return rect.bottom - clientY <= 72;
+  };
 
   const shouldIgnoreSwipeTarget = (target: EventTarget | null, clientY: number): boolean => {
     if (!(target instanceof Element)) return false;
@@ -869,24 +1470,79 @@ export function PreviewModal({
     ) {
       return true;
     }
-    const videoEl = target.closest('video');
-    if (videoEl) {
-      const rect = videoEl.getBoundingClientRect();
-      // Preserve native HTML5 video scrubber & transport controls along the bottom edge
-      if (rect.bottom - clientY <= 72) {
-        return true;
-      }
-    }
-    return false;
+    return isVideoControlBarTarget(target, clientY);
+  };
+
+  const getFirstTwoPointers = (): [{ x: number; y: number }, { x: number; y: number }] | null => {
+    if (activePointersRef.current.size < 2) return null;
+    const iter = activePointersRef.current.values();
+    const first = iter.next().value;
+    const second = iter.next().value;
+    if (!first || !second) return null;
+    return [first, second];
   };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (carouselFiles.length <= 1 || !onSelectFile) return;
+    if (slideTransitionRef.current || isClosing || isDismissingDown) return;
     if (shouldIgnoreSwipeTarget(e.target, e.clientY)) return;
 
+    if (slideSpringTimerRef.current !== null) {
+      window.clearTimeout(slideSpringTimerRef.current);
+      slideSpringTimerRef.current = null;
+      setAnimateTrack(false);
+    }
+    if (verticalSpringTimerRef.current !== null) {
+      window.clearTimeout(verticalSpringTimerRef.current);
+      verticalSpringTimerRef.current = null;
+      setAnimateVertical(false);
+    }
+
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (isZoomableMedia && activePointersRef.current.size === 2) {
+      const pair = getFirstTwoPointers();
+      if (pair) {
+        pointerGestureRef.current = null;
+        setIsDragging(false);
+        setDragOffsetX(0);
+        setDragOffsetY(0);
+        const [p1, p2] = pair;
+        pinchRef.current = {
+          lastDistance: Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
+          lastMidX: (p1.x + p2.x) / 2,
+          lastMidY: (p1.y + p2.y) / 2,
+        };
+        justDraggedRef.current = true;
+        setIsZoomGesturing(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore capture failure
+        }
+      }
+      return;
+    }
+
+    if (activePointersRef.current.size !== 1) return;
+
     justDraggedRef.current = false;
+    if (isZoomableMedia && zoomScaleRef.current > 1.01) {
+      pointerGestureRef.current = {
+        mode: 'pan',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        originPanX: panOffsetRef.current.x,
+        originPanY: panOffsetRef.current.y,
+        moved: false,
+        captured: false,
+      };
+      return;
+    }
+
     pointerGestureRef.current = {
+      mode: 'swipe',
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
@@ -897,29 +1553,121 @@ export function PreviewModal({
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (pinchRef.current && activePointersRef.current.size >= 2) {
+      const pair = getFirstTwoPointers();
+      if (!pair) return;
+      const [p1, p2] = pair;
+      const nextDistance = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const midX = (p1.x + p2.x) / 2;
+      const midY = (p1.y + p2.y) / 2;
+      const scaleRatio = nextDistance / pinchRef.current.lastDistance;
+      const panDeltaX = midX - pinchRef.current.lastMidX;
+      const panDeltaY = midY - pinchRef.current.lastMidY;
+
+      const rect = stageRef.current?.getBoundingClientRect();
+      const vw = rect?.width || 375;
+      const vh = rect?.height || 500;
+      const cx = rect ? rect.left + rect.width / 2 : midX;
+      const cy = rect ? rect.top + rect.height / 2 : midY;
+
+      const next = computeFocalZoomState({
+        currentScale: zoomScaleRef.current,
+        currentPan: {
+          x: panOffsetRef.current.x + panDeltaX,
+          y: panOffsetRef.current.y + panDeltaY,
+        },
+        nextScale: zoomScaleRef.current * scaleRatio,
+        focalPointFromCenter: { x: midX - cx, y: midY - cy },
+        viewportWidth: vw,
+        viewportHeight: vh,
+      });
+
+      applyZoomState(next.scale, next.pan);
+      pinchRef.current = {
+        lastDistance: nextDistance,
+        lastMidX: midX,
+        lastMidY: midY,
+      };
+      justDraggedRef.current = true;
+      return;
+    }
+
     const gesture = pointerGestureRef.current;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
 
     const dx = e.clientX - gesture.startX;
     const dy = e.clientY - gesture.startY;
 
+    if (gesture.mode === 'pan') {
+      if (!gesture.moved) {
+        if (Math.hypot(dx, dy) < 4) return;
+        gesture.moved = true;
+        justDraggedRef.current = true;
+        setIsZoomGesturing(true);
+        if (!gesture.captured) {
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            gesture.captured = true;
+          } catch {
+            // ignore capture failure
+          }
+        }
+      }
+      const rect = stageRef.current?.getBoundingClientRect();
+      const clamped = clampPanOffset(
+        gesture.originPanX + dx,
+        gesture.originPanY + dy,
+        zoomScaleRef.current,
+        rect?.width || 375,
+        rect?.height || 500
+      );
+      applyZoomState(zoomScaleRef.current, clamped);
+      return;
+    }
+
     if (!gesture.lockedAxis) {
       if (Math.hypot(dx, dy) < 8) return;
       if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+        if (dy <= 0) {
+          pointerGestureRef.current = null;
+          return;
+        }
         gesture.lockedAxis = 'y';
-        pointerGestureRef.current = null;
-        return;
-      }
-      gesture.lockedAxis = 'x';
-      setIsDragging(true);
-      if (!gesture.captured) {
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          gesture.captured = true;
-        } catch {
-          // ignore capture failure
+        setIsDragging(true);
+        if (!gesture.captured) {
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            gesture.captured = true;
+          } catch {
+            // ignore capture failure
+          }
+        }
+      } else {
+        if (carouselFiles.length <= 1 || !onSelectFile) {
+          pointerGestureRef.current = null;
+          return;
+        }
+        gesture.lockedAxis = 'x';
+        setIsDragging(true);
+        if (!gesture.captured) {
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            gesture.captured = true;
+          } catch {
+            // ignore capture failure
+          }
         }
       }
+    }
+
+    if (gesture.lockedAxis === 'y') {
+      justDraggedRef.current = true;
+      setDragOffsetY(Math.max(0, dy));
+      return;
     }
 
     if (gesture.lockedAxis === 'x') {
@@ -930,21 +1678,89 @@ export function PreviewModal({
   };
 
   const finishStagePointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore release failure
+    }
+
+    if (pinchRef.current) {
+      if (activePointersRef.current.size < 2) {
+        pinchRef.current = null;
+        setIsZoomGesturing(false);
+        const remaining = activePointersRef.current.entries().next();
+        if (!remaining.done && zoomScaleRef.current > 1.01) {
+          const [remId, remPos] = remaining.value;
+          pointerGestureRef.current = {
+            mode: 'pan',
+            pointerId: remId,
+            startX: remPos.x,
+            startY: remPos.y,
+            originPanX: panOffsetRef.current.x,
+            originPanY: panOffsetRef.current.y,
+            moved: true,
+            captured: false,
+          };
+        }
+      }
+      return;
+    }
+
     const gesture = pointerGestureRef.current;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
 
-    if (gesture.captured) {
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // ignore release failure
-      }
+    if (gesture.mode === 'pan') {
+      pointerGestureRef.current = null;
+      setIsZoomGesturing(false);
+      return;
     }
 
     const dx = e.clientX - gesture.startX;
+    const dy = e.clientY - gesture.startY;
     const elapsedMs = Math.max(1, Date.now() - gesture.startTime);
+
+    if (gesture.lockedAxis === 'y') {
+      pointerGestureRef.current = null;
+      setIsDragging(false);
+      const pullDown = Math.max(0, dy);
+      if (shouldDismissVerticalSwipe(pullDown, elapsedMs)) {
+        const prefersReducedMotion =
+          typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (prefersReducedMotion) {
+          setDragOffsetY(0);
+          onClose();
+          return;
+        }
+        clearSlideTimers();
+        setIsDismissingDown(true);
+        setAnimateVertical(true);
+        setDragOffsetY(
+          typeof window !== 'undefined' ? Math.max(280, Math.round(window.innerHeight * 0.48)) : 320
+        );
+        dismissTimerRef.current = window.setTimeout(() => {
+          dismissTimerRef.current = null;
+          setIsDismissingDown(false);
+          setDragOffsetY(0);
+          setAnimateVertical(false);
+          onClose();
+        }, 185);
+      } else {
+        setAnimateVertical(true);
+        setDragOffsetY(0);
+        verticalSpringTimerRef.current = window.setTimeout(() => {
+          verticalSpringTimerRef.current = null;
+          setAnimateVertical(false);
+        }, 195);
+      }
+      return;
+    }
+
     const velocity = Math.abs(dx) / elapsedMs;
     const passedSwipe =
       gesture.lockedAxis === 'x' &&
@@ -952,27 +1768,81 @@ export function PreviewModal({
 
     pointerGestureRef.current = null;
     setIsDragging(false);
-    setDragOffsetX(0);
 
     if (passedSwipe) {
-      if (dx < 0 && hasNext) {
-        goToOffset(1);
-      } else if (dx > 0 && hasPrev) {
-        goToOffset(-1);
+      if (dx < 0 && hasNext && carouselFiles[safeIndex + 1]) {
+        startSlideTransition(carouselFiles[safeIndex + 1], 1, true);
+        return;
+      }
+      if (dx > 0 && hasPrev && carouselFiles[safeIndex - 1]) {
+        startSlideTransition(carouselFiles[safeIndex - 1], -1, true);
+        return;
       }
     }
+
+    if (gesture.lockedAxis === 'x') {
+      setAnimateTrack(true);
+      setDragOffsetX(0);
+      slideSpringTimerRef.current = window.setTimeout(() => {
+        slideSpringTimerRef.current = null;
+        if (!slideTransitionRef.current) {
+          setAnimateTrack(false);
+        }
+      }, 200);
+    } else {
+      setDragOffsetX(0);
+    }
   };
+
+  const pagerSlots = resolveCarouselPagerSlots(
+    carouselFiles,
+    safeIndex,
+    slideTransition
+      ? { targetFile: slideTransition.targetFile, direction: slideTransition.direction }
+      : null
+  );
+  const trackOffsetPx =
+    slideTransition && slideTransition.phase === 'sliding'
+      ? -slideTransition.direction * slideTransition.stride
+      : dragOffsetX;
+  const pullVisuals = computePullDismissVisuals(dragOffsetY);
+  const isSettled = !isDragging && !slideTransition && !isDismissingDown && dragOffsetY === 0;
+  const isPausedForSlide =
+    isDragging || Boolean(slideTransition) || dragOffsetY > 0 || isDismissingDown;
 
   return (
     <div
       data-testid="fullscreen-gallery-viewer"
-      className="fixed inset-0 z-50 flex flex-col bg-[#09080F]/95 backdrop-blur-md select-none"
+      className={`fixed inset-0 z-50 overflow-hidden select-none ${
+        isClosing
+          ? 'preview-backdrop-exit pointer-events-none'
+          : isDismissingDown
+            ? 'pointer-events-none'
+            : 'preview-backdrop-enter'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={`Preview ${file.name}`}
     >
-      {/* Top Translucent Scrim Header */}
-      <header className="shrink-0 z-20 bg-gradient-to-b from-[#09080F]/95 via-[#09080F]/75 to-transparent px-3 sm:px-6 pt-3 pb-3 sm:py-3.5 flex items-center justify-between gap-3">
+      <div
+        aria-hidden="true"
+        style={{
+          opacity: isDismissingDown ? 0 : pullVisuals.backdropOpacity,
+          transition: animateVertical
+            ? 'opacity 185ms cubic-bezier(0.16, 1, 0.3, 1)'
+            : 'none',
+        }}
+        className="absolute inset-0 bg-black pointer-events-none motion-reduce:transition-none"
+      />
+      {/* Top Floating Pure Black Scrim Header */}
+      <header
+        aria-hidden={shouldHideChrome}
+        className={`absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/95 via-black/65 to-transparent px-3 sm:px-6 pt-3 pb-6 sm:py-3.5 sm:pb-6 flex items-center justify-between gap-3 transition-all duration-200 ease-out motion-reduce:transition-none ${
+          shouldHideChrome
+            ? 'opacity-0 -translate-y-2 pointer-events-none'
+            : 'opacity-100 translate-y-0'
+        }`}
+      >
         <div className="min-w-0 flex-1">
           <h2
             className="text-xs sm:text-sm font-semibold text-white leading-snug truncate"
@@ -994,6 +1864,20 @@ export function PreviewModal({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="gallery-rotate-btn"
+            onClick={() => setRotationDeg((prev) => prev + 90)}
+            aria-label={t.rotateFileAria}
+            title={t.rotateFileAria}
+            className={`min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+              rotationDeg % 360 !== 0
+                ? 'border-white bg-white text-black hover:bg-white/90'
+                : 'border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40'
+            }`}
+          >
+            <RotateCw className="w-4 h-4" />
+          </button>
           {!readOnly && !file.isLocked && (
             <button
               type="button"
@@ -1001,18 +1885,18 @@ export function PreviewModal({
               aria-label={file.isFavorite ? t.unfavourite : t.addToFavourite}
               className={`min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
                 file.isFavorite
-                  ? 'border-[#7C4DFF]/70 bg-[#7C4DFF]/25 text-amber-300'
-                  : 'border-white/15 bg-white/10 text-white/85 hover:bg-white/20 hover:text-white'
+                  ? 'border-white bg-white text-black hover:bg-white/90'
+                  : 'border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40'
               }`}
             >
-              <Star className={`w-4 h-4 ${file.isFavorite ? 'fill-amber-300' : ''}`} />
+              <Star className={`w-4 h-4 ${file.isFavorite ? 'fill-black' : ''}`} />
             </button>
           )}
           <a
             href={effectiveDownloadUrl}
             download={file.name}
             aria-label={`${t.download} ${file.name}`}
-            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 rounded-full bg-[#5423B8] hover:bg-[#6D38DE] text-white text-xs font-semibold transition-colors shadow-sm"
+            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 rounded-full border border-white bg-white hover:bg-white/90 text-black text-xs font-semibold transition-colors shadow-sm"
           >
             <Download className="w-4 h-4" />
             <span className="hidden sm:inline">{t.download}</span>
@@ -1022,30 +1906,31 @@ export function PreviewModal({
               type="button"
               onClick={() => {
                 onMoveToTrash(file);
-                onClose();
+                requestClose();
               }}
               aria-label={`${t.delete} ${file.name}`}
-              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-red-400/35 bg-red-500/20 text-red-200 hover:bg-red-500/35 flex items-center justify-center transition-colors cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40 flex items-center justify-center transition-colors cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
             </button>
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label={t.close}
-            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-white/15 bg-white/10 text-white hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
+            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40 flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Interactive Media Stage (Touch/Pointer Swipe + Side Arrows + Double-Tap Empty Space to Close) */}
+      {/* Interactive Media Stage (Pinch/Wheel Zoom, Pan, Swipe, & Double-Tap Empty Space to Close) */}
       <div
+        ref={stageRef}
         data-testid="gallery-swipe-stage"
         data-stage-backdrop="true"
-        style={{ touchAction: 'pan-y' }}
+        style={{ touchAction: 'none' }}
         onPointerDown={handleStagePointerDown}
         onPointerMove={handleStagePointerMove}
         onPointerUp={finishStagePointer}
@@ -1054,144 +1939,231 @@ export function PreviewModal({
           if (justDraggedRef.current) {
             justDraggedRef.current = false;
             lastEmptyTapRef.current = null;
+            lastMediaTapRef.current = null;
+            if (singleTapTimerRef.current !== null) {
+              window.clearTimeout(singleTapTimerRef.current);
+              singleTapTimerRef.current = null;
+            }
+            return;
+          }
+          if (isVideoControlBarTarget(e.target, e.clientY)) {
+            lastEmptyTapRef.current = null;
+            lastMediaTapRef.current = null;
             return;
           }
           const target = e.target;
-          if (!(target instanceof HTMLElement) || target.dataset.stageBackdrop !== 'true') {
-            lastEmptyTapRef.current = null;
+          if (
+            target instanceof Element &&
+            target.closest('button, a, audio, input, select, textarea, [data-no-swipe="true"]')
+          ) {
             return;
           }
           const now = Date.now();
-          const prev = lastEmptyTapRef.current;
-          const isWithinDoubleTapWindow =
-            Boolean(prev) &&
-            now - prev!.time <= 350 &&
-            Math.hypot(e.clientX - prev!.x, e.clientY - prev!.y) <= 44;
 
-          if (e.detail >= 2 || isWithinDoubleTapWindow) {
-            lastEmptyTapRef.current = null;
-            onClose();
+          if (target instanceof HTMLElement && target.dataset.stageBackdrop === 'true') {
+            lastMediaTapRef.current = null;
+            if (singleTapTimerRef.current !== null) {
+              window.clearTimeout(singleTapTimerRef.current);
+              singleTapTimerRef.current = null;
+            }
+            const prev = lastEmptyTapRef.current;
+            const isWithinDoubleTapWindow =
+              Boolean(prev) &&
+              now - prev!.time <= 350 &&
+              Math.hypot(e.clientX - prev!.x, e.clientY - prev!.y) <= 44;
+
+            if (e.detail >= 2 || isWithinDoubleTapWindow) {
+              lastEmptyTapRef.current = null;
+              requestClose();
+              return;
+            }
+            lastEmptyTapRef.current = { time: now, x: e.clientX, y: e.clientY };
             return;
           }
-          lastEmptyTapRef.current = { time: now, x: e.clientX, y: e.clientY };
-        }}
-        className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden px-2 sm:px-16 py-2"
-      >
-        {hasPrev && onSelectFile && (
-          <button
-            type="button"
-            data-no-swipe="true"
-            data-testid="gallery-prev-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              goToOffset(-1);
-            }}
-            aria-label={t.prevMedia}
-            className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#131022]/80 hover:bg-[#5423B8] border border-white/15 text-white flex items-center justify-center shadow-lg backdrop-blur-sm transition-colors cursor-pointer"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-        )}
 
-        {hasNext && onSelectFile && (
+          lastEmptyTapRef.current = null;
+          if (
+            isZoomableMedia &&
+            target instanceof Element &&
+            Boolean(target.closest('img, video'))
+          ) {
+            const prevMedia = lastMediaTapRef.current;
+            const isMediaDoubleTap =
+              Boolean(prevMedia) &&
+              now - prevMedia!.time <= 350 &&
+              Math.hypot(e.clientX - prevMedia!.x, e.clientY - prevMedia!.y) <= 44;
+
+            if (e.detail >= 2 || isMediaDoubleTap) {
+              if (singleTapTimerRef.current !== null) {
+                window.clearTimeout(singleTapTimerRef.current);
+                singleTapTimerRef.current = null;
+              }
+              lastMediaTapRef.current = null;
+              if (zoomScaleRef.current > 1.01) {
+                resetZoom();
+              } else {
+                const rect = stageRef.current?.getBoundingClientRect();
+                const next = computeFocalZoomState({
+                  currentScale: 1,
+                  currentPan: { x: 0, y: 0 },
+                  nextScale: 2,
+                  focalPointFromCenter: rect
+                    ? {
+                        x: e.clientX - (rect.left + rect.width / 2),
+                        y: e.clientY - (rect.top + rect.height / 2),
+                      }
+                    : { x: 0, y: 0 },
+                  viewportWidth: rect?.width || 375,
+                  viewportHeight: rect?.height || 500,
+                });
+                applyZoomState(next.scale, next.pan);
+              }
+              return;
+            }
+            lastMediaTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+            if (zoomScaleRef.current <= 1.01) {
+              if (singleTapTimerRef.current !== null) {
+                window.clearTimeout(singleTapTimerRef.current);
+              }
+              singleTapTimerRef.current = window.setTimeout(() => {
+                singleTapTimerRef.current = null;
+                setChromeHidden((prev) => !prev);
+              }, 220);
+            }
+            return;
+          }
+
+          lastMediaTapRef.current = null;
+          if (target instanceof Element && target !== e.currentTarget) {
+            setChromeHidden((prev) => !prev);
+          }
+        }}
+        className="absolute inset-0 flex items-center justify-center overflow-hidden p-0"
+      >
+        {isZoomedIn && (
           <button
             type="button"
             data-no-swipe="true"
-            data-testid="gallery-next-btn"
+            data-testid="gallery-zoom-reset"
             onClick={(e) => {
               e.stopPropagation();
-              goToOffset(1);
+              resetZoom();
             }}
-            aria-label={t.nextMedia}
-            className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#131022]/80 hover:bg-[#5423B8] border border-white/15 text-white flex items-center justify-center shadow-lg backdrop-blur-sm transition-colors cursor-pointer"
+            aria-label={t.resetZoomAria}
+            className="absolute bottom-3 right-3 sm:bottom-4 sm:right-5 z-30 h-7 px-2.5 rounded-full bg-black/85 hover:bg-neutral-900 backdrop-blur-md border border-white/25 text-white text-[11px] font-semibold tabular-nums shadow-[0_6px_18px_rgba(0,0,0,0.65)] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ChevronRight className="w-5 h-5" />
+            <span>{zoomScale.toFixed(1)}x</span>
+            <RotateCcw className="w-3 h-3 shrink-0 opacity-85" />
+            <span>{t.resetZoom}</span>
           </button>
         )}
 
         <div
           data-stage-backdrop="true"
           style={{
-            transform: `translate3d(${dragOffsetX}px, 0, 0)`,
-            transition: isDragging
-              ? 'none'
-              : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease',
+            transform: `translate3d(0, ${pullVisuals.pullY}px, 0) scale(${
+              isDismissingDown ? 0.9 : pullVisuals.scale
+            })`,
+            opacity: isDismissingDown ? 0 : 1,
+            transition: animateVertical
+              ? 'transform 185ms cubic-bezier(0.16, 1, 0.3, 1), opacity 185ms ease-out'
+              : 'none',
           }}
-          className="w-full h-full flex items-center justify-center motion-reduce:transition-none"
+          className="relative w-full h-full motion-reduce:transition-none"
         >
-          {file.category === 'image' ? (
-            !imgFailed && activeImgSrc ? (
-              <img
-                key={file.id}
-                src={activeImgSrc}
-                alt={file.name}
-                draggable={false}
-                referrerPolicy="no-referrer"
-                onError={() => {
-                  if (!useFallbackSrc && staticAssetFallback && staticAssetFallback !== inlineUrl) {
-                    setUseFallbackSrc(true);
-                  } else {
-                    setImgFailed(true);
-                  }
-                }}
-                className="max-w-full max-h-full rounded-lg object-contain shadow-2xl"
-              />
-            ) : (
-              <div className="bg-[#161326] rounded-2xl p-6 sm:p-8 border border-white/12 text-center max-w-sm text-white">
-                <ImageOff className="w-11 h-11 text-[#A78BFA] mx-auto mb-3" />
-                <p className="text-sm font-bold text-white mb-1 break-words">{file.name}</p>
-                <p className="text-xs text-white/65 mb-4">{t.previewUnavailableImg}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUseFallbackSrc(false);
-                    setImgFailed(false);
-                  }}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#6D38DE] cursor-pointer"
-                >
-                  {t.retryPreview}
-                </button>
-              </div>
-            )
-          ) : file.category === 'video' ? (
-            <video
-              key={file.id}
-              src={inlineUrl}
-              controls
-              autoPlay
-              playsInline
-              className="max-w-full max-h-full rounded-lg shadow-2xl bg-black"
-            />
-          ) : file.category === 'audio' ? (
-            <div className="w-full max-w-md bg-[#161326] rounded-2xl p-6 border border-white/12 text-center space-y-4">
-              <Music className="w-11 h-11 text-[#A78BFA] mx-auto" />
-              <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
-                {file.name}
-              </p>
-              <audio key={file.id} src={inlineUrl} controls className="w-full" />
-            </div>
-          ) : file.mimeType === 'application/pdf' ? (
-            <iframe
-              key={file.id}
-              src={inlineUrl}
-              title={file.name}
-              className="w-full h-full max-w-5xl rounded-xl border border-white/15 bg-white"
-            />
-          ) : (
-            <div className="bg-[#161326] rounded-2xl p-6 sm:p-8 border border-white/12 text-center max-w-sm">
-              <FileIcon className="w-11 h-11 text-[#A78BFA] mx-auto mb-3" />
-              <p className="text-sm font-bold text-white mb-1 break-words">{file.name}</p>
-              <p className="text-xs text-white/65 mb-5">{t.previewUnavailableDoc}</p>
-              <a
-                href={downloadUrl}
-                download={file.name}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#6D38DE]"
+          <div
+            ref={trackRef}
+            data-testid="gallery-pager-track"
+            data-stage-backdrop="true"
+            onTransitionEnd={(e) => {
+              if (e.target !== trackRef.current || e.propertyName !== 'transform') return;
+              if (slideTransitionRef.current?.phase === 'sliding') {
+                finishSlideTransition();
+              } else if (!slideTransitionRef.current && animateTrack) {
+                if (slideSpringTimerRef.current !== null) {
+                  window.clearTimeout(slideSpringTimerRef.current);
+                  slideSpringTimerRef.current = null;
+                }
+                setAnimateTrack(false);
+              }
+            }}
+            style={{
+              transform: `translate3d(${trackOffsetPx}px, 0, 0)`,
+              transition: animateTrack
+                ? 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)'
+                : 'none',
+            }}
+            className={`relative w-full h-full motion-reduce:transition-none ${stageAnimClass}`}
+          >
+            {pagerSlots.prevFile && (
+              <div
+                data-testid="gallery-slide-prev"
+                data-stage-backdrop="true"
+                style={{ right: `calc(100% + ${SLIDE_GAP_PX}px)` }}
+                className="absolute top-0 bottom-0 w-full flex items-center justify-center overflow-hidden"
               >
-                <Download className="w-4 h-4" />
-                <span>{t.downloadFileBtn}</span>
-              </a>
-            </div>
-          )}
+                <PreviewSlideMedia
+                  key={pagerSlots.prevFile.id}
+                  slotFile={pagerSlots.prevFile}
+                  slotRole="prev"
+                  isSettled={isSettled}
+                  isPausedForSlide={isPausedForSlide}
+                  zoomScale={1}
+                  panOffset={{ x: 0, y: 0 }}
+                  isZoomGesturing={false}
+                  downloadUrl={buildStorageUrl(pagerSlots.prevFile, true)}
+                  isVideoControlBarTarget={isVideoControlBarTarget}
+                />
+              </div>
+            )}
+
+            {pagerSlots.centerFile && (
+              <div
+                data-testid="gallery-slide-center"
+                data-stage-backdrop="true"
+                className="absolute inset-0 w-full h-full flex items-center justify-center overflow-hidden"
+              >
+                <PreviewSlideMedia
+                  key={pagerSlots.centerFile.id}
+                  slotFile={pagerSlots.centerFile}
+                  slotRole="center"
+                  isSettled={isSettled}
+                  isPausedForSlide={isPausedForSlide}
+                  zoomScale={zoomScale}
+                  panOffset={panOffset}
+                  isZoomGesturing={isZoomGesturing}
+                  rotationDeg={rotationDeg}
+                  stageWidth={stageWidth}
+                  stageHeight={stageHeight}
+                  downloadUrl={effectiveDownloadUrl}
+                  isVideoControlBarTarget={isVideoControlBarTarget}
+                  onCenterImageZoomableChange={setCenterImgZoomable}
+                />
+              </div>
+            )}
+
+            {pagerSlots.nextFile && (
+              <div
+                data-testid="gallery-slide-next"
+                data-stage-backdrop="true"
+                style={{ left: `calc(100% + ${SLIDE_GAP_PX}px)` }}
+                className="absolute top-0 bottom-0 w-full flex items-center justify-center overflow-hidden"
+              >
+                <PreviewSlideMedia
+                  key={pagerSlots.nextFile.id}
+                  slotFile={pagerSlots.nextFile}
+                  slotRole="next"
+                  isSettled={isSettled}
+                  isPausedForSlide={isPausedForSlide}
+                  zoomScale={1}
+                  panOffset={{ x: 0, y: 0 }}
+                  isZoomGesturing={false}
+                  downloadUrl={buildStorageUrl(pagerSlots.nextFile, true)}
+                  isVideoControlBarTarget={isVideoControlBarTarget}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1199,44 +2171,40 @@ export function PreviewModal({
       {carouselFiles.length > 0 && (
         <nav
           aria-label={t.mediaFilmstripLabel}
+          aria-hidden={shouldHideChrome}
           data-testid="gallery-filmstrip"
-          className="shrink-0 z-20 px-3 sm:px-6 pt-1 pb-3 sm:pb-5 flex justify-center pointer-events-none"
+          className={`absolute inset-x-0 bottom-0 z-20 px-3 sm:px-6 pt-1 pb-3 sm:pb-5 flex justify-center pointer-events-none transition-all duration-200 ease-out motion-reduce:transition-none ${
+            shouldHideChrome ? 'opacity-0 translate-y-2' : 'opacity-100 translate-y-0'
+          }`}
         >
-          <div className="pointer-events-auto w-fit max-w-[94vw] sm:max-w-3xl rounded-2xl bg-[#120F1F]/80 backdrop-blur-xl border border-white/12 shadow-[0_18px_48px_rgba(0,0,0,0.62)] px-2 sm:px-3 pt-2 pb-1.5 flex flex-col items-center gap-1">
+          <div
+            className={`w-fit max-w-[92vw] sm:max-w-3xl rounded-[26px] bg-black/90 backdrop-blur-md border border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.85)] px-2 py-1 flex items-center justify-center ${
+              shouldHideChrome ? 'pointer-events-none' : 'pointer-events-auto'
+            }`}
+          >
             <div
               style={{
                 maskImage:
-                  'linear-gradient(to right, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%)',
+                  'linear-gradient(to right, transparent 0px, black 10px, black calc(100% - 10px), transparent 100%)',
                 WebkitMaskImage:
-                  'linear-gradient(to right, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%)',
+                  'linear-gradient(to right, transparent 0px, black 10px, black calc(100% - 10px), transparent 100%)',
               }}
               className="w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
-              <div className="w-fit mx-auto flex items-center gap-2 sm:gap-2.5 py-1.5 px-4">
+              <div className="w-fit mx-auto flex items-center gap-2 py-2 px-3">
                 {carouselFiles.map((item) => (
                   <PreviewThumbnailTile
                     key={item.id}
                     item={item}
                     active={item.id === file.id}
                     videoLabel={t.videoLabel}
-                    onSelect={(selectedItem) => onSelectFile?.(selectedItem)}
+                    onSelect={(selectedItem) => triggerSlideToFile(selectedItem)}
                     buttonRef={(el) => {
                       thumbRefs.current[item.id] = el;
                     }}
                   />
                 ))}
               </div>
-            </div>
-            <div className="flex items-center justify-center gap-1.5 max-w-full px-3 text-[11px] text-white/75 tracking-[0.01em] truncate">
-              <span className="truncate max-w-[190px] sm:max-w-[340px] font-medium text-white/90">
-                {file.name}
-              </span>
-              <span aria-hidden="true" className="text-white/40">
-                ·
-              </span>
-              <span className="tabular-nums text-white/60 shrink-0">
-                {safeIndex + 1} / {carouselFiles.length}
-              </span>
             </div>
           </div>
         </nav>

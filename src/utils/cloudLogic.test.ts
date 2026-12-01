@@ -12,8 +12,13 @@ import {
   buildStorageUrl,
   canClaimUsername,
   categorizeFile,
+  clampPanOffset,
+  clampZoomScale,
   collectFolderSubtree,
+  computeFocalZoomState,
   computeFolderStats,
+  computePullDismissVisuals,
+  computeRotatedMediaFrame,
   computeUploadChunks,
   filterAndSearchItems,
   formatFileSize,
@@ -23,8 +28,11 @@ import {
   normalizeTelegramUploadCapabilities,
   normalizeUsername,
   parseUploadServerResponse,
+  resolveCarouselPagerSlots,
+  resolveTargetSlideDirection,
   resolveTelegramUploadPlan,
   sanitizeId,
+  shouldDismissVerticalSwipe,
   validateLoginProfile,
 } from './cloudLogic';
 
@@ -1360,9 +1368,123 @@ test('resolvePreviewCarouselFiles scopes Gallery, Locker, Trash, Favourite, Fold
   assert.equal(stepCarouselIndex(0, 1, 0), -1);
 });
 
+test('clampZoomScale, clampPanOffset, and computeFocalZoomState compute bounded focal zoom', () => {
+  assert.equal(clampZoomScale(0.4), 1);
+  assert.equal(clampZoomScale(6.5), 4);
+  assert.equal(clampZoomScale(Number.NaN), 1);
+  assert.equal(clampZoomScale(2.25), 2.25);
 
+  assert.deepEqual(clampPanOffset(120, -80, 1, 800, 600), { x: 0, y: 0 });
+  assert.deepEqual(clampPanOffset(600, -400, 2, 800, 600), { x: 400, y: -300 });
 
+  // Double-tap 2x zoom centered 100px right of center shifts media -100px to keep point anchored
+  const zoomed = computeFocalZoomState({
+    currentScale: 1,
+    currentPan: { x: 0, y: 0 },
+    nextScale: 2,
+    focalPointFromCenter: { x: 100, y: -50 },
+    viewportWidth: 800,
+    viewportHeight: 600,
+  });
+  assert.equal(zoomed.scale, 2);
+  assert.deepEqual(zoomed.pan, { x: -100, y: 50 });
 
+  // Pinching/scrolling near 1x snaps cleanly back to 1x centered
+  const reset = computeFocalZoomState({
+    currentScale: 2,
+    currentPan: { x: -100, y: 50 },
+    nextScale: 1.01,
+    focalPointFromCenter: { x: 0, y: 0 },
+    viewportWidth: 800,
+    viewportHeight: 600,
+  });
+  assert.equal(reset.scale, 1);
+  assert.deepEqual(reset.pan, { x: 0, y: 0 });
+});
 
+test('resolveTargetSlideDirection and resolveCarouselPagerSlots resolve neighbors and multi-step dock jumps', () => {
+  assert.equal(resolveTargetSlideDirection(1, 2), 1);
+  assert.equal(resolveTargetSlideDirection(2, 0), -1);
+  assert.equal(resolveTargetSlideDirection(1, 1), null);
+  assert.equal(resolveTargetSlideDirection(-1, 2), null);
 
+  const items: CloudFile[] = [
+    { ...sampleFiles[0], id: 'p0', name: 'zero.jpg' },
+    { ...sampleFiles[0], id: 'p1', name: 'one.jpg' },
+    { ...sampleFiles[0], id: 'p2', name: 'two.jpg' },
+    { ...sampleFiles[0], id: 'p3', name: 'three.jpg' },
+  ];
 
+  const startSlots = resolveCarouselPagerSlots(items, 0);
+  assert.equal(startSlots.prevFile, null);
+  assert.equal(startSlots.centerFile?.id, 'p0');
+  assert.equal(startSlots.nextFile?.id, 'p1');
+
+  const midSlots = resolveCarouselPagerSlots(items, 1);
+  assert.equal(midSlots.prevFile?.id, 'p0');
+  assert.equal(midSlots.centerFile?.id, 'p1');
+  assert.equal(midSlots.nextFile?.id, 'p2');
+
+  // Jumping from index 1 -> index 3 places p3 directly into nextFile slot for smooth forward slide
+  const jumpForward = resolveCarouselPagerSlots(items, 1, {
+    targetFile: items[3],
+    direction: 1,
+  });
+  assert.equal(jumpForward.nextFile?.id, 'p3');
+  assert.equal(jumpForward.centerFile?.id, 'p1');
+
+  // Jumping backward from index 2 -> index 0 places p0 directly into prevFile slot
+  const jumpBackward = resolveCarouselPagerSlots(items, 2, {
+    targetFile: items[0],
+    direction: -1,
+  });
+  assert.equal(jumpBackward.prevFile?.id, 'p0');
+  assert.equal(jumpBackward.centerFile?.id, 'p2');
+});
+
+test('shouldDismissVerticalSwipe and computePullDismissVisuals evaluate downward pull-to-close thresholds', () => {
+  // Upward swipe or tiny accidental jitter must not dismiss
+  assert.equal(shouldDismissVerticalSwipe(-120, 100), false);
+  assert.equal(shouldDismissVerticalSwipe(20, 200), false);
+  assert.equal(shouldDismissVerticalSwipe(70, 500), false);
+
+  // Deep pull or quick flick downward dismisses cleanly
+  assert.equal(shouldDismissVerticalSwipe(110, 450), true);
+  assert.equal(shouldDismissVerticalSwipe(55, 80), true);
+
+  // Visual transform math stays centered at 0 and scales/dims smoothly when pulling down
+  assert.deepEqual(computePullDismissVisuals(0), { pullY: 0, scale: 1, backdropOpacity: 1 });
+  assert.deepEqual(computePullDismissVisuals(-40), { pullY: 0, scale: 1, backdropOpacity: 1 });
+  const pulled = computePullDismissVisuals(210);
+  assert.equal(pulled.pullY, 210);
+  assert.ok(pulled.scale < 1 && pulled.scale >= 0.84);
+  assert.ok(pulled.backdropOpacity < 1 && pulled.backdropOpacity >= 0.25);
+});
+
+test('computeRotatedMediaFrame swaps stage bounds on 90/270/450-deg turns to fit edge-to-edge without clipping', () => {
+  assert.deepEqual(computeRotatedMediaFrame(1200, 800, 0), {
+    width: 1200,
+    height: 800,
+    quarterTurn: false,
+  });
+  assert.deepEqual(computeRotatedMediaFrame(1200, 800, 90), {
+    width: 800,
+    height: 1200,
+    quarterTurn: true,
+  });
+  assert.deepEqual(computeRotatedMediaFrame(1200, 800, 180), {
+    width: 1200,
+    height: 800,
+    quarterTurn: false,
+  });
+  assert.deepEqual(computeRotatedMediaFrame(1200, 800, 270), {
+    width: 800,
+    height: 1200,
+    quarterTurn: true,
+  });
+  assert.deepEqual(computeRotatedMediaFrame(390, 844, 450), {
+    width: 844,
+    height: 390,
+    quarterTurn: true,
+  });
+});

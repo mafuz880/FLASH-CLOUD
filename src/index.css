@@ -50,8 +50,100 @@
   animation: flashSheen 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes previewBackdropEnter {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes previewBackdropExit {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes previewZoomEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes previewZoomExit {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+}
+
+@keyframes previewSlideNext {
+  0% {
+    opacity: 0;
+    transform: translate3d(44px, 0, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes previewSlidePrev {
+  0% {
+    opacity: 0;
+    transform: translate3d(-44px, 0, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.preview-backdrop-enter {
+  animation: previewBackdropEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.preview-backdrop-exit {
+  animation: previewBackdropExit 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.preview-stage-enter {
+  animation: previewZoomEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.preview-stage-exit {
+  animation: previewZoomExit 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.preview-stage-next {
+  animation: previewSlideNext 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.preview-stage-prev {
+  animation: previewSlidePrev 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .group:hover .flash-sheen {
+  .group:hover .flash-sheen,
+  .preview-backdrop-enter,
+  .preview-backdrop-exit,
+  .preview-stage-enter,
+  .preview-stage-exit,
+  .preview-stage-next,
+  .preview-stage-prev {
     animation: none;
   }
 }

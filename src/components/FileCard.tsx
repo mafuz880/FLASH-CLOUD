@@ -154,7 +154,7 @@ export function FileCard({
         }
         onPreview(file);
       }}
-      className={`relative rounded-xl sm:rounded-2xl transition-all p-2 sm:p-3 lg:p-3.5 flex flex-col group min-w-0 select-none border cursor-pointer ${
+      className={`relative rounded-xl sm:rounded-2xl transition-all p-1.5 sm:p-3 lg:p-3.5 flex flex-col group min-w-0 select-none border cursor-pointer ${
         selected
           ? 'bg-[#FAF8FF] border-[#5423B8] ring-2 ring-[#5423B8]/25 shadow-[0_10px_28px_rgba(84,35,184,0.16)]'
           : 'bg-white border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA]'
@@ -505,14 +505,14 @@ export function FileCard({
       </button>
 
       {/* File Title + Unboxed Metadata */}
-      <div className="mb-2 sm:mb-2.5 min-w-0">
+      <div className="mb-1.5 sm:mb-2.5 min-w-0">
         <h3
-          className="text-[11px] sm:text-[12.5px] lg:text-[13.5px] font-bold text-[#1E1B4B] leading-[1.3] line-clamp-2 [overflow-wrap:anywhere]"
+          className="text-[10px] sm:text-[12.5px] lg:text-[13.5px] font-bold text-[#1E1B4B] leading-[1.28] line-clamp-2 [overflow-wrap:anywhere]"
           title={file.name}
         >
           {file.name}
         </h3>
-        <div className="mt-1 flex items-center gap-1 sm:gap-1.5 text-[9px] sm:text-[10.5px] text-slate-500 tabular-nums truncate">
+        <div className="mt-0.5 sm:mt-1 flex items-center gap-1 sm:gap-1.5 text-[8.5px] sm:text-[10.5px] text-slate-500 tabular-nums truncate">
           <span>{formatFileSize(file.sizeBytes)}</span>
           <span className="hidden sm:inline" aria-hidden="true">·</span>
           <span className="hidden sm:inline">{formatShortDate(file.updatedAtMs)}</span>
@@ -539,12 +539,12 @@ export function FileCard({
                   : `Select ${file.name}`
                 : `Download ${file.name}`
             }
-            className={`w-full py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
+            className={`w-full py-1 sm:py-1.5 px-1 sm:px-2 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-[9px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap ${
               isCardSelectionActive ? 'opacity-65' : ''
             }`}
           >
-            <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-            <span>{t.download}</span>
+            <Download className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span className="truncate">{t.download}</span>
           </a>
         </div>
       ) : (

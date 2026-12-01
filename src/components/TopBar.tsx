@@ -37,20 +37,20 @@ interface TopBarProps {
   onExitInspect?: () => void;
 }
 
-function useIsSmallMobile(): boolean {
-  const [isMobile, setIsMobile] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+function useIsCompactTopBar(): boolean {
+  const [isCompact, setIsCompact] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
 
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    const update = () => setIsMobile(mq.matches);
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const update = () => setIsCompact(mq.matches);
     update();
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
   }, []);
 
-  return isMobile;
+  return isCompact;
 }
 
 export function TopBar({
@@ -72,7 +72,7 @@ export function TopBar({
   const { t } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const isSmallMobile = useIsSmallMobile();
+  const isCompactTopBar = useIsCompactTopBar();
 
   const sectionMeta: Record<
     NavSection,
@@ -101,9 +101,9 @@ export function TopBar({
   const SectionIcon = meta.icon;
 
   const searchInputControl = (
-    <div className="relative flex-1 min-w-0 sm:flex-none sm:w-44 md:w-48 lg:w-64 xl:w-72 shrink-0">
+    <div className="relative flex-1 min-w-0 lg:flex-none lg:w-64 xl:w-72 shrink">
       <Search
-        className="w-4 h-4 text-[#5423B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+        className="w-4 h-4 text-[#5423B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
         aria-hidden="true"
       />
       <input
@@ -112,7 +112,7 @@ export function TopBar({
         onChange={(e) => onSearchChange(e.target.value)}
         placeholder={t.searchPlaceholder}
         aria-label={t.searchPlaceholder}
-        className="w-full pl-9 pr-8 py-2 sm:py-1.5 rounded-full bg-[#F7F4FF] border border-[#E5DCFA] text-[13px] text-[#1E1B4B] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#5423B8]/25 focus:border-[#5423B8] transition-colors"
+        className="w-full h-10 lg:h-8 pl-9 pr-8 rounded-full bg-[#F5F1FF] hover:bg-[#EFEAFF] focus:bg-white border border-transparent focus:border-[#7C4DFF]/50 text-[13px] text-[#1E1B4B] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#5423B8]/20 transition-all [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
       />
       {searchQuery && (
         <button
@@ -154,9 +154,9 @@ export function TopBar({
       </div>
 
       {/* Main Navigation Pill + Search + Language Toggle + Quick Add */}
-      <div className="pt-2.5 md:pt-4 pb-2.5 px-2.5 sm:px-4 lg:px-6 space-y-2.5 sm:space-y-0">
+      <div className="pt-2.5 md:pt-4 pb-2.5 px-2.5 sm:px-4 lg:px-6 space-y-2.5 lg:space-y-0">
         <div className="flex items-center gap-2 sm:gap-2.5">
-          <div className="flex-1 min-w-0 flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full bg-white border border-[#DFD5FA] shadow-[0_6px_24px_rgba(84,35,184,0.08)]">
+          <div className="flex-1 min-w-0 h-11 flex items-center justify-between gap-2 sm:gap-3 pl-2.5 sm:pl-3.5 pr-3 lg:pr-1.5 rounded-full bg-white border border-[#DFD5FA] shadow-[0_6px_24px_rgba(84,35,184,0.08)]">
             {/* Left: Section icon + title + chevron dropdown */}
             <div className="relative flex items-center gap-2 min-w-0 flex-1" ref={menuRef}>
               <button
@@ -217,7 +217,7 @@ export function TopBar({
                       <div className="my-1.5 border-t border-[#EFEAFF]" />
                     </>
                   )}
-                  {(['files', 'gallery', 'favourite', 'locker', 'trash'] as NavSection[]).map((sec) => {
+                  {(['gallery', 'files', 'favourite', 'locker', 'trash'] as NavSection[]).map((sec) => {
                     const SIcon = sectionMeta[sec].icon;
                     return (
                       <button
@@ -260,7 +260,7 @@ export function TopBar({
               )}
             </div>
 
-            {!isSmallMobile && searchInputControl}
+            {!isCompactTopBar && searchInputControl}
           </div>
 
           {/* Desktop/Tablet Top-Corner Language Toggle */}
@@ -306,7 +306,7 @@ export function TopBar({
           )}
         </div>
 
-        {isSmallMobile && (
+        {isCompactTopBar && (
           <div className="flex items-center gap-2">
             {searchInputControl}
             <div className="shrink-0">

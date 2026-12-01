@@ -528,7 +528,7 @@ export default function App() {
   const [dataError, setDataError] = useState<string | null>(null);
 
   // Navigation & filtering state
-  const [activeSection, setActiveSection] = useState<NavSection>('files');
+  const [activeSection, setActiveSection] = useState<NavSection>('gallery');
   const [activeFolderId, setActiveFolderId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [galleryFilter, setGalleryFilter] = useState<GalleryMediaFilter>('all');
@@ -700,6 +700,10 @@ export default function App() {
       setAdminFolders([]);
       setAdminFiles([]);
       setPendingLockerMove(null);
+      setActiveFolderId('');
+      setActiveSection('gallery');
+      setGalleryFilter('all');
+      setSearchQuery('');
       setIsSigningIn(false);
       setAuthReady(true);
     };
@@ -858,6 +862,12 @@ export default function App() {
             photoUrl,
           };
           savePersistentSessionSnapshot(hydrated, nextAuthMeta, isFreshInteractiveLogin);
+          if (isFreshInteractiveLogin) {
+            setActiveFolderId('');
+            setActiveSection('gallery');
+            setGalleryFilter('all');
+            setSearchQuery('');
+          }
           setAuthMeta(nextAuthMeta);
           setAuthUid(user.id);
           setProfile(hydrated);
@@ -1222,6 +1232,10 @@ export default function App() {
       setProfile(null);
       setFolders([]);
       setFiles([]);
+      setActiveFolderId('');
+      setActiveSection('gallery');
+      setGalleryFilter('all');
+      setSearchQuery('');
       setAuthReady(true);
       return;
     }
@@ -1232,7 +1246,8 @@ export default function App() {
     setFolders([]);
     setFiles([]);
     setActiveFolderId('');
-    setActiveSection('files');
+    setActiveSection('gallery');
+    setGalleryFilter('all');
     setSearchQuery('');
     try {
       const client = getSupabaseClient();
@@ -2567,7 +2582,7 @@ export default function App() {
                 <span>{t.emptyTrash}</span>
               </button>
             )}
-            <div className="hidden sm:block">
+            <div className="hidden lg:block">
               <FilterDropdown value={sortOrder} onChange={setSortOrder} />
             </div>
           </div>
@@ -2867,7 +2882,7 @@ export default function App() {
               </button>
             </div>
           ) : dataLoading ? (
-            <div className="grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4">
+            <div className="grid grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-3 lg:gap-4">
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
@@ -2946,7 +2961,7 @@ export default function App() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4">
+            <div className="grid grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-3 lg:gap-4">
               {visibleItems.folders.map((folder) => {
                 const stats = computeFolderStats(folder, files, folders);
                 return (

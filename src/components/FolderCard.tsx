@@ -79,7 +79,7 @@ export function FolderCard({
           onOpen(folder);
         }
       }}
-      className={`relative rounded-xl sm:rounded-2xl transition-all p-2 sm:p-3 lg:p-4 flex flex-col group min-w-0 select-none border ${
+      className={`relative rounded-xl sm:rounded-2xl transition-all p-1.5 sm:p-3 lg:p-4 flex flex-col group min-w-0 select-none border ${
         isCardSelectionActive || !isTrashView ? 'cursor-pointer ' : ''
       }${
         selected
@@ -335,7 +335,7 @@ export function FolderCard({
             : `Open folder ${folder.name}`
         }
       >
-        <svg viewBox="0 0 88 72" className="w-11 h-9 sm:w-16 sm:h-14 lg:w-20 lg:h-16" fill="none" aria-hidden="true">
+        <svg viewBox="0 0 88 72" className="w-10 h-8 sm:w-16 sm:h-14 lg:w-20 lg:h-16" fill="none" aria-hidden="true">
           <path
             d="M6 14C6 9.58172 9.58172 6 14 6H31.5C34.25 6 36.8 7.42 38.25 9.75L41 14H74C78.4183 14 82 17.5817 82 22V58C82 62.4183 78.4183 66 74 66H14C9.58172 66 6 62.4183 6 58V14Z"
             fill="#5423B8"
@@ -347,7 +347,7 @@ export function FolderCard({
 
       {/* Folder Title */}
       <h3
-        className="text-[11px] sm:text-[12.5px] lg:text-[14px] font-bold text-[#1E1B4B] leading-[1.3] line-clamp-2 [overflow-wrap:anywhere] mb-1.5 sm:mb-2 px-0.5"
+        className="text-[10px] sm:text-[12.5px] lg:text-[14px] font-bold text-[#1E1B4B] leading-[1.28] line-clamp-2 [overflow-wrap:anywhere] mb-1 sm:mb-2 px-0.5"
         title={folder.name}
       >
         {folder.name}
@@ -355,8 +355,8 @@ export function FolderCard({
 
       {/* Metadata rows matching screenshot */}
       <div className="mt-auto space-y-1 sm:space-y-1.5">
-        <div className="flex items-center justify-between gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full bg-[#F5F1FF] text-[8.5px] sm:text-[9.5px] lg:text-[10px]">
-          <span className="flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap truncate">
+        <div className="flex items-center justify-between gap-1 px-1 sm:px-2 py-0.5 sm:py-1 rounded-full bg-[#F5F1FF] text-[8px] sm:text-[9.5px] lg:text-[10px]">
+          <span className="flex items-center gap-0.5 sm:gap-1 text-slate-600 font-medium whitespace-nowrap truncate">
             <Layers className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#5423B8] shrink-0" />
             <span className="sm:hidden">{t.itemsShort}</span>
             <span className="hidden sm:inline">{t.totalItemsLabel}</span>
@@ -366,8 +366,8 @@ export function FolderCard({
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full bg-[#F5F1FF] text-[8.5px] sm:text-[9.5px] lg:text-[10px]">
-          <span className="flex items-center gap-1 text-slate-600 font-medium whitespace-nowrap truncate">
+        <div className="flex items-center justify-between gap-1 px-1 sm:px-2 py-0.5 sm:py-1 rounded-full bg-[#F5F1FF] text-[8px] sm:text-[9.5px] lg:text-[10px]">
+          <span className="flex items-center gap-0.5 sm:gap-1 text-slate-600 font-medium whitespace-nowrap truncate">
             <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#5423B8] shrink-0" />
             <span className="hidden sm:inline">{t.updatedLabel}</span>
           </span>

@@ -217,6 +217,9 @@ interface Translations {
   nextMedia: string;
   mediaFilmstripLabel: string;
   videoLabel: string;
+  resetZoom: string;
+  resetZoomAria: string;
+  rotateFileAria: string;
 
   // Transfer Folder Modal
   moveOutOfLockerTitle: string;
@@ -506,6 +509,9 @@ const EN: Translations = {
   nextMedia: 'Next item',
   mediaFilmstripLabel: 'Folder media strip',
   videoLabel: 'Video',
+  resetZoom: 'Reset',
+  resetZoomAria: 'Reset zoom to 1x',
+  rotateFileAria: 'Rotate 90 degrees',
 
   moveOutOfLockerTitle: 'Move out of Locker',
   transferToFolderTitle: 'Transfer to Folder',
@@ -772,6 +778,9 @@ const BN: Translations = {
   nextMedia: 'পরের ফাইল',
   mediaFilmstripLabel: 'ফোল্ডারের ফাইল তালিকা',
   videoLabel: 'ভিডিও',
+  resetZoom: 'রিসেট',
+  resetZoomAria: 'জুম ১x-এ রিসেট করুন',
+  rotateFileAria: 'ফাইল ৯০° ঘোরান',
 
   moveOutOfLockerTitle: 'লকার থেকে সরান',
   transferToFolderTitle: 'ফোল্ডারে স্থানান্তর করুন',

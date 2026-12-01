@@ -2123,7 +2123,168 @@ export function stepCarouselIndex(currentIndex: number, delta: -1 | 1, total: nu
   return Math.max(0, Math.min(safeTotal - 1, safeCurrent + delta));
 }
 
+export interface CarouselPagerSlots {
+  prevFile: CloudFile | null;
+  centerFile: CloudFile | null;
+  nextFile: CloudFile | null;
+}
 
+export function resolveTargetSlideDirection(
+  currentIndex: number,
+  targetIndex: number
+): -1 | 1 | null {
+  if (!Number.isFinite(currentIndex) || !Number.isFinite(targetIndex)) {
+    return null;
+  }
+  if (currentIndex < 0 || targetIndex < 0 || currentIndex === targetIndex) {
+    return null;
+  }
+  return targetIndex > currentIndex ? 1 : -1;
+}
 
+export function resolveCarouselPagerSlots(
+  carouselFiles: readonly CloudFile[],
+  activeIndex: number,
+  pendingTransition?: { targetFile: CloudFile; direction: -1 | 1 } | null
+): CarouselPagerSlots {
+  if (!carouselFiles.length || activeIndex < 0 || activeIndex >= carouselFiles.length) {
+    return { prevFile: null, centerFile: null, nextFile: null };
+  }
+  const centerFile = carouselFiles[activeIndex] ?? null;
+  let prevFile = activeIndex > 0 ? carouselFiles[activeIndex - 1] ?? null : null;
+  let nextFile =
+    activeIndex < carouselFiles.length - 1 ? carouselFiles[activeIndex + 1] ?? null : null;
 
+  if (pendingTransition) {
+    if (pendingTransition.direction === -1) {
+      prevFile = pendingTransition.targetFile;
+    } else if (pendingTransition.direction === 1) {
+      nextFile = pendingTransition.targetFile;
+    }
+  }
 
+  return { prevFile, centerFile, nextFile };
+}
+
+export function shouldDismissVerticalSwipe(dy: number, elapsedMs: number): boolean {
+  if (!Number.isFinite(dy) || dy <= 0) {
+    return false;
+  }
+  const safeMs = Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs : 1;
+  const velocityY = dy / safeMs;
+  return dy >= 96 || (dy >= 42 && velocityY >= 0.45);
+}
+
+export function computePullDismissVisuals(dragOffsetY: number): {
+  pullY: number;
+  scale: number;
+  backdropOpacity: number;
+} {
+  const pullY = Number.isFinite(dragOffsetY) && dragOffsetY > 0 ? dragOffsetY : 0;
+  if (pullY === 0) {
+    return { pullY: 0, scale: 1, backdropOpacity: 1 };
+  }
+  return {
+    pullY,
+    scale: Math.max(0.84, 1 - pullY / 1100),
+    backdropOpacity: Math.max(0.25, 1 - pullY / 420),
+  };
+}
+
+export function isQuarterTurnRotation(rotationDeg: number): boolean {
+  if (!Number.isFinite(rotationDeg)) return false;
+  const normalized = ((Math.round(rotationDeg) % 180) + 180) % 180;
+  return normalized === 90;
+}
+
+export function computeRotatedMediaFrame(
+  stageWidth: number,
+  stageHeight: number,
+  rotationDeg: number
+): { width: number; height: number; quarterTurn: boolean } {
+  const safeW = Number.isFinite(stageWidth) && stageWidth > 0 ? stageWidth : 375;
+  const safeH = Number.isFinite(stageHeight) && stageHeight > 0 ? stageHeight : 667;
+  const quarterTurn = isQuarterTurnRotation(rotationDeg);
+  return quarterTurn
+    ? { width: safeH, height: safeW, quarterTurn: true }
+    : { width: safeW, height: safeH, quarterTurn: false };
+}
+
+export interface MediaPanOffset {
+  x: number;
+  y: number;
+}
+
+export interface FocalZoomParams {
+  currentScale: number;
+  currentPan: MediaPanOffset;
+  nextScale: number;
+  focalPointFromCenter: MediaPanOffset;
+  viewportWidth: number;
+  viewportHeight: number;
+  minScale?: number;
+  maxScale?: number;
+}
+
+export function clampZoomScale(scale: number, min = 1, max = 4): number {
+  if (!Number.isFinite(scale)) {
+    return min;
+  }
+  return Math.max(min, Math.min(max, scale));
+}
+
+export function clampPanOffset(
+  panX: number,
+  panY: number,
+  scale: number,
+  viewportWidth: number,
+  viewportHeight: number
+): MediaPanOffset {
+  if (
+    !Number.isFinite(scale) ||
+    scale <= 1.01 ||
+    !Number.isFinite(viewportWidth) ||
+    !Number.isFinite(viewportHeight) ||
+    viewportWidth <= 0 ||
+    viewportHeight <= 0
+  ) {
+    return { x: 0, y: 0 };
+  }
+  const maxOffsetX = ((scale - 1) * viewportWidth) / 2;
+  const maxOffsetY = ((scale - 1) * viewportHeight) / 2;
+  const safeX = Number.isFinite(panX) ? Math.max(-maxOffsetX, Math.min(maxOffsetX, panX)) : 0;
+  const safeY = Number.isFinite(panY) ? Math.max(-maxOffsetY, Math.min(maxOffsetY, panY)) : 0;
+  return { x: safeX, y: safeY };
+}
+
+export function computeFocalZoomState({
+  currentScale,
+  currentPan,
+  nextScale,
+  focalPointFromCenter,
+  viewportWidth,
+  viewportHeight,
+  minScale = 1,
+  maxScale = 4,
+}: FocalZoomParams): { scale: number; pan: MediaPanOffset } {
+  const safeCurrentScale = clampZoomScale(currentScale, minScale, maxScale);
+  const clampedNext = clampZoomScale(nextScale, minScale, maxScale);
+
+  if (clampedNext <= minScale + 0.02) {
+    return { scale: minScale, pan: { x: 0, y: 0 } };
+  }
+
+  const ratio = clampedNext / safeCurrentScale;
+  const fx = Number.isFinite(focalPointFromCenter.x) ? focalPointFromCenter.x : 0;
+  const fy = Number.isFinite(focalPointFromCenter.y) ? focalPointFromCenter.y : 0;
+  const px = Number.isFinite(currentPan.x) ? currentPan.x : 0;
+  const py = Number.isFinite(currentPan.y) ? currentPan.y : 0;
+
+  const nextPanX = fx - ratio * (fx - px);
+  const nextPanY = fy - ratio * (fy - py);
+
+  return {
+    scale: clampedNext,
+    pan: clampPanOffset(nextPanX, nextPanY, clampedNext, viewportWidth, viewportHeight),
+  };
+}

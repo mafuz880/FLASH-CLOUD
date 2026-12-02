@@ -385,33 +385,19 @@ export function Sidebar({
               <LogOut className="w-5 h-5" />
             </button>
             <div className="h-9 w-px bg-[#D9CEFA]" aria-hidden="true" />
-            <div className="relative w-16 h-16 shrink-0">
-              <div className="w-full h-full rounded-full p-0.5 ring-2 ring-[#6D38E8] bg-white overflow-hidden">
-                {profile.photoURL && !avatarFailed ? (
-                  <img
-                    src={profile.photoURL}
-                    alt={`${profile.username} profile picture`}
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarFailed(true)}
-                    className="w-full h-full rounded-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full rounded-full bg-[#DDD6FE] text-[#4C1D95] font-bold text-lg flex items-center justify-center">
-                    {initials}
-                  </div>
-                )}
-              </div>
-              {isAdminUser(profile) && (
-                <AdminVerifiedBadge
-                  size="md"
-                  ringClassName="ring-[#F5F1FF]"
-                  title={
-                    isDeveloperAdminEmail(profile.email)
-                      ? t.adminVerifiedBadge
-                      : t.subAdminVerifiedBadge
-                  }
-                  testId="sidebar-admin-verified-badge"
+            <div className="w-16 h-16 rounded-full p-0.5 ring-2 ring-[#6D38E8] bg-white overflow-hidden shrink-0">
+              {profile.photoURL && !avatarFailed ? (
+                <img
+                  src={profile.photoURL}
+                  alt={`${profile.username} profile picture`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
+                  className="w-full h-full rounded-full object-cover"
                 />
+              ) : (
+                <div className="w-full h-full rounded-full bg-[#DDD6FE] text-[#4C1D95] font-bold text-lg flex items-center justify-center">
+                  {initials}
+                </div>
               )}
             </div>
           </div>
@@ -419,9 +405,22 @@ export function Sidebar({
           <div className="space-y-1.5 text-[10.5px] text-[#1E1B4B]">
             <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8]">
               <UserIcon className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
-              <span className="font-semibold truncate" title={profile.username}>
-                {profile.username || t.usernameLabel}
-              </span>
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                <span className="font-semibold truncate" title={profile.username}>
+                  {profile.username || t.usernameLabel}
+                </span>
+                {isAdminUser(profile) && (
+                  <AdminVerifiedBadge
+                    size="xs"
+                    title={
+                      isDeveloperAdminEmail(profile.email)
+                        ? t.adminVerifiedBadge
+                        : t.subAdminVerifiedBadge
+                    }
+                    testId="sidebar-admin-verified-badge"
+                  />
+                )}
+              </div>
             </div>
             <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8]">
               <Mail className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />

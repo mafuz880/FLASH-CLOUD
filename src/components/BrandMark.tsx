@@ -132,7 +132,14 @@ export function CornerUploadWave() {
 
 export type VerifiedBadgeSize = 'xs' | 'sm' | 'md' | 'lg';
 
-const VERIFIED_BADGE_SIZE_CLASS: Record<VerifiedBadgeSize, string> = {
+const VERIFIED_BADGE_INLINE_SIZE_CLASS: Record<VerifiedBadgeSize, string> = {
+  xs: 'w-3.5 h-3.5',
+  sm: 'w-4 h-4',
+  md: 'w-[18px] h-[18px]',
+  lg: 'w-5 h-5',
+};
+
+const VERIFIED_BADGE_OVERLAY_SIZE_CLASS: Record<VerifiedBadgeSize, string> = {
   xs: 'w-3.5 h-3.5 -bottom-0.5 -right-0.5',
   sm: 'w-4 h-4 -bottom-0.5 -right-0.5',
   md: 'w-5 h-5 -bottom-0.5 -right-0.5',
@@ -141,12 +148,14 @@ const VERIFIED_BADGE_SIZE_CLASS: Record<VerifiedBadgeSize, string> = {
 
 export function AdminVerifiedBadge({
   size = 'sm',
+  inline = true,
   ringClassName = 'ring-white',
   title = 'Verified Admin',
   className = '',
   testId,
 }: {
   size?: VerifiedBadgeSize;
+  inline?: boolean;
   ringClassName?: string;
   title?: string;
   className?: string;
@@ -157,7 +166,11 @@ export function AdminVerifiedBadge({
       data-testid={testId}
       title={title}
       aria-label={title}
-      className={`absolute inline-flex items-center justify-center rounded-full ring-2 ${ringClassName} bg-white pointer-events-none select-none shadow-xs ${VERIFIED_BADGE_SIZE_CLASS[size]} ${className}`}
+      className={
+        inline
+          ? `inline-flex items-center justify-center shrink-0 align-middle select-none pointer-events-none ${VERIFIED_BADGE_INLINE_SIZE_CLASS[size]} ${className}`
+          : `absolute inline-flex items-center justify-center rounded-full ring-2 ${ringClassName} bg-white pointer-events-none select-none shadow-xs ${VERIFIED_BADGE_OVERLAY_SIZE_CLASS[size]} ${className}`
+      }
     >
       <svg
         viewBox="0 0 24 24"

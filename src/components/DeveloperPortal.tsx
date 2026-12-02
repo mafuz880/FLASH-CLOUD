@@ -146,18 +146,12 @@ function UserAvatar({
   username,
   email,
   size = 'sm',
-  verified = false,
-  verifiedTitle = 'Verified Admin',
-  badgeRingClassName = 'ring-white dark:ring-[#0F131C]',
   className = '',
 }: {
   photoURL?: string;
   username?: string;
   email?: string;
   size?: AvatarSize;
-  verified?: boolean;
-  verifiedTitle?: string;
-  badgeRingClassName?: string;
   className?: string;
 }) {
   const cleanUrl = (photoURL || '').trim();
@@ -171,28 +165,19 @@ function UserAvatar({
   const sizeClass = AVATAR_SIZE_CLASS[size];
 
   return (
-    <div className={`relative inline-flex shrink-0 ${className}`}>
-      <div
-        className={`${sizeClass} rounded-full overflow-hidden bg-violet-100 dark:bg-[#7C3AED]/25 border border-violet-300 dark:border-[#7C3AED]/40 text-violet-800 dark:text-violet-200 font-bold flex items-center justify-center`}
-      >
-        {cleanUrl && !imgFailed ? (
-          <img
-            src={cleanUrl}
-            alt={`${displayLabel} profile`}
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <span>{getInitials(username || '', email || '')}</span>
-        )}
-      </div>
-      {verified && (
-        <AdminVerifiedBadge
-          size={size}
-          ringClassName={badgeRingClassName}
-          title={verifiedTitle}
+    <div
+      className={`${sizeClass} rounded-full overflow-hidden shrink-0 bg-violet-100 dark:bg-[#7C3AED]/25 border border-violet-300 dark:border-[#7C3AED]/40 text-violet-800 dark:text-violet-200 font-bold flex items-center justify-center ${className}`}
+    >
+      {cleanUrl && !imgFailed ? (
+        <img
+          src={cleanUrl}
+          alt={`${displayLabel} profile`}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover"
         />
+      ) : (
+        <span>{getInitials(username || '', email || '')}</span>
       )}
     </div>
   );
@@ -2261,13 +2246,23 @@ export function DeveloperPortal({
                 username={drawerSummary.user.username}
                 email={drawerSummary.user.email}
                 size="xs"
-                verified={isAdminUser(drawerSummary.user)}
-                badgeRingClassName="ring-white dark:ring-[#0C0F16]"
               />
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
-                  @{drawerSummary.user.username}
-                </p>
+                <div className="flex items-center gap-1 min-w-0">
+                  <p className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                    @{drawerSummary.user.username}
+                  </p>
+                  {isAdminUser(drawerSummary.user) && (
+                    <AdminVerifiedBadge
+                      size="xs"
+                      title={
+                        isDeveloperAdminEmail(drawerSummary.user.email)
+                          ? t.adminVerifiedBadge
+                          : t.subAdminVerifiedBadge
+                      }
+                    />
+                  )}
+                </div>
                 <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                   {drawerSummary.user.email}
                 </p>
@@ -2282,34 +2277,38 @@ export function DeveloperPortal({
 
       {/* Admin Identity Footer */}
       <div className="p-4 border-t border-slate-200 dark:border-[#1B2230] space-y-2.5 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <UserAvatar
-            photoURL={
-              adminPhotoUrl ||
-              users.find((u) => u.email.toLowerCase() === adminEmail.toLowerCase())?.photoURL ||
-              ''
-            }
-            username={
-              users.find((u) => u.email.toLowerCase() === adminEmail.toLowerCase())?.username ||
-              actorProfile.username ||
-              'Admin'
-            }
-            email={adminEmail}
-            size="sm"
-            verified={isAdminUser(actorProfile)}
-            verifiedTitle={isSuperAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
-            badgeRingClassName="ring-white dark:ring-[#0C0F16]"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-              <ShieldCheck className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                {isSuperAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
-              </span>
-            </p>
-            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">{adminEmail}</p>
-          </div>
-        </div>
+        {(() => {
+          const selfAccount = users.find((u) => u.email.toLowerCase() === adminEmail.toLowerCase());
+          const selfName = selfAccount?.username || actorProfile.username || 'Admin';
+          return (
+            <div className="flex items-center gap-2.5">
+              <UserAvatar
+                photoURL={adminPhotoUrl || selfAccount?.photoURL || ''}
+                username={selfName}
+                email={adminEmail}
+                size="sm"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {selfName}
+                  </span>
+                  {isAdminUser(actorProfile) && (
+                    <AdminVerifiedBadge
+                      size="xs"
+                      title={isSuperAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
+                      testId="admin-footer-verified-badge"
+                    />
+                  )}
+                </div>
+                <p className="text-[10.5px] font-semibold text-sky-600 dark:text-sky-400 truncate">
+                  {isSuperAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
+                </p>
+                <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">{adminEmail}</p>
+              </div>
+            </div>
+          );
+        })()}
 
         {isSuperAdmin && onUpdateAdminPin && (
           <button
@@ -2993,13 +2992,22 @@ export function DeveloperPortal({
                               username={entry.user.username}
                               email={entry.user.email}
                               size="sm"
-                              verified={isAdminUser(entry.user)}
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-3">
-                                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                  @{entry.user.username || 'unnamed'}
-                                  <span className="ml-2 font-mono font-normal text-slate-500 dark:text-slate-400 hidden sm:inline">
+                                <span className="inline-flex items-center gap-1 min-w-0 text-xs font-semibold text-slate-900 dark:text-white">
+                                  <span className="truncate">@{entry.user.username || 'unnamed'}</span>
+                                  {isAdminUser(entry.user) && (
+                                    <AdminVerifiedBadge
+                                      size="xs"
+                                      title={
+                                        isDeveloperAdminEmail(entry.user.email)
+                                          ? t.adminVerifiedBadge
+                                          : t.subAdminVerifiedBadge
+                                      }
+                                    />
+                                  )}
+                                  <span className="ml-1.5 font-mono font-normal text-slate-500 dark:text-slate-400 hidden sm:inline truncate">
                                     {entry.user.email}
                                   </span>
                                 </span>
@@ -3081,6 +3089,10 @@ export function DeveloperPortal({
                     {filteredActivity.map((event) => {
                       const meta = activityMeta(event.kind);
                       const EventIcon = meta.icon;
+                      const actorUser = usersById.get(event.actorUid);
+                      const actorVerified = isAdminUser(
+                        actorUser || { email: event.actorEmail, isSubAdmin: false, isBanned: false }
+                      );
                       return (
                         <div
                           key={event.id}
@@ -3095,9 +3107,19 @@ export function DeveloperPortal({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenUserDrawer(event.actorUid)}
-                                  className="font-semibold text-slate-900 dark:text-white hover:text-violet-700 dark:hover:text-violet-300 cursor-pointer"
+                                  className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white hover:text-violet-700 dark:hover:text-violet-300 cursor-pointer"
                                 >
-                                  @{event.actorUsername}
+                                  <span>@{event.actorUsername}</span>
+                                  {actorVerified && (
+                                    <AdminVerifiedBadge
+                                      size="xs"
+                                      title={
+                                        isDeveloperAdminEmail(event.actorEmail)
+                                          ? t.adminVerifiedBadge
+                                          : t.subAdminVerifiedBadge
+                                      }
+                                    />
+                                  )}
                                 </button>
                                 <span aria-hidden="true" className="text-slate-400">·</span>
                                 <span className={`font-medium ${meta.tone}`}>{meta.label}</span>
@@ -3410,11 +3432,20 @@ export function DeveloperPortal({
                                       username={owner.username}
                                       email={owner.email}
                                       size="xs"
-                                      verified={isAdminUser(owner)}
                                     />
                                     <div className="min-w-0">
-                                      <span className="font-semibold text-violet-700 dark:text-violet-300 block truncate">
-                                        @{owner.username || 'unnamed'}
+                                      <span className="inline-flex items-center gap-1 min-w-0 max-w-full font-semibold text-violet-700 dark:text-violet-300">
+                                        <span className="truncate">@{owner.username || 'unnamed'}</span>
+                                        {isAdminUser(owner) && (
+                                          <AdminVerifiedBadge
+                                            size="xs"
+                                            title={
+                                              isDeveloperAdminEmail(owner.email)
+                                                ? t.adminVerifiedBadge
+                                                : t.subAdminVerifiedBadge
+                                            }
+                                          />
+                                        )}
                                       </span>
                                       <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 block truncate max-w-[170px]">
                                         {owner.email}
@@ -3760,13 +3791,19 @@ export function DeveloperPortal({
                                       username={entry.user.username}
                                       email={entry.user.email}
                                       size="sm"
-                                      verified={isVerifiedAdmin}
                                     />
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-1.5 min-w-0">
                                         <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[160px]">
                                           {entry.user.username || 'Unnamed User'}
                                         </span>
+                                        {isVerifiedAdmin && (
+                                          <AdminVerifiedBadge
+                                            size="xs"
+                                            title={isSelfAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
+                                            testId={`user-verified-badge-${entry.user.uid}`}
+                                          />
+                                        )}
                                         {isVerifiedAdmin && (
                                           <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 whitespace-nowrap shrink-0">
                                             · {isSelfAdmin ? t.superAdminRoleLabel : t.subAdminRoleLabel}
@@ -3951,7 +3988,6 @@ export function DeveloperPortal({
                                   username={entry.user.username}
                                   email={entry.user.email}
                                   size="sm"
-                                  verified={isVerifiedAdmin}
                                   className="mt-0.5"
                                 />
                                 <div className="min-w-0">
@@ -3959,6 +3995,13 @@ export function DeveloperPortal({
                                     <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
                                       {entry.user.username || 'Unnamed User'}
                                     </p>
+                                    {isVerifiedAdmin && (
+                                      <AdminVerifiedBadge
+                                        size="xs"
+                                        title={isSelfAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
+                                        testId={`mobile-user-verified-badge-${entry.user.uid}`}
+                                      />
+                                    )}
                                     {isVerifiedAdmin && (
                                       <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 whitespace-nowrap shrink-0">
                                         · {isSelfAdmin ? t.superAdminRoleLabel : t.subAdminRoleLabel}
@@ -4111,7 +4154,6 @@ export function DeveloperPortal({
                   username={drawerSummary.user.username}
                   email={drawerSummary.user.email}
                   size="lg"
-                  verified={isAdminUser(drawerSummary.user)}
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center justify-between gap-2">
@@ -4119,6 +4161,17 @@ export function DeveloperPortal({
                       <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
                         @{drawerSummary.user.username || 'user'}
                       </h3>
+                      {isAdminUser(drawerSummary.user) && (
+                        <AdminVerifiedBadge
+                          size="sm"
+                          title={
+                            isDeveloperAdminEmail(drawerSummary.user.email)
+                              ? t.adminVerifiedBadge
+                              : t.subAdminVerifiedBadge
+                          }
+                          testId="drawer-admin-verified-badge"
+                        />
+                      )}
                       {isAdminUser(drawerSummary.user) && (
                         <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 whitespace-nowrap shrink-0">
                           ·{' '}

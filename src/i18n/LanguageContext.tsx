@@ -117,6 +117,14 @@ interface Translations {
   phoneShortLabel: string;
   notProvided: string;
   languageLabel: string;
+  themesLabel: string;
+  themeFladePurple: string;
+  themeEcube: string;
+  themeDefaultBadge: string;
+  themeSoonBadge: string;
+  themeUpcomingMidnight: string;
+  themeUpcomingOcean: string;
+  themeUpcomingSunset: string;
 
   // TopBar & Toolbar
   searchPlaceholder: string;
@@ -605,6 +613,14 @@ const EN: Translations = {
   phoneShortLabel: 'PHONE:',
   notProvided: 'Not provided',
   languageLabel: 'Language',
+  themesLabel: 'Themes',
+  themeFladePurple: 'Flade Purple',
+  themeEcube: 'Ecube',
+  themeDefaultBadge: 'Default',
+  themeSoonBadge: 'Soon',
+  themeUpcomingMidnight: 'Midnight Neon',
+  themeUpcomingOcean: 'Ocean Breeze',
+  themeUpcomingSunset: 'Sunset Rose',
 
   searchPlaceholder: 'Search files...',
   clearSearch: 'Clear search',
@@ -1085,6 +1101,14 @@ const BN: Translations = {
   phoneShortLabel: 'ফোন:',
   notProvided: 'দেওয়া হয়নি',
   languageLabel: 'ভাষা',
+  themesLabel: 'থিমস',
+  themeFladePurple: 'Flade Purple',
+  themeEcube: 'Ecube',
+  themeDefaultBadge: 'ডিফল্ট',
+  themeSoonBadge: 'শীঘ্রই',
+  themeUpcomingMidnight: 'Midnight Neon',
+  themeUpcomingOcean: 'Ocean Breeze',
+  themeUpcomingSunset: 'Sunset Rose',
 
   searchPlaceholder: 'ফাইল খুঁজুন...',
   clearSearch: 'খোঁজা বাতিল করুন',

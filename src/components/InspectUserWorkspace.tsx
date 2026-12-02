@@ -317,7 +317,7 @@ export function InspectUserWorkspace({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4">
+            <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-1.5 sm:gap-2.5 lg:gap-4">
               {visibleItems.folders.map((folder) => {
                 const stats = computeFolderStats(folder, userFiles, userFolders);
                 return (

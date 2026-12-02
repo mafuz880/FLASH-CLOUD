@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   Clock,
   File as FileIcon,
   FileText,
@@ -12,6 +13,7 @@ import {
   LogOut,
   Mail,
   Music,
+  Palette,
   Phone,
   Star,
   Trash2,
@@ -67,10 +69,59 @@ export function Sidebar({
 }: SidebarProps) {
   const { t } = useLanguage();
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [activeTheme, setActiveTheme] = useState<'flade-purple'>('flade-purple');
   const isDragging = Boolean(swipeState?.isDragging);
   const wantsMounted = mobileOpen || isDragging;
   const [rendered, setRendered] = useState(wantsMounted);
   const [animateIn, setAnimateIn] = useState(wantsMounted);
+
+  const handleSelectTheme = (themeId: 'flade-purple') => {
+    setActiveTheme(themeId);
+    try {
+      window.localStorage.setItem('flash_cloud_theme_v1', themeId);
+    } catch {
+      // Ignore storage access errors in restricted iframes
+    }
+  };
+
+  const selectableThemes: {
+    id: 'flade-purple';
+    label: string;
+    swatchClass: string;
+  }[] = [
+    {
+      id: 'flade-purple',
+      label: t.themeFladePurple,
+      swatchClass: 'from-[#5423B8] to-[#C4B5FD]',
+    },
+  ];
+
+  const upcomingThemes: {
+    id: string;
+    label: string;
+    swatchClass: string;
+  }[] = [
+    {
+      id: 'ecube',
+      label: t.themeEcube,
+      swatchClass: 'from-[#1E293B] to-[#6366F1]',
+    },
+    {
+      id: 'midnight-neon',
+      label: t.themeUpcomingMidnight,
+      swatchClass: 'from-[#0F172A] to-[#06B6D4]',
+    },
+    {
+      id: 'ocean-breeze',
+      label: t.themeUpcomingOcean,
+      swatchClass: 'from-[#0284C7] to-[#67E8F9]',
+    },
+    {
+      id: 'sunset-rose',
+      label: t.themeUpcomingSunset,
+      swatchClass: 'from-[#BE123C] to-[#FB7185]',
+    },
+  ];
 
   const navItems: {
     id: NavSection;
@@ -368,6 +419,78 @@ export function Sidebar({
             <LanguageToggle variant="sidebar" />
           </div>
         </div>
+
+        {/* Themes Section */}
+        <section
+          aria-label={t.themesLabel}
+          data-testid="sidebar-themes-section"
+          className="mt-3 pt-3 border-t border-[#E6DDFC]/90 px-4 lg:px-6 pb-2"
+        >
+          <div className="mb-2 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70 px-1">
+            <Palette className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>{t.themesLabel}</span>
+          </div>
+
+          <div className="space-y-1.5">
+            {selectableThemes.map((theme) => {
+              const isSelected = activeTheme === theme.id;
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  data-testid={`sidebar-theme-${theme.id}`}
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectTheme(theme.id)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-left text-[12px] transition-colors duration-150 cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ${
+                    isSelected
+                      ? 'border-[#5423B8]/45 bg-[#E9E2FF]/90 text-[#1E1B4B] font-bold shadow-2xs'
+                      : 'border-[#E6DDFC] bg-white/80 hover:bg-[#EFEAFF] text-[#312E81]/85 font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${theme.swatchClass} ring-1 ring-black/10 shrink-0`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{theme.label}</span>
+                  </span>
+                  {isSelected && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#5423B8] text-white text-[9.5px] font-semibold shrink-0">
+                      <Check
+                        className="w-2.5 h-2.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{t.themeDefaultBadge}</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {upcomingThemes.map((theme) => (
+              <button
+                key={theme.id}
+                type="button"
+                disabled
+                aria-disabled="true"
+                data-testid={`sidebar-theme-upcoming-${theme.id}`}
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border border-[#EAE3FB] bg-white/45 text-left text-[12px] font-medium text-slate-400 cursor-not-allowed whitespace-nowrap opacity-75"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${theme.swatchClass} opacity-45 ring-1 ring-black/10 shrink-0`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{theme.label}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EDE7FD]/80 text-[#6D5B97] text-[9.5px] font-semibold shrink-0">
+                  <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                  <span>{t.themeSoonBadge}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
       </div>
 
       {/* Bottom Section: Exit Button + Profile Avatar + Username / Mail / Phone + Bottom Wave */}

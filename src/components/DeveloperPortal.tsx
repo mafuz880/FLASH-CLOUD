@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
   ArrowUpRight,
   Ban,
@@ -7,25 +8,35 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Command,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   File as FileIcon,
   FileText,
   Files,
   Film,
   Image as ImageIcon,
+  Languages,
   Lock,
   LogOut,
   Menu,
+  Moon,
   Music,
+  Phone,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  Sun,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import type {
   AdminUserFilter,
   AdminUserSort,
@@ -36,21 +47,32 @@ import type {
   UserProfile,
 } from '../types/cloud';
 import {
+  buildAdminActivityFeed,
   buildAdminUsersCsv,
   buildGalleryThumbnailUrl,
   buildStorageUrl,
+  buildTrashCleanupSummary,
   computeAdminUserSummaries,
   computePlatformStorageBreakdown,
+  computeStorageGrowthSeries,
+  filterAdminBulkBanTargets,
   filterAdminDirectory,
   formatFileSize,
   formatShortDate,
+  isAdminTrashFile,
   isDeveloperAdminEmail,
+  isUserPurgedFile,
+  type AdminActivityKind,
 } from '../utils/cloudLogic';
 import { FlashCloudLogoIcon } from './BrandMark';
 import { InspectUserWorkspace } from './InspectUserWorkspace';
 
-type ConsoleTab = 'users' | 'analytics' | 'files';
+type ConsoleTab = 'users' | 'analytics' | 'activity' | 'files';
 type AuditScopeFilter = 'all' | 'drive' | 'locker' | 'trash' | 'image' | 'video' | 'document';
+type ActivityFilter = 'all' | 'uploads' | 'users' | 'locker' | 'moderation';
+type AdminTheme = 'dark' | 'light';
+
+const ADMIN_THEME_STORAGE_KEY = 'flash_cloud_admin_theme_v1';
 
 interface DeveloperPortalProps {
   adminEmail: string;
@@ -62,25 +84,20 @@ interface DeveloperPortalProps {
   errorMsg: string | null;
   onDismissError: () => void;
   onToggleBanUser: (targetUser: UserProfile, nextBanned: boolean) => Promise<void>;
+  onBulkToggleBanUsers?: (targetUsers: UserProfile[], nextBanned: boolean) => Promise<void>;
+  onDeleteFiles?: (targetFiles: CloudFile[]) => Promise<void>;
+  onRestoreFiles?: (targetFiles: CloudFile[]) => Promise<void>;
   onPreviewFile: (file: CloudFile) => void;
   onExit: () => void;
 }
 
-const CATEGORY_META: Array<{
-  id: FileCategory;
-  label: string;
-  barClass: string;
-  iconColor: string;
-}> = [
-  { id: 'image', label: 'Photos & Images', barClass: 'bg-[#8B5CF6]', iconColor: 'text-violet-400' },
-  { id: 'video', label: 'Videos', barClass: 'bg-indigo-400', iconColor: 'text-indigo-400' },
-  { id: 'document', label: 'Documents', barClass: 'bg-sky-400', iconColor: 'text-sky-400' },
-  { id: 'audio', label: 'Audio', barClass: 'bg-emerald-400', iconColor: 'text-emerald-400' },
-  { id: 'other', label: 'Archives & Other', barClass: 'bg-slate-400', iconColor: 'text-slate-400' },
-];
-
-function pluralize(count: number, singular: string, plural?: string): string {
-  return `${count} ${count === 1 ? singular : plural || `${singular}s`}`;
+function readStoredAdminTheme(): AdminTheme {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    return window.localStorage.getItem(ADMIN_THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
 }
 
 function getInitials(name: string, email: string): string {
@@ -98,7 +115,7 @@ const AVATAR_SIZE_CLASS: Record<AvatarSize, string> = {
   xs: 'w-6 h-6 text-[10px]',
   sm: 'w-8 h-8 text-[11px]',
   md: 'w-9 h-9 text-xs',
-  lg: 'w-11 h-11 text-sm',
+  lg: 'w-12 h-12 text-sm',
 };
 
 function UserAvatar({
@@ -126,7 +143,7 @@ function UserAvatar({
 
   return (
     <div
-      className={`${sizeClass} rounded-full overflow-hidden bg-gradient-to-br from-[#7C3AED]/25 to-[#4F46E5]/15 border border-[#7C3AED]/40 text-violet-200 font-bold flex items-center justify-center shrink-0 ${className}`}
+      className={`${sizeClass} rounded-full overflow-hidden bg-violet-100 dark:bg-[#7C3AED]/25 border border-violet-300 dark:border-[#7C3AED]/40 text-violet-800 dark:text-violet-200 font-bold flex items-center justify-center shrink-0 ${className}`}
     >
       {cleanUrl && !imgFailed ? (
         <img
@@ -165,46 +182,21 @@ function CategoryGlyph({
   file: CloudFile;
   className?: string;
 }) {
-  if (file.isLocked) return <Lock className={`${className} text-amber-400`} aria-hidden="true" />;
-  if (file.isTrashed) return <Trash2 className={`${className} text-red-400`} aria-hidden="true" />;
-  if (file.category === 'image') return <ImageIcon className={`${className} text-violet-400`} aria-hidden="true" />;
-  if (file.category === 'video') return <Film className={`${className} text-indigo-400`} aria-hidden="true" />;
-  if (file.category === 'audio') return <Music className={`${className} text-emerald-400`} aria-hidden="true" />;
-  if (file.category === 'document') return <FileText className={`${className} text-sky-400`} aria-hidden="true" />;
-  return <FileIcon className={`${className} text-slate-400`} aria-hidden="true" />;
+  if (isAdminTrashFile(file)) return <Trash2 className={`${className} text-red-500 dark:text-red-400`} aria-hidden="true" />;
+  if (file.isLocked) return <Lock className={`${className} text-amber-500 dark:text-amber-400`} aria-hidden="true" />;
+  if (file.category === 'image') return <ImageIcon className={`${className} text-violet-600 dark:text-violet-400`} aria-hidden="true" />;
+  if (file.category === 'video') return <Film className={`${className} text-indigo-600 dark:text-indigo-400`} aria-hidden="true" />;
+  if (file.category === 'audio') return <Music className={`${className} text-emerald-600 dark:text-emerald-400`} aria-hidden="true" />;
+  if (file.category === 'document') return <FileText className={`${className} text-sky-600 dark:text-sky-400`} aria-hidden="true" />;
+  return <FileIcon className={`${className} text-slate-500 dark:text-slate-400`} aria-hidden="true" />;
 }
 
-function FileThumbnailBox({
-  file,
-  size = 'sm',
-}: {
-  file: CloudFile;
-  size?: 'sm' | 'card';
-}) {
+function FileThumbnailBox({ file }: { file: CloudFile }) {
   const [imgFailed, setImgFailed] = useState(false);
   const src = !imgFailed ? getImageThumbSrc(file) : null;
 
-  if (size === 'card') {
-    return (
-      <div className="relative aspect-[16/10] w-full bg-[#0C0F16] border-b border-[#1D2433] flex items-center justify-center overflow-hidden p-2">
-        {src ? (
-          <img
-            src={src}
-            alt={file.name}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="max-w-full max-h-full rounded-md object-contain"
-          />
-        ) : (
-          <CategoryGlyph file={file} className="w-7 h-7" />
-        )}
-      </div>
-    );
-  }
-
   return (
-    <div className="w-9 h-9 rounded-lg bg-[#161B26] border border-[#242D3F] flex items-center justify-center overflow-hidden shrink-0 p-0.5">
+    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-[#161B26] border border-slate-200 dark:border-[#242D3F] flex items-center justify-center overflow-hidden shrink-0 p-0.5">
       {src ? (
         <img
           src={src}
@@ -227,12 +219,16 @@ function StorageDonutChart({
   trashBytes,
   totalBytes,
   totalLabel,
+  totalUsedCaption,
+  theme,
 }: {
   driveBytes: number;
   lockerBytes: number;
   trashBytes: number;
   totalBytes: number;
   totalLabel: string;
+  totalUsedCaption: string;
+  theme: AdminTheme;
 }) {
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
@@ -240,9 +236,9 @@ function StorageDonutChart({
   const segments = useMemo(() => {
     if (totalBytes <= 0) return [];
     const items = [
-      { id: 'drive', label: 'Standard Drive', bytes: driveBytes, color: '#8B5CF6' },
-      { id: 'locker', label: 'Private Locker', bytes: lockerBytes, color: '#F59E0B' },
-      { id: 'trash', label: 'Trash', bytes: trashBytes, color: '#EF4444' },
+      { id: 'drive', bytes: driveBytes, color: '#7C3AED' },
+      { id: 'locker', bytes: lockerBytes, color: '#D97706' },
+      { id: 'trash', bytes: trashBytes, color: '#DC2626' },
     ].filter((s) => s.bytes > 0);
 
     let offset = 0;
@@ -266,7 +262,7 @@ function StorageDonutChart({
           cy="72"
           r={radius}
           fill="none"
-          stroke="#19202E"
+          stroke={theme === 'dark' ? '#19202E' : '#E2E8F0'}
           strokeWidth="12"
         />
         {segments.map((seg) => (
@@ -285,8 +281,10 @@ function StorageDonutChart({
         ))}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-        <span className="text-[11px] font-medium text-slate-400">Total Used</span>
-        <span className="text-base font-bold font-mono tabular-nums text-white leading-tight mt-0.5">
+        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          {totalUsedCaption}
+        </span>
+        <span className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white leading-tight mt-0.5">
           {totalLabel}
         </span>
       </div>
@@ -304,29 +302,114 @@ export function DeveloperPortal({
   errorMsg,
   onDismissError,
   onToggleBanUser,
+  onBulkToggleBanUsers,
+  onDeleteFiles,
+  onRestoreFiles,
   onPreviewFile,
   onExit,
 }: DeveloperPortalProps) {
+  const { lang, setLang, t } = useLanguage();
+  const [theme, setTheme] = useState<AdminTheme>(readStoredAdminTheme);
   const [activeTab, setActiveTab] = useState<ConsoleTab>('users');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Directory filters & multi-select
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<AdminUserFilter>('all');
   const [sortBy, setSortBy] = useState<AdminUserSort>('storage_desc');
+  const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(() => new Set());
   const [csvExported, setCsvExported] = useState(false);
-  const [copiedUid, setCopiedUid] = useState<string>('');
+  const [copiedUid, setCopiedUid] = useState('');
 
-  const [selectedUserId, setSelectedUserId] = useState<string>('');
+  // Quick User Drawer vs Full Workspace Inspector
+  const [drawerUserId, setDrawerUserId] = useState('');
+  const [inspectingUserId, setInspectingUserId] = useState('');
 
+  // Storage Analytics window & hover readout
+  const [growthWindowDays, setGrowthWindowDays] = useState<7 | 14 | 30>(14);
+  const [hoveredDayKey, setHoveredDayKey] = useState<string>('');
+
+  // Live Activity filter
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
+
+  // All Files Audit & Cleanup
   const [auditSearch, setAuditSearch] = useState('');
   const [auditScope, setAuditScope] = useState<AuditScopeFilter>('all');
+  const [trashSubFilter, setTrashSubFilter] = useState<'all' | 'purged'>('all');
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(() => new Set());
 
+  // Command Palette (Ctrl+K / Cmd+K)
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [commandCursor, setCommandCursor] = useState(0);
+  const commandInputRef = useRef<HTMLInputElement>(null);
+
+  // Confirm dialogs
   const [banConfirmTarget, setBanConfirmTarget] = useState<{
-    user: UserProfile;
+    users: UserProfile[];
     nextBanned: boolean;
   } | null>(null);
   const [banBusy, setBanBusy] = useState(false);
   const [banActionError, setBanActionError] = useState<string | null>(null);
+
+  const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{
+    files: CloudFile[];
+    isTrashPurge: boolean;
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteActionError, setDeleteActionError] = useState<string | null>(null);
+
+  const [restoreConfirmTarget, setRestoreConfirmTarget] = useState<CloudFile[] | null>(null);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [restoreActionError, setRestoreActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ADMIN_THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        if (commandOpen) {
+          setCommandOpen(false);
+        } else if (banConfirmTarget && !banBusy) {
+          setBanConfirmTarget(null);
+        } else if (deleteConfirmTarget && !deleteBusy) {
+          setDeleteConfirmTarget(null);
+        } else if (restoreConfirmTarget && !restoreBusy) {
+          setRestoreConfirmTarget(null);
+        } else if (drawerUserId) {
+          setDrawerUserId('');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    commandOpen,
+    banConfirmTarget,
+    banBusy,
+    deleteConfirmTarget,
+    deleteBusy,
+    restoreConfirmTarget,
+    restoreBusy,
+    drawerUserId,
+  ]);
+
+  useEffect(() => {
+    if (commandOpen) {
+      setCommandQuery('');
+      setCommandCursor(0);
+      window.setTimeout(() => commandInputRef.current?.focus(), 20);
+    }
+  }, [commandOpen]);
 
   const userSummaries = useMemo(
     () => computeAdminUserSummaries(users, folders, files),
@@ -345,6 +428,18 @@ export function DeveloperPortal({
     () => computePlatformStorageBreakdown(files),
     [files]
   );
+
+  const growthSeries = useMemo(
+    () => computeStorageGrowthSeries(files, users, growthWindowDays),
+    [files, users, growthWindowDays]
+  );
+
+  const activityItems = useMemo(
+    () => buildAdminActivityFeed(users, folders, files, 80),
+    [users, folders, files]
+  );
+
+  const trashSummary = useMemo(() => buildTrashCleanupSummary(files), [files]);
 
   const maxUserBytes = useMemo(() => {
     let max = 0;
@@ -389,9 +484,36 @@ export function DeveloperPortal({
     [userSummaries, searchQuery, statusFilter, sortBy]
   );
 
-  const inspectedSummary: AdminUserSummary | null = useMemo(
-    () => userSummaries.find((s) => s.user.uid === selectedUserId) || null,
-    [userSummaries, selectedUserId]
+  const drawerSummary: AdminUserSummary | null = useMemo(
+    () => userSummaries.find((s) => s.user.uid === drawerUserId) || null,
+    [userSummaries, drawerUserId]
+  );
+
+  const drawerRecentFiles = useMemo(() => {
+    if (!drawerUserId) return [];
+    return files
+      .filter((f) => f.ownerId === drawerUserId)
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+      .slice(0, 8);
+  }, [files, drawerUserId]);
+
+  const drawerFileCounts = useMemo(() => {
+    if (!drawerUserId) return { drive: 0, locker: 0, trash: 0 };
+    let drive = 0;
+    let locker = 0;
+    let trash = 0;
+    for (const f of files) {
+      if (f.ownerId !== drawerUserId) continue;
+      if (isAdminTrashFile(f)) trash += 1;
+      else if (f.isLocked) locker += 1;
+      else drive += 1;
+    }
+    return { drive, locker, trash };
+  }, [files, drawerUserId]);
+
+  const inspectingSummary: AdminUserSummary | null = useMemo(
+    () => userSummaries.find((s) => s.user.uid === inspectingUserId) || null,
+    [userSummaries, inspectingUserId]
   );
 
   const topConsumers = useMemo(
@@ -399,13 +521,33 @@ export function DeveloperPortal({
     [userSummaries]
   );
 
+  const filteredActivity = useMemo(() => {
+    return activityItems.filter((item) => {
+      if (activityFilter === 'all') return true;
+      if (activityFilter === 'uploads') return item.kind === 'file_uploaded';
+      if (activityFilter === 'users') return item.kind === 'user_joined';
+      if (activityFilter === 'locker') return item.kind === 'locker_secured';
+      if (activityFilter === 'moderation') {
+        return (
+          item.kind === 'file_trashed' ||
+          item.kind === 'file_user_purged' ||
+          item.kind === 'user_banned'
+        );
+      }
+      return true;
+    });
+  }, [activityItems, activityFilter]);
+
   const auditedFiles = useMemo(() => {
     const needle = auditSearch.trim().toLowerCase();
     return files
       .filter((file) => {
-        if (auditScope === 'drive' && (file.isLocked || file.isTrashed)) return false;
-        if (auditScope === 'locker' && (!file.isLocked || file.isTrashed)) return false;
-        if (auditScope === 'trash' && !file.isTrashed) return false;
+        if (auditScope === 'drive' && (file.isLocked || isAdminTrashFile(file))) return false;
+        if (auditScope === 'locker' && (!file.isLocked || isAdminTrashFile(file))) return false;
+        if (auditScope === 'trash') {
+          if (!isAdminTrashFile(file)) return false;
+          if (trashSubFilter === 'purged' && !isUserPurgedFile(file)) return false;
+        }
         if (
           (auditScope === 'image' || auditScope === 'video' || auditScope === 'document') &&
           file.category !== auditScope
@@ -423,36 +565,135 @@ export function DeveloperPortal({
         );
       })
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-  }, [files, auditSearch, auditScope, usersById]);
+  }, [files, auditSearch, auditScope, trashSubFilter, usersById]);
 
-  const handleSelectUser = (uid: string) => {
-    setSelectedUserId(uid);
+  // Keep selections pruned to valid visible IDs
+  useEffect(() => {
+    const validUids = new Set(users.map((u) => u.uid));
+    setSelectedUserIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validUids.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [users]);
+
+  useEffect(() => {
+    const validFileIds = new Set(files.map((f) => f.id));
+    setSelectedFileIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validFileIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [files]);
+
+  const bulkBanTargets = useMemo(
+    () => filterAdminBulkBanTargets(users, selectedUserIds, true),
+    [users, selectedUserIds]
+  );
+  const bulkUnbanTargets = useMemo(
+    () => filterAdminBulkBanTargets(users, selectedUserIds, false),
+    [users, selectedUserIds]
+  );
+
+  const selectedAuditedFiles = useMemo(
+    () => auditedFiles.filter((f) => selectedFileIds.has(f.id)),
+    [auditedFiles, selectedFileIds]
+  );
+
+  const selectedRestorableFiles = useMemo(
+    () => selectedAuditedFiles.filter((f) => isAdminTrashFile(f)),
+    [selectedAuditedFiles]
+  );
+
+  const handleOpenUserDrawer = (uid: string) => {
+    setDrawerUserId(uid);
+    setActiveTab('users');
+    setMobileMenuOpen(false);
+  };
+
+  const handleInspectFullWorkspace = (uid: string) => {
+    setDrawerUserId('');
+    setInspectingUserId(uid);
     setActiveTab('users');
     setMobileMenuOpen(false);
   };
 
   const handleSwitchConsoleTab = (tab: ConsoleTab) => {
     setActiveTab(tab);
-    setSelectedUserId('');
+    setInspectingUserId('');
     setMobileMenuOpen(false);
   };
 
-  const handleCopyUid = async (uid: string) => {
+  const toggleUserRowSelection = (uid: string) => {
+    setSelectedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  };
+
+  const toggleAllVisibleUsers = () => {
+    const visibleIds = filteredDirectory.map((e) => e.user.uid);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedUserIds.has(id));
+    setSelectedUserIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        for (const id of visibleIds) next.delete(id);
+      } else {
+        for (const id of visibleIds) next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleFileRowSelection = (fileId: string) => {
+    setSelectedFileIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  };
+
+  const toggleAllAuditedFiles = () => {
+    const visibleIds = auditedFiles.map((f) => f.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedFileIds.has(id));
+    setSelectedFileIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        for (const id of visibleIds) next.delete(id);
+      } else {
+        for (const id of visibleIds) next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleCopyText = async (key: string, text: string) => {
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(uid);
+        await navigator.clipboard.writeText(text);
       }
     } catch {
-      // Fallback safely ignored in restricted contexts
+      // Fallback ignored in restricted frames
     }
-    setCopiedUid(uid);
+    setCopiedUid(key);
     window.setTimeout(() => {
-      setCopiedUid((curr) => (curr === uid ? '' : curr));
+      setCopiedUid((curr) => (curr === key ? '' : curr));
     }, 1800);
   };
 
-  const handleExportCsv = () => {
-    const csv = buildAdminUsersCsv(filteredDirectory);
+  const handleExportCsv = (summariesToExport: AdminUserSummary[]) => {
+    const csv = buildAdminUsersCsv(summariesToExport);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -468,18 +709,190 @@ export function DeveloperPortal({
   };
 
   const handleConfirmBan = async () => {
-    if (!banConfirmTarget) return;
+    if (!banConfirmTarget || banConfirmTarget.users.length === 0) return;
     setBanBusy(true);
     setBanActionError(null);
     try {
-      await onToggleBanUser(banConfirmTarget.user, banConfirmTarget.nextBanned);
+      if (banConfirmTarget.users.length === 1) {
+        await onToggleBanUser(banConfirmTarget.users[0], banConfirmTarget.nextBanned);
+      } else if (onBulkToggleBanUsers) {
+        await onBulkToggleBanUsers(banConfirmTarget.users, banConfirmTarget.nextBanned);
+      } else {
+        for (const target of banConfirmTarget.users) {
+          await onToggleBanUser(target, banConfirmTarget.nextBanned);
+        }
+      }
       setBanConfirmTarget(null);
+      if (banConfirmTarget.users.length > 1) {
+        setSelectedUserIds(new Set());
+      }
     } catch (err) {
       setBanActionError(err instanceof Error ? err.message : 'Failed to update account status.');
     } finally {
       setBanBusy(false);
     }
   };
+
+  const handleConfirmDeleteFiles = async () => {
+    if (!deleteConfirmTarget || deleteConfirmTarget.files.length === 0 || !onDeleteFiles) return;
+    setDeleteBusy(true);
+    setDeleteActionError(null);
+    try {
+      await onDeleteFiles(deleteConfirmTarget.files);
+      const deletedSet = new Set(deleteConfirmTarget.files.map((f) => f.id));
+      setSelectedFileIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deletedSet) next.delete(id);
+        return next;
+      });
+      setDeleteConfirmTarget(null);
+    } catch (err) {
+      setDeleteActionError(
+        err instanceof Error ? err.message : 'Failed to delete files from storage.'
+      );
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const handleConfirmRestoreFiles = async () => {
+    if (!restoreConfirmTarget || restoreConfirmTarget.length === 0 || !onRestoreFiles) return;
+    setRestoreBusy(true);
+    setRestoreActionError(null);
+    try {
+      await onRestoreFiles(restoreConfirmTarget);
+      const restoredSet = new Set(restoreConfirmTarget.map((f) => f.id));
+      setSelectedFileIds((prev) => {
+        const next = new Set(prev);
+        for (const id of restoredSet) next.delete(id);
+        return next;
+      });
+      setRestoreConfirmTarget(null);
+    } catch (err) {
+      setRestoreActionError(
+        err instanceof Error ? err.message : 'Failed to restore selected files.'
+      );
+    } finally {
+      setRestoreBusy(false);
+    }
+  };
+
+  // Command palette items
+  interface PaletteEntry {
+    id: string;
+    section: string;
+    title: string;
+    subtitle: string;
+    run: () => void;
+  }
+
+  const commandEntries = useMemo<PaletteEntry[]>(() => {
+    const q = commandQuery.trim().toLowerCase();
+    const list: PaletteEntry[] = [
+      {
+        id: 'act-theme',
+        section: t.adminCmdSectionActions,
+        title: t.adminCmdToggleTheme,
+        subtitle: theme === 'dark' ? t.adminThemeLight : t.adminThemeDark,
+        run: () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')),
+      },
+      {
+        id: 'act-lang',
+        section: t.adminCmdSectionActions,
+        title: t.adminCmdToggleLang,
+        subtitle: lang === 'en' ? 'বাংলা' : 'English',
+        run: () => setLang(lang === 'en' ? 'bn' : 'en'),
+      },
+      {
+        id: 'act-export',
+        section: t.adminCmdSectionActions,
+        title: t.adminExportCsv,
+        subtitle: `${filteredDirectory.length}`,
+        run: () => handleExportCsv(filteredDirectory),
+      },
+    ];
+
+    if (trashSummary.count > 0 && onDeleteFiles) {
+      list.push({
+        id: 'act-trash',
+        section: t.adminCmdSectionActions,
+        title: t.adminCmdCleanTrash,
+        subtitle: `${trashSummary.count} · ${trashSummary.totalSizeLabel}`,
+        run: () => {
+          setDeleteActionError(null);
+          setDeleteConfirmTarget({ files: trashSummary.trashedFiles, isTrashPurge: true });
+        },
+      });
+    }
+
+    const navEntries: Array<{ id: ConsoleTab; label: string; count: number }> = [
+      { id: 'users', label: t.adminNavUsers, count: platformMetrics.totalUsers },
+      { id: 'analytics', label: t.adminNavAnalytics, count: platformMetrics.totalFolders },
+      { id: 'activity', label: t.adminNavActivity, count: activityItems.length },
+      { id: 'files', label: t.adminNavFiles, count: platformMetrics.totalFiles },
+    ];
+    for (const nav of navEntries) {
+      list.push({
+        id: `nav-${nav.id}`,
+        section: t.adminCmdSectionNav,
+        title: nav.label,
+        subtitle: `${nav.count}`,
+        run: () => handleSwitchConsoleTab(nav.id),
+      });
+    }
+
+    for (const entry of userSummaries) {
+      list.push({
+        id: `usr-${entry.user.uid}`,
+        section: t.adminCmdSectionUsers,
+        title: `@${entry.user.username || 'user'}`,
+        subtitle: `${entry.user.email} · ${entry.storageLabel}`,
+        run: () => handleOpenUserDrawer(entry.user.uid),
+      });
+    }
+
+    for (const file of files.slice(0, 60)) {
+      const owner = usersById.get(file.ownerId);
+      list.push({
+        id: `file-${file.id}`,
+        section: t.adminCmdSectionFiles,
+        title: file.name,
+        subtitle: `${owner ? `@${owner.username}` : file.ownerId} · ${formatFileSize(file.sizeBytes)}`,
+        run: () => onPreviewFile(file),
+      });
+    }
+
+    if (!q) return list.slice(0, 14);
+    return list
+      .filter(
+        (item) =>
+          item.title.toLowerCase().includes(q) ||
+          item.subtitle.toLowerCase().includes(q) ||
+          item.section.toLowerCase().includes(q)
+      )
+      .slice(0, 14);
+  }, [
+    commandQuery,
+    t,
+    theme,
+    lang,
+    setLang,
+    filteredDirectory,
+    trashSummary,
+    onDeleteFiles,
+    platformMetrics.totalUsers,
+    platformMetrics.totalFolders,
+    platformMetrics.totalFiles,
+    activityItems.length,
+    userSummaries,
+    files,
+    usersById,
+    onPreviewFile,
+  ]);
+
+  useEffect(() => {
+    setCommandCursor((curr) => Math.min(curr, Math.max(0, commandEntries.length - 1)));
+  }, [commandEntries.length]);
 
   const drivePct =
     storageBreakdown.totalBytes > 0
@@ -490,9 +903,15 @@ export function DeveloperPortal({
       ? Math.round((storageBreakdown.lockerBytes / storageBreakdown.totalBytes) * 100)
       : 0;
   const trashPct =
-    storageBreakdown.totalBytes > 0
-      ? Math.max(0, 100 - drivePct - lockerPct)
-      : 0;
+    storageBreakdown.totalBytes > 0 ? Math.max(0, 100 - drivePct - lockerPct) : 0;
+
+  const categoryRows: Array<{ id: FileCategory; label: string; barClass: string }> = [
+    { id: 'image', label: lang === 'bn' ? 'ছবি ও ইমেজ' : 'Photos & Images', barClass: 'bg-violet-500' },
+    { id: 'video', label: lang === 'bn' ? 'ভিডিও' : 'Videos', barClass: 'bg-indigo-500' },
+    { id: 'document', label: lang === 'bn' ? 'ডকুমেন্ট' : 'Documents', barClass: 'bg-sky-500' },
+    { id: 'audio', label: lang === 'bn' ? 'অডিও' : 'Audio', barClass: 'bg-emerald-500' },
+    { id: 'other', label: lang === 'bn' ? 'অন্যান্য ফাইল' : 'Archives & Other', barClass: 'bg-slate-400' },
+  ];
 
   const navItems: Array<{
     id: ConsoleTab;
@@ -501,27 +920,376 @@ export function DeveloperPortal({
     count: number;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { id: 'users', label: 'Users & Directory', shortLabel: 'Users', count: platformMetrics.totalUsers, icon: Users },
-    { id: 'analytics', label: 'Storage Analytics', shortLabel: 'Analytics', count: platformMetrics.totalFolders, icon: BarChart3 },
-    { id: 'files', label: 'All Files Audit', shortLabel: 'Audit', count: platformMetrics.totalFiles, icon: Files },
+    {
+      id: 'users',
+      label: t.adminNavUsers,
+      shortLabel: t.adminNavUsersShort,
+      count: platformMetrics.totalUsers,
+      icon: Users,
+    },
+    {
+      id: 'analytics',
+      label: t.adminNavAnalytics,
+      shortLabel: t.adminNavAnalyticsShort,
+      count: platformMetrics.totalFolders,
+      icon: BarChart3,
+    },
+    {
+      id: 'activity',
+      label: t.adminNavActivity,
+      shortLabel: t.adminNavActivityShort,
+      count: activityItems.length,
+      icon: Activity,
+    },
+    {
+      id: 'files',
+      label: t.adminNavFiles,
+      shortLabel: t.adminNavFilesShort,
+      count: platformMetrics.totalFiles,
+      icon: Files,
+    },
   ];
 
   const activeNavMeta = navItems.find((item) => item.id === activeTab) || navItems[0];
 
+  const maxDailyBytes = useMemo(
+    () => Math.max(1, ...growthSeries.map((p) => p.uploadedBytes)),
+    [growthSeries]
+  );
+  const maxCumulativeBytes = useMemo(
+    () => Math.max(1, ...growthSeries.map((p) => p.cumulativeBytes)),
+    [growthSeries]
+  );
+  const activeTrendPoint = useMemo(() => {
+    if (!growthSeries.length) return null;
+    return growthSeries.find((p) => p.dateKey === hoveredDayKey) || growthSeries[growthSeries.length - 1];
+  }, [growthSeries, hoveredDayKey]);
+
+  const cumulativeLinePath = useMemo(() => {
+    if (growthSeries.length === 0) return '';
+    const w = 640;
+    const h = 160;
+    const padX = 16;
+    const padY = 16;
+    const usableW = w - padX * 2;
+    const usableH = h - padY * 2;
+    return growthSeries
+      .map((pt, idx) => {
+        const x =
+          growthSeries.length === 1
+            ? padX + usableW / 2
+            : padX + (idx / (growthSeries.length - 1)) * usableW;
+        const y = padY + usableH - (pt.cumulativeBytes / maxCumulativeBytes) * usableH;
+        return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      })
+      .join(' ');
+  }, [growthSeries, maxCumulativeBytes]);
+
+  const pluralizeFiles = (count: number) =>
+    lang === 'bn' ? `${count}টি ফাইল` : `${count} ${count === 1 ? 'file' : 'files'}`;
+
+  const pluralizeFolders = (count: number) =>
+    lang === 'bn' ? `${count}টি ফোল্ডার` : `${count} ${count === 1 ? 'folder' : 'folders'}`;
+
+  const activityMeta = (kind: AdminActivityKind) => {
+    switch (kind) {
+      case 'user_joined':
+        return {
+          label: t.adminEventJoined,
+          icon: UserPlus,
+          tone: 'text-emerald-600 dark:text-emerald-400',
+        };
+      case 'user_banned':
+        return {
+          label: t.adminEventBanned,
+          icon: Ban,
+          tone: 'text-red-600 dark:text-red-400',
+        };
+      case 'file_user_purged':
+        return {
+          label: t.adminEventUserPurged,
+          icon: ShieldAlert,
+          tone: 'text-red-600 dark:text-red-400',
+        };
+      case 'file_trashed':
+        return {
+          label: t.adminEventTrashed,
+          icon: Trash2,
+          tone: 'text-amber-600 dark:text-amber-400',
+        };
+      case 'locker_secured':
+        return {
+          label: t.adminEventLocker,
+          icon: Lock,
+          tone: 'text-violet-600 dark:text-violet-400',
+        };
+      case 'file_uploaded':
+      default:
+        return {
+          label: t.adminEventUploaded,
+          icon: Sparkles,
+          tone: 'text-sky-600 dark:text-sky-400',
+        };
+    }
+  };
+
+  const actionConfirmModals = (
+    <>
+      {/* Ban / Unban Confirmation Modal (supports single & bulk targets) */}
+      {banConfirmTarget && (
+        <div
+          className={`${theme === 'dark' ? 'dark ' : ''}fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-ban-modal-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#0F131C] p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <ShieldAlert
+                className={`w-5 h-5 ${
+                  banConfirmTarget.nextBanned
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+                aria-hidden="true"
+              />
+              <h3 id="admin-ban-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
+                {banConfirmTarget.users.length === 1
+                  ? `${banConfirmTarget.nextBanned ? t.adminBanBtn : t.adminUnbanBtn} @${
+                      banConfirmTarget.users[0].username
+                    }?`
+                  : `${banConfirmTarget.nextBanned ? t.adminBulkBan : t.adminBulkUnban} (${
+                      banConfirmTarget.users.length
+                    })?`}
+              </h3>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {banConfirmTarget.users.length === 1
+                ? banConfirmTarget.users[0].email
+                : banConfirmTarget.users.map((u) => `@${u.username || u.email}`).join(', ')}
+            </p>
+
+            {banActionError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200"
+              >
+                {banActionError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={banBusy}
+                onClick={() => setBanConfirmTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100 dark:bg-[#151A26] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1C2333] cursor-pointer disabled:opacity-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-ban-action"
+                disabled={banBusy}
+                onClick={() => void handleConfirmBan()}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
+                  banConfirmTarget.nextBanned
+                    ? 'bg-red-600 hover:bg-red-500'
+                    : 'bg-emerald-600 hover:bg-emerald-500'
+                }`}
+              >
+                {banBusy
+                  ? t.adminBulkUpdating
+                  : banConfirmTarget.nextBanned
+                  ? t.adminBanBtn
+                  : t.adminUnbanBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Permanent File Delete / Platform Trash Purge Confirmation Modal */}
+      {deleteConfirmTarget && (
+        <div
+          className={`${theme === 'dark' ? 'dark ' : ''}fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-delete-modal-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#0F131C] p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <Trash2 className="w-5 h-5 text-red-600 dark:text-red-400" aria-hidden="true" />
+              <h3 id="admin-delete-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
+                {deleteConfirmTarget.isTrashPurge
+                  ? t.adminConfirmCleanTrashTitle
+                  : t.adminConfirmDeleteFilesTitle}
+              </h3>
+            </div>
+
+            <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2 leading-relaxed">
+              <p>
+                {deleteConfirmTarget.isTrashPurge
+                  ? t.adminConfirmCleanTrashDesc
+                  : t.adminConfirmDeleteSingleDesc}
+              </p>
+              <p className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                {pluralizeFiles(deleteConfirmTarget.files.length)} ·{' '}
+                {formatFileSize(
+                  deleteConfirmTarget.files.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
+                )}
+              </p>
+            </div>
+
+            {deleteActionError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200"
+              >
+                {deleteActionError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteConfirmTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100 dark:bg-[#151A26] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1C2333] cursor-pointer disabled:opacity-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-admin-delete-files"
+                disabled={deleteBusy}
+                onClick={() => void handleConfirmDeleteFiles()}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              >
+                {deleteBusy ? t.adminDeletingFiles : t.adminConfirmDeleteBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Restore Files to User Confirmation Modal */}
+      {restoreConfirmTarget && (
+        <div
+          className={`${theme === 'dark' ? 'dark ' : ''}fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-restore-modal-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#0F131C] p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <RotateCcw className="w-5 h-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <h3 id="admin-restore-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
+                {t.adminRestoreToUserBtn}
+              </h3>
+            </div>
+
+            <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2 leading-relaxed">
+              <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                {restoreConfirmTarget.length === 1
+                  ? restoreConfirmTarget[0].name
+                  : pluralizeFiles(restoreConfirmTarget.length)}
+              </p>
+              <p className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-300">
+                {pluralizeFiles(restoreConfirmTarget.length)} ·{' '}
+                {formatFileSize(
+                  restoreConfirmTarget.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
+                )}
+              </p>
+            </div>
+
+            {restoreActionError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200"
+              >
+                {restoreActionError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={restoreBusy}
+                onClick={() => setRestoreConfirmTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100 dark:bg-[#151A26] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1C2333] cursor-pointer disabled:opacity-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-admin-restore-files"
+                disabled={restoreBusy}
+                onClick={() => void handleConfirmRestoreFiles()}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              >
+                {restoreBusy ? t.adminRestoringFiles : t.adminRestoreToUserBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  if (inspectingSummary) {
+    return (
+      <>
+        <InspectUserWorkspace
+          user={inspectingSummary.user}
+          folders={folders}
+          files={files}
+          onPreviewFile={onPreviewFile}
+          onRestoreFile={
+            onRestoreFiles
+              ? (file) => {
+                  setRestoreActionError(null);
+                  setRestoreConfirmTarget([file]);
+                }
+              : undefined
+          }
+          onDeleteFile={
+            onDeleteFiles
+              ? (file) => {
+                  setDeleteActionError(null);
+                  setDeleteConfirmTarget({ files: [file], isTrashPurge: false });
+                }
+              : undefined
+          }
+          onExitInspect={() => setInspectingUserId('')}
+        />
+        {actionConfirmModals}
+      </>
+    );
+  }
+
+  const allVisibleUsersSelected =
+    filteredDirectory.length > 0 &&
+    filteredDirectory.every((entry) => selectedUserIds.has(entry.user.uid));
+
+  const allAuditedFilesSelected =
+    auditedFiles.length > 0 && auditedFiles.every((f) => selectedFileIds.has(f.id));
+
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#0C0F16] text-slate-100">
+    <div className="flex flex-col h-full bg-white dark:bg-[#0C0F16] text-slate-900 dark:text-slate-100 transition-colors">
       {/* Console Brand */}
-      <div className="h-14 px-5 border-b border-[#1B2230] flex items-center justify-between gap-3 shrink-0">
+      <div className="h-14 px-5 border-b border-slate-200 dark:border-[#1B2230] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#7C3AED]/15 border border-[#7C3AED]/40 text-[#A78BFA] flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-[#7C3AED]/15 border border-violet-300 dark:border-[#7C3AED]/40 text-violet-700 dark:text-[#A78BFA] flex items-center justify-center shrink-0">
             <FlashCloudLogoIcon className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <p className="text-[13px] font-bold text-white tracking-tight truncate leading-tight">
+            <p className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight truncate leading-tight">
               Flash Cloud
             </p>
-            <p className="text-[11px] font-medium text-slate-400 truncate leading-tight">
-              Developer Console
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate leading-tight">
+              {t.adminConsoleSubtitle}
             </p>
           </div>
         </div>
@@ -529,7 +1297,7 @@ export function DeveloperPortal({
           type="button"
           onClick={() => setMobileMenuOpen(false)}
           aria-label="Close console menu"
-          className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161B26] cursor-pointer"
+          className="lg:hidden p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#161B26] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -537,8 +1305,8 @@ export function DeveloperPortal({
 
       {/* Navigation */}
       <nav aria-label="Developer portal navigation" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        <p className="px-3 pb-1.5 text-[11px] font-medium text-slate-500">
-          Workspace
+        <p className="px-3 pb-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-500">
+          {t.adminWorkspaceSection}
         </p>
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -551,21 +1319,21 @@ export function DeveloperPortal({
               onClick={() => handleSwitchConsoleTab(item.id)}
               className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
                 isCurrentTab
-                  ? 'bg-[#171D2B] text-white'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-[#121621]'
+                  ? 'bg-violet-50 dark:bg-[#171D2B] text-violet-900 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-[#121621]'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <Icon
                   className={`w-4 h-4 shrink-0 ${
-                    isCurrentTab ? 'text-violet-400' : 'text-slate-500'
+                    isCurrentTab ? 'text-violet-600 dark:text-violet-400' : 'text-slate-400 dark:text-slate-500'
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
               </span>
               <span
                 className={`font-mono tabular-nums text-[11px] ${
-                  isCurrentTab ? 'text-violet-300' : 'text-slate-500'
+                  isCurrentTab ? 'text-violet-700 dark:text-violet-300' : 'text-slate-400 dark:text-slate-500'
                 }`}
               >
                 {item.count}
@@ -574,34 +1342,92 @@ export function DeveloperPortal({
           );
         })}
 
-        {inspectedSummary && (
-          <div className="pt-5 mt-5 border-t border-[#1B2230] px-3 space-y-2">
-            <p className="text-[11px] font-medium text-slate-500">Active Inspection</p>
+        {/* Theme & Language Preferences */}
+        <div className="pt-5 mt-5 border-t border-slate-200 dark:border-[#1B2230] px-1 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 px-2">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
+              <Languages className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.languageLabel}</span>
+            </span>
+            <div
+              role="group"
+              aria-label={t.languageLabel}
+              data-testid="admin-language-toggle"
+              className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100 dark:bg-[#090B10]"
+            >
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                  lang === 'en'
+                    ? 'bg-white dark:bg-[#1A2130] text-violet-700 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('bn')}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                  lang === 'bn'
+                    ? 'bg-white dark:bg-[#1A2130] text-violet-700 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                বাংলা
+              </button>
+            </div>
+          </div>
+
+          <div className="px-2">
+            <button
+              type="button"
+              data-testid="admin-theme-toggle"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#121620] hover:bg-slate-100 dark:hover:bg-[#191F2E] text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                {theme === 'dark' ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-violet-600" aria-hidden="true" />
+                )}
+                <span>{theme === 'dark' ? t.adminThemeLight : t.adminThemeDark}</span>
+              </span>
+              <span className="font-mono text-[10px] text-slate-400 uppercase">{theme}</span>
+            </button>
+          </div>
+        </div>
+
+        {drawerSummary && (
+          <div className="pt-4 mt-4 border-t border-slate-200 dark:border-[#1B2230] px-3 space-y-2">
+            <p className="text-[11px] font-medium text-slate-500">{t.adminActiveInspection}</p>
             <div className="flex items-center gap-2.5 min-w-0">
               <UserAvatar
-                photoURL={inspectedSummary.user.photoURL}
-                username={inspectedSummary.user.username}
-                email={inspectedSummary.user.email}
+                photoURL={drawerSummary.user.photoURL}
+                username={drawerSummary.user.username}
+                email={drawerSummary.user.email}
                 size="xs"
               />
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-white truncate">
-                  @{inspectedSummary.user.username}
+                <p className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                  @{drawerSummary.user.username}
                 </p>
-                <p className="text-[11px] font-mono text-slate-400 truncate">
-                  {inspectedSummary.user.email}
+                <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                  {drawerSummary.user.email}
                 </p>
               </div>
             </div>
-            <p className="text-[11px] font-mono tabular-nums text-violet-300">
-              {inspectedSummary.storageLabel} · {pluralize(inspectedSummary.totalFiles, 'file')}
+            <p className="text-[11px] font-mono tabular-nums text-violet-700 dark:text-violet-300">
+              {drawerSummary.storageLabel} · {pluralizeFiles(drawerSummary.totalFiles)}
             </p>
           </div>
         )}
       </nav>
 
       {/* Admin Identity Footer */}
-      <div className="p-4 border-t border-[#1B2230] space-y-3 shrink-0">
+      <div className="p-4 border-t border-slate-200 dark:border-[#1B2230] space-y-3 shrink-0">
         <div className="flex items-center gap-2.5">
           <UserAvatar
             photoURL={
@@ -616,44 +1442,34 @@ export function DeveloperPortal({
             size="sm"
           />
           <div className="min-w-0 flex-1">
-            <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300">
-              <ShieldCheck className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-              <span>Verified Admin</span>
+            <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+              <ShieldCheck className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" aria-hidden="true" />
+              <span>{t.adminVerifiedBadge}</span>
             </p>
-            <p className="text-[11px] font-mono text-slate-400 truncate">{adminEmail}</p>
+            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">{adminEmail}</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onExit}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-[#232B3D] bg-[#121620] hover:bg-[#191F2E] text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#121620] hover:bg-slate-100 dark:hover:bg-[#191F2E] text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
         >
           <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Return to Drive</span>
+          <span>{t.adminReturnDrive}</span>
         </button>
       </div>
     </div>
   );
 
-  if (inspectedSummary) {
-    return (
-      <InspectUserWorkspace
-        user={inspectedSummary.user}
-        folders={folders}
-        files={files}
-        onPreviewFile={onPreviewFile}
-        onExitInspect={() => setSelectedUserId('')}
-      />
-    );
-  }
-
   return (
     <div
       data-testid="developer-portal"
-      className="min-h-screen w-full bg-[#090B10] text-slate-100 flex"
+      className={`${
+        theme === 'dark' ? 'dark' : ''
+      } min-h-screen w-full bg-slate-50 dark:bg-[#090B10] text-slate-900 dark:text-slate-100 flex transition-colors`}
     >
       {/* Desktop Console Sidebar (248px) */}
-      <aside className="hidden lg:block w-[248px] shrink-0 border-r border-[#1B2230] sticky top-0 h-screen">
+      <aside className="hidden lg:block w-[248px] shrink-0 border-r border-slate-200 dark:border-[#1B2230] sticky top-0 h-screen">
         {sidebarContent}
       </aside>
 
@@ -661,10 +1477,10 @@ export function DeveloperPortal({
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-[264px] max-w-[85vw] h-full border-r border-[#1B2230] z-10">
+          <aside className="relative w-[264px] max-w-[85vw] h-full border-r border-slate-200 dark:border-[#1B2230] z-10">
             {sidebarContent}
           </aside>
         </div>
@@ -673,16 +1489,16 @@ export function DeveloperPortal({
       {/* Main Console Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Compact 3-Zone Top Bar */}
-        <header className="sticky top-0 z-30 h-14 border-b border-[#1B2230] bg-[#090B10]/90 backdrop-blur-md">
+        <header className="sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-[#1B2230] bg-white/90 dark:bg-[#090B10]/90 backdrop-blur-md">
           <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-4">
-            {/* Left: Menu trigger + Crisp Breadcrumb */}
+            {/* Zone 1: Menu trigger + Crisp Breadcrumb */}
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 data-testid="admin-mobile-menu"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open console navigation"
-                className="lg:hidden p-1.5 rounded-lg border border-[#232B3D] bg-[#10141D] text-slate-200 hover:bg-[#181E2C] cursor-pointer shrink-0"
+                className="lg:hidden p-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#10141D] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#181E2C] cursor-pointer shrink-0"
               >
                 <Menu className="w-4 h-4" />
               </button>
@@ -691,24 +1507,48 @@ export function DeveloperPortal({
                 <button
                   type="button"
                   onClick={() => handleSwitchConsoleTab('users')}
-                  className={`font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  className={`font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     activeTab !== 'users'
-                      ? 'text-slate-400 hover:text-white'
-                      : 'text-white'
+                      ? 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      : 'text-slate-900 dark:text-white'
                   }`}
                 >
-                  Developer Portal
+                  {t.adminPortalTitle}
                 </button>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-600 shrink-0" aria-hidden="true" />
-                <span className="text-slate-200 font-medium whitespace-nowrap shrink-0">
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-600 shrink-0" aria-hidden="true" />
+                <span className="text-slate-700 dark:text-slate-200 font-medium whitespace-nowrap shrink-0">
                   <span className="sm:hidden">{activeNavMeta.shortLabel}</span>
                   <span className="hidden sm:inline">{activeNavMeta.label}</span>
                 </span>
               </nav>
             </div>
 
-            {/* Right: Single Primary Action */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            {/* Zone 2: Ctrl+K Command Palette Trigger */}
+            <button
+              type="button"
+              data-testid="admin-command-trigger"
+              onClick={() => setCommandOpen(true)}
+              className="hidden sm:inline-flex items-center justify-between gap-4 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100/80 dark:bg-[#10141D] hover:bg-slate-100 dark:hover:bg-[#161C28] text-xs text-slate-500 dark:text-slate-400 transition-colors cursor-pointer min-w-[210px] max-w-xs"
+            >
+              <span className="inline-flex items-center gap-2 truncate">
+                <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t.adminCommandPlaceholder}</span>
+              </span>
+              <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-slate-300 dark:border-[#2B3448] bg-white dark:bg-[#090B10] text-slate-500 dark:text-slate-400 shrink-0">
+                {t.adminCommandShortcut}
+              </kbd>
+            </button>
+
+            {/* Zone 3: Compact Mobile Search + Exit CTA */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                aria-label={t.adminCmdTitle}
+                className="sm:hidden p-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#10141D] text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
+              >
+                <Command className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 data-testid="exit-developer-portal"
@@ -716,7 +1556,7 @@ export function DeveloperPortal({
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Exit Portal</span>
+                <span>{t.adminExitPortal}</span>
               </button>
             </div>
           </div>
@@ -727,165 +1567,323 @@ export function DeveloperPortal({
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl border border-red-500/35 bg-red-950/35 px-4 py-3 flex items-start justify-between gap-3 text-xs text-red-200"
+              className="rounded-xl border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/35 px-4 py-3 flex items-start justify-between gap-3 text-xs text-red-800 dark:text-red-200"
             >
               <div className="flex items-start gap-2.5 min-w-0">
-                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                 <p className="leading-relaxed [overflow-wrap:anywhere]">{errorMsg}</p>
               </div>
               <button
                 type="button"
                 onClick={onDismissError}
                 aria-label="Dismiss error"
-                className="p-1 rounded-md text-red-300 hover:bg-red-500/20 cursor-pointer shrink-0"
+                className="p-1 rounded-md text-red-700 dark:text-red-300 hover:bg-red-200/50 dark:hover:bg-red-500/20 cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
-          {/* Overview KPI Panel (shown on Platform Overview views only; hidden inside single-user inspector) */}
-          {!inspectedSummary && (
-            <section
-              aria-label="Platform overview metrics"
-              className="rounded-xl border border-[#1D2433] bg-[#0F131C] shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] overflow-hidden"
-            >
-              {/* Crisp 1px gap-grid ensures symmetric borders on mobile 2x2 and desktop 4x1 */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#1D2433]">
-                <div className="bg-[#0F131C] p-4 sm:p-5">
-                  <p className="text-xs font-medium text-slate-400">Total Users</p>
-                  <p
-                    data-testid="admin-kpi-total-users"
-                    className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-white"
-                  >
-                    {loading ? '—' : platformMetrics.totalUsers}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                    {platformMetrics.activeCount} active · {platformMetrics.bannedCount} banned
+          {/* Overview KPI Strip */}
+          <section
+            aria-label="Platform overview metrics"
+            className="rounded-xl border border-slate-200 dark:border-[#1D2433] bg-white dark:bg-[#0F131C] overflow-hidden"
+          >
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200 dark:bg-[#1D2433]">
+              <div className="bg-white dark:bg-[#0F131C] p-4 sm:p-5">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {t.adminKpiTotalUsers}
+                </p>
+                <p
+                  data-testid="admin-kpi-total-users"
+                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white"
+                >
+                  {loading ? '—' : platformMetrics.totalUsers}
+                </p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {platformMetrics.activeCount} {t.adminActiveShort} · {platformMetrics.bannedCount} {t.adminBannedShort}
+                </p>
+              </div>
+
+              <div className="bg-white dark:bg-[#0F131C] p-4 sm:p-5">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {t.adminKpiPlatformStorage}
+                </p>
+                <p
+                  data-testid="admin-kpi-total-storage"
+                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-violet-700 dark:text-violet-300"
+                >
+                  {loading ? '—' : platformMetrics.totalStorageLabel}
+                </p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap">
+                  {t.adminDriveLabel} {drivePct}% · {t.adminLockerLabel} {lockerPct}%
+                </p>
+              </div>
+
+              <div className="bg-white dark:bg-[#0F131C] p-4 sm:p-5">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {t.adminKpiStoredFiles}
+                </p>
+                <p
+                  data-testid="admin-kpi-total-files"
+                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white"
+                >
+                  {loading ? '—' : platformMetrics.totalFiles}
+                </p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {pluralizeFolders(platformMetrics.totalFolders)} · {platformMetrics.lockedCount} {t.adminLockedShort}
+                </p>
+              </div>
+
+              <div className="bg-white dark:bg-[#0F131C] p-4 sm:p-5">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {t.adminKpiSuspendedAccounts}
+                </p>
+                <p
+                  data-testid="admin-kpi-banned-users"
+                  className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
+                    platformMetrics.bannedCount > 0
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-slate-900 dark:text-white'
+                  }`}
+                >
+                  {loading ? '—' : platformMetrics.bannedCount}
+                </p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {t.adminKpiRealtimeEnforcement}
+                </p>
+              </div>
+            </div>
+
+            {/* Integrated Storage Allocation Bar */}
+            <div className="border-t border-slate-200 dark:border-[#1D2433] bg-slate-50 dark:bg-[#0C0F16] px-4 sm:px-5 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-xs bg-[#7C3AED]" aria-hidden="true" />
+                  <span>{t.adminDriveLabel} {formatFileSize(storageBreakdown.driveBytes)} ({drivePct}%)</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-xs bg-amber-500" aria-hidden="true" />
+                  <span>{t.adminLockerLabel} {formatFileSize(storageBreakdown.lockerBytes)} ({lockerPct}%)</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-xs bg-red-500" aria-hidden="true" />
+                  <span>{t.adminTrashLabel} {formatFileSize(storageBreakdown.trashBytes)} ({trashPct}%)</span>
+                </span>
+              </div>
+              <div className="h-1.5 w-full md:w-64 lg:w-80 rounded-full bg-slate-200 dark:bg-[#090B10] border border-slate-200 dark:border-[#1D2433] overflow-hidden flex shrink-0">
+                {storageBreakdown.totalBytes > 0 ? (
+                  <>
+                    {storageBreakdown.driveBytes > 0 && (
+                      <div
+                        className="h-full bg-[#7C3AED]"
+                        style={{
+                          width: `${Math.max(2, (storageBreakdown.driveBytes / storageBreakdown.totalBytes) * 100)}%`,
+                        }}
+                      />
+                    )}
+                    {storageBreakdown.lockerBytes > 0 && (
+                      <div
+                        className="h-full bg-amber-500"
+                        style={{
+                          width: `${Math.max(2, (storageBreakdown.lockerBytes / storageBreakdown.totalBytes) * 100)}%`,
+                        }}
+                      />
+                    )}
+                    {storageBreakdown.trashBytes > 0 && (
+                      <div
+                        className="h-full bg-red-500"
+                        style={{
+                          width: `${Math.max(2, (storageBreakdown.trashBytes / storageBreakdown.totalBytes) * 100)}%`,
+                        }}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <div className="h-full w-full bg-slate-200 dark:bg-[#192030]" />
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Active Tab Content */}
+          {activeTab === 'analytics' ? (
+            /* Tab 2: Storage Analytics & Trends */
+            <section data-testid="admin-storage-analytics" className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                <div>
+                  <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+                    {t.adminAnalyticsTitle}
+                  </h1>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {t.adminAnalyticsSubtitle}
                   </p>
                 </div>
 
-                <div className="bg-[#0F131C] p-4 sm:p-5">
-                  <p className="text-xs font-medium text-slate-400">Platform Storage</p>
-                  <p
-                    data-testid="admin-kpi-total-storage"
-                    className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-violet-300"
-                  >
-                    {loading ? '—' : platformMetrics.totalStorageLabel}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400 font-mono tabular-nums whitespace-nowrap">
-                    Drive {drivePct}% · Locker {lockerPct}%
-                  </p>
-                </div>
-
-                <div className="bg-[#0F131C] p-4 sm:p-5">
-                  <p className="text-xs font-medium text-slate-400">Stored Files</p>
-                  <p
-                    data-testid="admin-kpi-total-files"
-                    className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-white"
-                  >
-                    {loading ? '—' : platformMetrics.totalFiles}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                    {pluralize(platformMetrics.totalFolders, 'folder')} · {platformMetrics.lockedCount} locked
-                  </p>
-                </div>
-
-                <div className="bg-[#0F131C] p-4 sm:p-5">
-                  <p className="text-xs font-medium text-slate-400">Suspended Accounts</p>
-                  <p
-                    data-testid="admin-kpi-banned-users"
-                    className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
-                      platformMetrics.bannedCount > 0 ? 'text-red-400' : 'text-white'
-                    }`}
-                  >
-                    {loading ? '—' : platformMetrics.bannedCount}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Real-time enforcement
-                  </p>
+                <div
+                  role="tablist"
+                  aria-label="Growth window"
+                  className="inline-flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#0F131C] self-start sm:self-auto"
+                >
+                  {(
+                    [
+                      { days: 7 as const, label: t.adminWindow7d },
+                      { days: 14 as const, label: t.adminWindow14d },
+                      { days: 30 as const, label: t.adminWindow30d },
+                    ]
+                  ).map((win) => (
+                    <button
+                      key={win.days}
+                      type="button"
+                      role="tab"
+                      aria-selected={growthWindowDays === win.days}
+                      onClick={() => setGrowthWindowDays(win.days)}
+                      className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                        growthWindowDays === win.days
+                          ? 'bg-[#7C3AED] text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {win.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* Integrated Storage Allocation Bar */}
-              <div className="border-t border-[#1D2433] bg-[#0C0F16] px-4 sm:px-5 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono tabular-nums text-slate-300">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-xs bg-[#8B5CF6]" aria-hidden="true" />
-                    <span>Drive {formatFileSize(storageBreakdown.driveBytes)} ({drivePct}%)</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-xs bg-amber-500" aria-hidden="true" />
-                    <span>Locker {formatFileSize(storageBreakdown.lockerBytes)} ({lockerPct}%)</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-xs bg-red-500" aria-hidden="true" />
-                    <span>Trash {formatFileSize(storageBreakdown.trashBytes)} ({trashPct}%)</span>
-                  </span>
-                </div>
-                <div className="h-1.5 w-full md:w-64 lg:w-80 rounded-full bg-[#090B10] border border-[#1D2433] overflow-hidden flex shrink-0">
-                  {storageBreakdown.totalBytes > 0 ? (
-                    <>
-                      {storageBreakdown.driveBytes > 0 && (
-                        <div
-                          className="h-full bg-[#8B5CF6]"
-                          style={{
-                            width: `${Math.max(
-                              2,
-                              (storageBreakdown.driveBytes / storageBreakdown.totalBytes) * 100
-                            )}%`,
-                          }}
-                        />
-                      )}
-                      {storageBreakdown.lockerBytes > 0 && (
-                        <div
-                          className="h-full bg-amber-500"
-                          style={{
-                            width: `${Math.max(
-                              2,
-                              (storageBreakdown.lockerBytes / storageBreakdown.totalBytes) * 100
-                            )}%`,
-                          }}
-                        />
-                      )}
-                      {storageBreakdown.trashBytes > 0 && (
-                        <div
-                          className="h-full bg-red-500"
-                          style={{
-                            width: `${Math.max(
-                              2,
-                              (storageBreakdown.trashBytes / storageBreakdown.totalBytes) * 100
-                            )}%`,
-                          }}
-                        />
-                      )}
-                    </>
-                  ) : (
-                    <div className="h-full w-full bg-[#192030]" />
+              {/* Daily Storage Growth Chart */}
+              <div
+                data-testid="admin-growth-chart"
+                className="border border-slate-200 dark:border-[#1D2433] rounded-xl bg-white dark:bg-[#0F131C] p-5 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.adminGrowthTitle}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {t.adminGrowthSubtitle}
+                    </p>
+                  </div>
+
+                  {activeTrendPoint && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        {activeTrendPoint.label}
+                      </span>
+                      <span>
+                        +{formatFileSize(activeTrendPoint.uploadedBytes)} ({pluralizeFiles(activeTrendPoint.uploadedCount)})
+                      </span>
+                      <span className="text-violet-700 dark:text-violet-300">
+                        {t.adminTotalUsedLabel}: {formatFileSize(activeTrendPoint.cumulativeBytes)}
+                      </span>
+                    </div>
                   )}
                 </div>
-              </div>
-            </section>
-          )}
 
-          {/* Main Analytics / Audit / Users Directory Switch */}
-          {activeTab === 'analytics' ? (
-            /* Storage Analytics View */
-            <section data-testid="admin-storage-analytics" className="space-y-6">
-              <div>
-                <h1 className="text-xl font-bold text-white tracking-tight">Storage Analytics</h1>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Real-time capacity breakdown across storage vaults, media types, and top consumers.
-                </p>
+                <div className="w-full overflow-x-auto">
+                  <svg
+                    viewBox="0 0 640 184"
+                    className="w-full min-w-[460px] h-44 select-none"
+                    role="img"
+                    aria-label={t.adminGrowthTitle}
+                  >
+                    {[0.25, 0.5, 0.75, 1].map((line) => {
+                      const y = 16 + (1 - line) * 128;
+                      return (
+                        <line
+                          key={line}
+                          x1="16"
+                          y1={y}
+                          x2="624"
+                          y2={y}
+                          stroke={theme === 'dark' ? '#1D2433' : '#E2E8F0'}
+                          strokeDasharray="3 3"
+                          strokeWidth="1"
+                        />
+                      );
+                    })}
+
+                    {growthSeries.map((pt, idx) => {
+                      const slotW = (640 - 32) / Math.max(1, growthSeries.length);
+                      const barW = Math.max(5, Math.min(26, slotW * 0.56));
+                      const cx = 16 + slotW * idx + slotW / 2;
+                      const barH = pt.uploadedBytes > 0 ? Math.max(6, (pt.uploadedBytes / maxDailyBytes) * 120) : 3;
+                      const isActive = activeTrendPoint?.dateKey === pt.dateKey;
+                      const showLabel =
+                        growthSeries.length <= 14 ||
+                        idx === 0 ||
+                        idx === growthSeries.length - 1 ||
+                        idx % 5 === 0;
+                      return (
+                        <g
+                          key={pt.dateKey}
+                          onMouseEnter={() => setHoveredDayKey(pt.dateKey)}
+                          className="cursor-pointer"
+                        >
+                          <rect
+                            x={cx - slotW / 2}
+                            y={12}
+                            width={slotW}
+                            height={146}
+                            fill="transparent"
+                          />
+                          <rect
+                            x={cx - barW / 2}
+                            y={144 - barH}
+                            width={barW}
+                            height={barH}
+                            rx="3"
+                            fill={
+                              pt.uploadedBytes > 0
+                                ? isActive
+                                  ? '#7C3AED'
+                                  : theme === 'dark'
+                                  ? '#6D28D9'
+                                  : '#A78BFA'
+                                : theme === 'dark'
+                                ? '#1B2230'
+                                : '#E2E8F0'
+                            }
+                          />
+                          {showLabel && (
+                            <text
+                              x={cx}
+                              y={170}
+                              textAnchor="middle"
+                              fontSize="10"
+                              fill={theme === 'dark' ? '#94A3B8' : '#64748B'}
+                              className="font-mono"
+                            >
+                              {pt.label}
+                            </text>
+                          )}
+                        </g>
+                      );
+                    })}
+
+                    {cumulativeLinePath && (
+                      <path
+                        d={cumulativeLinePath}
+                        fill="none"
+                        stroke={theme === 'dark' ? '#34D399' : '#059669'}
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                  </svg>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                 {/* Vault Share Donut Panel */}
-                <div className="lg:col-span-5 border border-[#1D2433] rounded-xl bg-[#0F131C] p-5 flex flex-col justify-between gap-5">
+                <div className="lg:col-span-5 border border-slate-200 dark:border-[#1D2433] rounded-xl bg-white dark:bg-[#0F131C] p-5 flex flex-col justify-between gap-5">
                   <div>
-                    <h2 className="text-sm font-semibold text-white">Vault Distribution</h2>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Standard Drive vs Private Locker & Trash
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.adminVaultDistribution}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {t.adminVaultDistributionSub}
                     </p>
                   </div>
 
@@ -896,33 +1894,35 @@ export function DeveloperPortal({
                       trashBytes={storageBreakdown.trashBytes}
                       totalBytes={storageBreakdown.totalBytes}
                       totalLabel={platformMetrics.totalStorageLabel}
+                      totalUsedCaption={t.adminTotalUsedLabel}
+                      theme={theme}
                     />
 
                     <div className="w-full space-y-3 text-xs">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-slate-200">
-                          <span className="w-2.5 h-2.5 rounded-xs bg-[#8B5CF6]" aria-hidden="true" />
-                          <span>Standard Drive</span>
+                        <span className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-[#7C3AED]" aria-hidden="true" />
+                          <span>{t.adminDriveLabel}</span>
                         </span>
-                        <span className="font-mono tabular-nums text-slate-300">
+                        <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
                           {formatFileSize(storageBreakdown.driveBytes)} ({drivePct}%)
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-slate-200">
+                        <span className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200">
                           <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" aria-hidden="true" />
-                          <span>Private Locker</span>
+                          <span>{t.adminLockerLabel}</span>
                         </span>
-                        <span className="font-mono tabular-nums text-slate-300">
+                        <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
                           {formatFileSize(storageBreakdown.lockerBytes)} ({lockerPct}%)
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-slate-200">
+                        <span className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200">
                           <span className="w-2.5 h-2.5 rounded-xs bg-red-500" aria-hidden="true" />
-                          <span>Trash</span>
+                          <span>{t.adminTrashLabel}</span>
                         </span>
-                        <span className="font-mono tabular-nums text-slate-300">
+                        <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
                           {formatFileSize(storageBreakdown.trashBytes)} ({trashPct}%)
                         </span>
                       </div>
@@ -931,15 +1931,17 @@ export function DeveloperPortal({
                 </div>
 
                 {/* Storage by File Category */}
-                <div className="lg:col-span-7 border border-[#1D2433] rounded-xl bg-[#0F131C] overflow-hidden">
-                  <div className="p-5 border-b border-[#1D2433]">
-                    <h2 className="text-sm font-semibold text-white">Storage by File Category</h2>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Distribution across all Drive, Locker, and Trash uploads
+                <div className="lg:col-span-7 border border-slate-200 dark:border-[#1D2433] rounded-xl bg-white dark:bg-[#0F131C] overflow-hidden">
+                  <div className="p-5 border-b border-slate-200 dark:border-[#1D2433]">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.adminCategoryBreakdown}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {t.adminCategoryBreakdownSub}
                     </p>
                   </div>
                   <div className="p-5 space-y-4">
-                    {CATEGORY_META.map((cat) => {
+                    {categoryRows.map((cat) => {
                       const stats = storageBreakdown.byCategory[cat.id];
                       const share =
                         storageBreakdown.totalBytes > 0
@@ -948,12 +1950,14 @@ export function DeveloperPortal({
                       return (
                         <div key={cat.id} className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-medium text-slate-200">{cat.label}</span>
-                            <span className="font-mono tabular-nums text-slate-300">
-                              {pluralize(stats.count, 'file')} · {formatFileSize(stats.bytes)} ({share}%)
+                            <span className="font-medium text-slate-800 dark:text-slate-200">
+                              {cat.label}
+                            </span>
+                            <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                              {pluralizeFiles(stats.count)} · {formatFileSize(stats.bytes)} ({share}%)
                             </span>
                           </div>
-                          <div className="h-2 w-full rounded-full bg-[#090B10] border border-[#1D2433] overflow-hidden">
+                          <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-[#090B10] border border-slate-200 dark:border-[#1D2433] overflow-hidden">
                             <div
                               className={`h-full ${cat.barClass} transition-all`}
                               style={{ width: `${stats.bytes > 0 ? Math.max(2, share) : 0}%` }}
@@ -967,19 +1971,21 @@ export function DeveloperPortal({
               </div>
 
               {/* Top Storage Consumers */}
-              <div className="border border-[#1D2433] rounded-xl bg-[#0F131C] overflow-hidden">
-                <div className="p-5 border-b border-[#1D2433]">
-                  <h2 className="text-sm font-semibold text-white">Top Storage Consumers</h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Select any consumer row to inspect their Drive and Private Locker items
+              <div className="border border-slate-200 dark:border-[#1D2433] rounded-xl bg-white dark:bg-[#0F131C] overflow-hidden">
+                <div className="p-5 border-b border-slate-200 dark:border-[#1D2433]">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {t.adminTopConsumers}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {t.adminTopConsumersSub}
                   </p>
                 </div>
                 {topConsumers.length === 0 ? (
-                  <div className="p-10 text-center text-xs text-slate-400">
-                    No user accounts registered yet.
+                  <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                    {t.adminNoUsersTitle}
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#1D2433]">
+                  <div className="divide-y divide-slate-200 dark:divide-[#1D2433]">
                     {topConsumers.map((entry, index) => {
                       const pct =
                         maxUserBytes > 0
@@ -989,11 +1995,11 @@ export function DeveloperPortal({
                         <button
                           key={entry.user.uid}
                           type="button"
-                          onClick={() => handleSelectUser(entry.user.uid)}
-                          className="w-full px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-white/[0.03] transition-colors text-left cursor-pointer"
+                          onClick={() => handleOpenUserDrawer(entry.user.uid)}
+                          className="w-full px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors text-left cursor-pointer"
                         >
                           <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                            <span className="w-6 text-xs font-mono tabular-nums text-slate-500 shrink-0">
+                            <span className="w-6 text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0">
                               #{index + 1}
                             </span>
                             <UserAvatar
@@ -1004,25 +2010,25 @@ export function DeveloperPortal({
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-3">
-                                <span className="text-xs font-semibold text-white truncate">
+                                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                                   @{entry.user.username || 'unnamed'}
-                                  <span className="ml-2 font-mono font-normal text-slate-400 hidden sm:inline">
+                                  <span className="ml-2 font-mono font-normal text-slate-500 dark:text-slate-400 hidden sm:inline">
                                     {entry.user.email}
                                   </span>
                                 </span>
-                                <span className="text-xs font-mono tabular-nums font-semibold text-violet-300 shrink-0">
+                                <span className="text-xs font-mono tabular-nums font-semibold text-violet-700 dark:text-violet-300 shrink-0">
                                   {entry.storageLabel}
                                 </span>
                               </div>
-                              <div className="mt-2 h-1.5 w-full rounded-full bg-[#090B10] overflow-hidden">
+                              <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 dark:bg-[#090B10] overflow-hidden">
                                 <div
-                                  className="h-full bg-[#8B5CF6]"
+                                  className="h-full bg-[#7C3AED]"
                                   style={{ width: `${entry.totalBytes > 0 ? Math.max(2, pct) : 0}%` }}
                                 />
                               </div>
                             </div>
                           </div>
-                          <ArrowUpRight className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                          <ArrowUpRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
                         </button>
                       );
                     })}
@@ -1030,56 +2036,301 @@ export function DeveloperPortal({
                 )}
               </div>
             </section>
-          ) : activeTab === 'files' ? (
-            /* Platform-Wide All Files Audit View */
-            <section data-testid="admin-all-files-audit" className="space-y-4">
+          ) : activeTab === 'activity' ? (
+            /* Tab 3: Live Platform Activity Feed */
+            <section data-testid="admin-activity-feed" className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-bold text-white tracking-tight">All Files Audit</h1>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Platform-wide file inventory across Standard Drive, Private Locker, and Trash.
+                  <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+                    {t.adminActivityTitle}
+                  </h1>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {t.adminActivitySubtitle}
                   </p>
+                </div>
+
+                <div
+                  role="tablist"
+                  aria-label={t.adminActivityTitle}
+                  className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#0F131C] self-start sm:self-auto"
+                >
+                  {(
+                    [
+                      { id: 'all' as const, label: t.adminActivityFilterAll },
+                      { id: 'uploads' as const, label: t.adminActivityFilterUploads },
+                      { id: 'users' as const, label: t.adminActivityFilterUsers },
+                      { id: 'locker' as const, label: t.adminActivityFilterLocker },
+                      { id: 'moderation' as const, label: t.adminActivityFilterModeration },
+                    ]
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activityFilter === tab.id}
+                      onClick={() => setActivityFilter(tab.id)}
+                      className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                        activityFilter === tab.id
+                          ? 'bg-[#7C3AED] text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div className="border border-[#1D2433] rounded-xl bg-[#0F131C] overflow-hidden">
-                <div className="p-4 sm:px-5 border-b border-[#1D2433] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div className="relative flex-1 sm:max-w-xs">
-                    <Search
-                      className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      value={auditSearch}
-                      onChange={(e) => setAuditSearch(e.target.value)}
-                      placeholder="Search file name, owner, email..."
-                      aria-label="Search all platform files"
-                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#232B3D] bg-[#090B10] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
-                    />
+              <div className="border border-slate-200 dark:border-[#1D2433] rounded-xl bg-white dark:bg-[#0F131C] overflow-hidden">
+                {filteredActivity.length === 0 ? (
+                  <div className="p-10 text-center space-y-2">
+                    <Activity className="w-7 h-7 text-slate-400 mx-auto" />
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {t.adminActivityEmpty}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200 dark:divide-[#1D2433]">
+                    {filteredActivity.map((event) => {
+                      const meta = activityMeta(event.kind);
+                      const EventIcon = meta.icon;
+                      return (
+                        <div
+                          key={event.id}
+                          className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#141925] border border-slate-200 dark:border-[#232B3D] flex items-center justify-center shrink-0">
+                              <EventIcon className={`w-4 h-4 ${meta.tone}`} aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenUserDrawer(event.actorUid)}
+                                  className="font-semibold text-slate-900 dark:text-white hover:text-violet-700 dark:hover:text-violet-300 cursor-pointer"
+                                >
+                                  @{event.actorUsername}
+                                </button>
+                                <span aria-hidden="true" className="text-slate-400">·</span>
+                                <span className={`font-medium ${meta.tone}`}>{meta.label}</span>
+                                {event.file && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-400">·</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onPreviewFile(event.file!)}
+                                      className="font-mono text-violet-700 dark:text-violet-300 hover:underline truncate max-w-[220px] sm:max-w-[320px] cursor-pointer"
+                                    >
+                                      {event.file.name}
+                                    </button>
+                                  </>
+                                )}
+                                {event.folderName && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-400">·</span>
+                                    <span className="font-mono text-slate-700 dark:text-slate-300 truncate max-w-[200px]">
+                                      {event.folderName}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
+                                {event.actorEmail}
+                                {typeof event.sizeBytes === 'number' && event.sizeBytes > 0
+                                  ? ` · ${formatFileSize(event.sizeBytes)}`
+                                  : ''}
+                                {' · '}
+                                {formatShortDate(event.timestampMs)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenUserDrawer(event.actorUid)}
+                            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] hover:bg-slate-100 dark:hover:bg-[#1C2333] text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            <span>{t.adminInspectBtn}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </section>
+          ) : activeTab === 'files' ? (
+            /* Tab 4: Platform-Wide All Files Audit & Cleanup */
+            <section data-testid="admin-all-files-audit" className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                <div>
+                  <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+                    {t.adminAuditTitle}
+                  </h1>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {t.adminAuditSubtitle}
+                  </p>
+                </div>
+
+                {onDeleteFiles && (
+                  <button
+                    type="button"
+                    data-testid="admin-clean-trash-btn"
+                    disabled={trashSummary.count === 0}
+                    onClick={() => {
+                      setDeleteActionError(null);
+                      setDeleteConfirmTarget({
+                        files: trashSummary.trashedFiles,
+                        isTrashPurge: true,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-xs font-semibold text-red-700 dark:text-red-300 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 self-start sm:self-auto"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {t.adminCleanTrashBtn}
+                      {trashSummary.count > 0
+                        ? ` (${trashSummary.count} · ${trashSummary.totalSizeLabel})`
+                        : ''}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {/* Bulk File Actions Bar */}
+              {(onDeleteFiles || onRestoreFiles) && selectedAuditedFiles.length > 0 && (
+                <div className="rounded-xl border border-violet-300 dark:border-violet-500/40 bg-violet-50 dark:bg-[#17122B] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-violet-950 dark:text-violet-100 font-mono tabular-nums">
+                    {pluralizeFiles(selectedAuditedFiles.length)} ·{' '}
+                    {formatFileSize(
+                      selectedAuditedFiles.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
+                    )}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onRestoreFiles && selectedRestorableFiles.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="admin-bulk-restore-files"
+                        onClick={() => {
+                          setRestoreActionError(null);
+                          setRestoreConfirmTarget(selectedRestorableFiles);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {t.adminRestoreSelectedBtn} ({selectedRestorableFiles.length})
+                        </span>
+                      </button>
+                    )}
+                    {onDeleteFiles && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteActionError(null);
+                          setDeleteConfirmTarget({
+                            files: selectedAuditedFiles,
+                            isTrashPurge: false,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t.adminDeleteSelectedBtn}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFileIds(new Set())}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#2C354A] bg-white dark:bg-[#10141D] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
+                    >
+                      {t.adminClearSelection}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="border border-slate-200 dark:border-[#1D2433] rounded-xl bg-white dark:bg-[#0F131C] overflow-hidden">
+                <div className="p-4 sm:px-5 border-b border-slate-200 dark:border-[#1D2433] flex flex-col gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="relative flex-1 sm:max-w-xs">
+                      <Search
+                        className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={auditSearch}
+                        onChange={(e) => setAuditSearch(e.target.value)}
+                        placeholder={t.adminAuditSearchPlaceholder}
+                        aria-label="Search all platform files"
+                        className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#090B10] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                      />
+                    </div>
+
+                    <select
+                      aria-label="Filter files by scope or type"
+                      value={auditScope}
+                      onChange={(e) => setAuditScope(e.target.value as AuditScopeFilter)}
+                      className="px-3 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#090B10] text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+                    >
+                      <option value="all">{t.adminScopeAll}</option>
+                      <option value="drive">{t.adminScopeDrive}</option>
+                      <option value="locker">{t.adminScopeLocker}</option>
+                      <option value="trash">
+                        {t.adminScopeTrash}
+                        {trashSummary.count > 0 ? ` (${trashSummary.count})` : ''}
+                      </option>
+                      <option value="image">{t.adminScopePhotos}</option>
+                      <option value="video">{t.adminScopeVideos}</option>
+                      <option value="document">{t.adminScopeDocuments}</option>
+                    </select>
                   </div>
 
-                  <select
-                    aria-label="Filter files by scope or type"
-                    value={auditScope}
-                    onChange={(e) => setAuditScope(e.target.value as AuditScopeFilter)}
-                    className="px-3 py-2 rounded-lg border border-[#232B3D] bg-[#090B10] text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
-                  >
-                    <option value="all">Scope: All Files</option>
-                    <option value="drive">Standard Drive</option>
-                    <option value="locker">Private Locker</option>
-                    <option value="trash">Trash</option>
-                    <option value="image">Photos Only</option>
-                    <option value="video">Videos Only</option>
-                    <option value="document">Documents Only</option>
-                  </select>
+                  {auditScope === 'trash' && (
+                    <div
+                      role="tablist"
+                      aria-label={t.adminScopeTrash}
+                      className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#090B10] self-start"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={trashSubFilter === 'all'}
+                        data-testid="admin-trash-sub-all"
+                        onClick={() => setTrashSubFilter('all')}
+                        className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap font-mono tabular-nums ${
+                          trashSubFilter === 'all'
+                            ? 'bg-[#7C3AED] text-white'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {t.adminTrashSubAll} ({trashSummary.count})
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={trashSubFilter === 'purged'}
+                        data-testid="admin-trash-sub-purged"
+                        onClick={() => setTrashSubFilter('purged')}
+                        className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap font-mono tabular-nums ${
+                          trashSubFilter === 'purged'
+                            ? 'bg-red-600 text-white'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {t.adminTrashSubUserPurged} ({trashSummary.userPurgedCount})
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {auditedFiles.length === 0 ? (
                   <div className="p-10 text-center space-y-3">
-                    <Files className="w-8 h-8 text-slate-500 mx-auto" />
-                    <p className="text-sm font-semibold text-slate-200">
-                      {files.length === 0 ? 'No files uploaded platform-wide yet' : 'No files match this filter'}
+                    <Files className="w-8 h-8 text-slate-400 mx-auto" />
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      {files.length === 0 ? t.adminNoFilesAudit : t.adminNoFilesMatchAudit}
                     </p>
                     {(auditSearch || auditScope !== 'all') && (
                       <button
@@ -1088,9 +2339,9 @@ export function DeveloperPortal({
                           setAuditSearch('');
                           setAuditScope('all');
                         }}
-                        className="px-4 py-2 rounded-lg border border-[#232B3D] bg-[#151A26] hover:bg-[#1C2333] text-xs font-semibold text-slate-200 cursor-pointer"
+                        className="px-4 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100 dark:bg-[#151A26] hover:bg-slate-200 dark:hover:bg-[#1C2333] text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
                       >
-                        Reset Filters
+                        {t.adminResetFilters}
                       </button>
                     )}
                   </div>
@@ -1098,37 +2349,62 @@ export function DeveloperPortal({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-[#1D2433] bg-[#0C0F16] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                          <th className="py-3 px-4">File</th>
-                          <th className="py-3 px-4">Owner</th>
-                          <th className="py-3 px-4">Location</th>
-                          <th className="py-3 px-4 text-right">Size</th>
-                          <th className="py-3 px-4 text-right">Updated</th>
-                          <th className="py-3 px-4 text-right">Actions</th>
+                        <tr className="border-b border-slate-200 dark:border-[#1D2433] bg-slate-50 dark:bg-[#0C0F16] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          {onDeleteFiles && (
+                            <th className="py-3 pl-4 pr-2 w-10">
+                              <input
+                                type="checkbox"
+                                checked={allAuditedFilesSelected}
+                                onChange={toggleAllAuditedFiles}
+                                aria-label={t.adminSelectAll}
+                                className="w-4 h-4 rounded accent-[#7C3AED] cursor-pointer"
+                              />
+                            </th>
+                          )}
+                          <th className="py-3 px-4">{t.adminColFile}</th>
+                          <th className="py-3 px-4">{t.adminColOwner}</th>
+                          <th className="py-3 px-4">{t.adminColLocation}</th>
+                          <th className="py-3 px-4 text-right">{t.adminColSize}</th>
+                          <th className="py-3 px-4 text-right">{t.adminColUpdated}</th>
+                          <th className="py-3 px-4 text-right">{t.adminColActions}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#1D2433] text-xs">
+                      <tbody className="divide-y divide-slate-200 dark:divide-[#1D2433] text-xs">
                         {auditedFiles.map((file) => {
                           const owner = usersById.get(file.ownerId);
                           const downloadUrl = getFileDownloadUrl(file);
+                          const isChecked = selectedFileIds.has(file.id);
                           return (
                             <tr
                               key={file.id}
                               data-testid={`audit-file-row-${file.id}`}
-                              className="hover:bg-white/[0.03] transition-colors"
+                              className={`hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors ${
+                                isChecked ? 'bg-violet-50/70 dark:bg-[#7C3AED]/10' : ''
+                              }`}
                             >
+                              {onDeleteFiles && (
+                                <td className="py-3 pl-4 pr-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleFileRowSelection(file.id)}
+                                    aria-label={file.name}
+                                    className="w-4 h-4 rounded accent-[#7C3AED] cursor-pointer"
+                                  />
+                                </td>
+                              )}
                               <td className="py-3 px-4">
                                 <button
                                   type="button"
                                   onClick={() => onPreviewFile(file)}
                                   className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                                 >
-                                  <FileThumbnailBox file={file} size="sm" />
+                                  <FileThumbnailBox file={file} />
                                   <div className="min-w-0">
-                                    <p className="font-semibold text-white truncate max-w-[220px] sm:max-w-[300px]">
+                                    <p className="font-semibold text-slate-900 dark:text-white truncate max-w-[200px] sm:max-w-[280px]">
                                       {file.name}
                                     </p>
-                                    <p className="text-[11px] font-mono text-slate-400 truncate max-w-[220px]">
+                                    <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[200px]">
                                       {file.category} · {file.mimeType || 'binary'}
                                     </p>
                                   </div>
@@ -1139,8 +2415,8 @@ export function DeveloperPortal({
                                   <button
                                     type="button"
                                     data-testid={`audit-owner-link-${file.id}`}
-                                    onClick={() => handleSelectUser(owner.uid)}
-                                    className="inline-flex items-center gap-2.5 text-left hover:text-violet-300 transition-colors cursor-pointer max-w-[230px]"
+                                    onClick={() => handleOpenUserDrawer(owner.uid)}
+                                    className="inline-flex items-center gap-2.5 text-left hover:text-violet-700 dark:hover:text-violet-300 transition-colors cursor-pointer max-w-[220px]"
                                   >
                                     <UserAvatar
                                       photoURL={owner.photoURL}
@@ -1149,53 +2425,95 @@ export function DeveloperPortal({
                                       size="xs"
                                     />
                                     <div className="min-w-0">
-                                      <span className="font-semibold text-violet-300 block truncate">
+                                      <span className="font-semibold text-violet-700 dark:text-violet-300 block truncate">
                                         @{owner.username || 'unnamed'}
                                       </span>
-                                      <span className="text-[11px] font-mono text-slate-400 block truncate max-w-[180px]">
+                                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 block truncate max-w-[170px]">
                                         {owner.email}
                                       </span>
                                     </div>
                                   </button>
                                 ) : (
-                                  <span className="font-mono text-slate-400">{file.ownerId}</span>
+                                  <span className="font-mono text-slate-500 dark:text-slate-400">{file.ownerId}</span>
                                 )}
                               </td>
-                              <td className="py-3 px-4 font-mono text-slate-300 whitespace-nowrap">
-                                {file.isTrashed ? (
-                                  <span className="text-red-400">Trash</span>
+                              <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                {isUserPurgedFile(file) ? (
+                                  <div className="inline-flex flex-col items-start gap-1">
+                                    <span
+                                      data-testid={`audit-user-purged-${file.id}`}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-[11px] font-semibold"
+                                    >
+                                      <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                      <span>{t.adminUserPurgedBadge}</span>
+                                    </span>
+                                  </div>
+                                ) : isAdminTrashFile(file) ? (
+                                  <span className="text-red-600 dark:text-red-400">{t.adminTrashLabel}</span>
                                 ) : file.isLocked ? (
-                                  <span className="text-amber-400">Private Locker</span>
+                                  <span className="text-amber-600 dark:text-amber-400">{t.adminLockerLabel}</span>
                                 ) : (
-                                  <span>Standard Drive</span>
+                                  <span>{t.adminDriveLabel}</span>
                                 )}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono tabular-nums text-violet-300 whitespace-nowrap">
+                              <td className="py-3 px-4 text-right font-mono tabular-nums text-violet-700 dark:text-violet-300 whitespace-nowrap">
                                 {formatFileSize(file.sizeBytes)}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                              <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
                                 {formatShortDate(file.updatedAtMs)}
                               </td>
                               <td className="py-3 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-2">
+                                <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => onPreviewFile(file)}
-                                    aria-label={`Preview ${file.name}`}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#232B3D] bg-[#141925] hover:bg-[#1C2333] text-slate-200 font-medium cursor-pointer"
+                                    aria-label={`${t.preview} ${file.name}`}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] hover:bg-slate-100 dark:hover:bg-[#1C2333] text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
                                   >
                                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span className="hidden sm:inline">Preview</span>
+                                    <span className="hidden xl:inline">{t.preview}</span>
                                   </button>
                                   <a
                                     href={downloadUrl}
                                     download={file.name}
-                                    aria-label={`Download ${file.name}`}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#232B3D] bg-[#141925] hover:bg-[#1C2333] text-slate-200 font-medium"
+                                    aria-label={`${t.download} ${file.name}`}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] hover:bg-slate-100 dark:hover:bg-[#1C2333] text-slate-700 dark:text-slate-200 font-medium"
                                   >
                                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span className="hidden sm:inline">Download</span>
+                                    <span className="hidden xl:inline">{t.download}</span>
                                   </a>
+                                  {onRestoreFiles && isAdminTrashFile(file) && (
+                                    <button
+                                      type="button"
+                                      data-testid={`audit-restore-file-${file.id}`}
+                                      onClick={() => {
+                                        setRestoreActionError(null);
+                                        setRestoreConfirmTarget([file]);
+                                      }}
+                                      aria-label={`${t.adminRestoreToUserBtn} ${file.name}`}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-medium cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                                      <span className="hidden xl:inline">{t.adminRestoreToUserBtn}</span>
+                                    </button>
+                                  )}
+                                  {onDeleteFiles && (
+                                    <button
+                                      type="button"
+                                      data-testid={`audit-delete-file-${file.id}`}
+                                      onClick={() => {
+                                        setDeleteActionError(null);
+                                        setDeleteConfirmTarget({
+                                          files: [file],
+                                          isTrashPurge: false,
+                                        });
+                                      }}
+                                      aria-label={`${t.deleteForever} ${file.name}`}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-700 dark:text-red-300 font-medium cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -1208,14 +2526,15 @@ export function DeveloperPortal({
               </div>
             </section>
           ) : (
-            /* Default View: Registered Users Directory */
+            /* Tab 1 (Default): Registered Users Directory + Bulk Actions + Quick Drawer */
             <section className="space-y-4">
-              {/* Crisp Page Title Row + Primary Utility CTA */}
               <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-bold text-white tracking-tight">Registered Users</h1>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Inspect Drive folders, Private Locker items, or manage account access across all users.
+                  <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+                    {t.adminUsersTitle}
+                  </h1>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {t.adminUsersSubtitle}
                   </p>
                 </div>
 
@@ -1223,26 +2542,80 @@ export function DeveloperPortal({
                   type="button"
                   data-testid="admin-export-csv"
                   disabled={filteredDirectory.length === 0}
-                  onClick={handleExportCsv}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#232B3D] bg-[#121620] hover:bg-[#191F2E] text-xs font-semibold text-slate-200 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 self-start sm:self-auto"
+                  onClick={() => handleExportCsv(filteredDirectory)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#121620] hover:bg-slate-100 dark:hover:bg-[#191F2E] text-xs font-semibold text-slate-800 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 self-start sm:self-auto"
                 >
                   {csvExported ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-                      <span className="text-emerald-300">Exported CSV</span>
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      <span className="text-emerald-700 dark:text-emerald-300">{t.adminExportedCsv}</span>
                     </>
                   ) : (
                     <>
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Export CSV</span>
+                      <span>{t.adminExportCsv}</span>
                     </>
                   )}
                 </button>
               </div>
 
-              <div className="border border-[#1D2433] rounded-xl bg-[#0F131C] overflow-hidden">
-                {/* Single-line Desktop Toolbar */}
-                <div className="p-4 sm:px-5 border-b border-[#1D2433] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              {/* Bulk User Action Bar */}
+              {selectedUserIds.size > 0 && (
+                <div
+                  data-testid="admin-bulk-bar"
+                  className="rounded-xl border border-violet-300 dark:border-violet-500/40 bg-violet-50 dark:bg-[#17122B] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <span className="text-xs font-semibold text-violet-950 dark:text-violet-100 font-mono tabular-nums">
+                    {selectedUserIds.size} {lang === 'bn' ? 'টি অ্যাকাউন্ট বাছাই করা' : 'selected'}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={bulkBanTargets.length === 0}
+                      onClick={() => {
+                        setBanActionError(null);
+                        setBanConfirmTarget({ users: bulkBanTargets, nextBanned: true });
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-red-300 dark:border-red-500/35 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                    >
+                      {t.adminBulkBan} ({bulkBanTargets.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkUnbanTargets.length === 0}
+                      onClick={() => {
+                        setBanActionError(null);
+                        setBanConfirmTarget({ users: bulkUnbanTargets, nextBanned: false });
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-500/35 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                    >
+                      {t.adminBulkUnban} ({bulkUnbanTargets.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleExportCsv(
+                          userSummaries.filter((s) => selectedUserIds.has(s.user.uid))
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#2C354A] bg-white dark:bg-[#10141D] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
+                    >
+                      {t.adminBulkExport}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUserIds(new Set())}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                    >
+                      {t.adminClearSelection}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="border border-slate-200 dark:border-[#1D2433] rounded-xl bg-white dark:bg-[#0F131C] overflow-hidden">
+                {/* Directory Toolbar */}
+                <div className="p-4 sm:px-5 border-b border-slate-200 dark:border-[#1D2433] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                   <div className="relative w-full lg:w-80">
                     <Search
                       className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -1252,9 +2625,9 @@ export function DeveloperPortal({
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search username, email, phone..."
+                      placeholder={t.adminSearchUsersPlaceholder}
                       aria-label="Search registered users"
-                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#232B3D] bg-[#090B10] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
+                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#090B10] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
                     />
                   </div>
 
@@ -1262,13 +2635,13 @@ export function DeveloperPortal({
                     <div
                       role="tablist"
                       aria-label="Filter users by account status"
-                      className="inline-flex items-center gap-1 p-1 rounded-lg border border-[#232B3D] bg-[#090B10]"
+                      className="inline-flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#090B10]"
                     >
                       {(
                         [
-                          { id: 'all', label: 'All' },
-                          { id: 'active', label: 'Active' },
-                          { id: 'banned', label: 'Banned' },
+                          { id: 'all', label: t.adminFilterAll },
+                          { id: 'active', label: t.adminFilterActive },
+                          { id: 'banned', label: t.adminFilterBanned },
                         ] as const
                       ).map((tab) => (
                         <button
@@ -1280,7 +2653,7 @@ export function DeveloperPortal({
                           className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                             statusFilter === tab.id
                               ? 'bg-[#7C3AED] text-white'
-                              : 'text-slate-400 hover:text-slate-100'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                           }`}
                         >
                           {tab.label}
@@ -1292,11 +2665,11 @@ export function DeveloperPortal({
                       aria-label="Sort users"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as AdminUserSort)}
-                      className="px-3 py-2 rounded-lg border border-[#232B3D] bg-[#090B10] text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
+                      className="px-3 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#090B10] text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:border-violet-500 cursor-pointer"
                     >
-                      <option value="storage_desc">Sort: Most Storage</option>
-                      <option value="newest">Sort: Newest Account</option>
-                      <option value="username_asc">Sort: Username A-Z</option>
+                      <option value="storage_desc">{t.adminSortMostStorage}</option>
+                      <option value="newest">{t.adminSortNewestAccount}</option>
+                      <option value="username_asc">{t.adminSortUsernameAz}</option>
                     </select>
                   </div>
                 </div>
@@ -1306,20 +2679,18 @@ export function DeveloperPortal({
                     {Array.from({ length: 4 }).map((_, idx) => (
                       <div
                         key={idx}
-                        className="h-12 rounded-lg bg-[#161B26] border border-[#1D2433] animate-pulse"
+                        className="h-12 rounded-lg bg-slate-100 dark:bg-[#161B26] border border-slate-200 dark:border-[#1D2433] animate-pulse"
                       />
                     ))}
                   </div>
                 ) : filteredDirectory.length === 0 ? (
                   <div className="p-10 text-center space-y-3">
-                    <Users className="w-8 h-8 text-slate-500 mx-auto" />
-                    <p className="text-sm font-semibold text-slate-200">
-                      {users.length === 0 ? 'No registered users found yet' : 'No users match this filter'}
+                    <Users className="w-8 h-8 text-slate-400 mx-auto" />
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      {users.length === 0 ? t.adminNoUsersTitle : t.adminNoUsersFilteredTitle}
                     </p>
-                    <p className="text-xs text-slate-400">
-                      {users.length === 0
-                        ? 'Accounts created with Google Sign-In will appear here.'
-                        : 'Clear search or switch status filter to view all accounts.'}
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {users.length === 0 ? t.adminNoUsersDesc : t.adminNoUsersFilteredDesc}
                     </p>
                     {(searchQuery || statusFilter !== 'all') && (
                       <button
@@ -1328,9 +2699,9 @@ export function DeveloperPortal({
                           setSearchQuery('');
                           setStatusFilter('all');
                         }}
-                        className="px-4 py-2 rounded-lg border border-[#232B3D] bg-[#151A26] hover:bg-[#1C2333] text-xs font-semibold text-slate-200 cursor-pointer"
+                        className="px-4 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100 dark:bg-[#151A26] hover:bg-slate-200 dark:hover:bg-[#1C2333] text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
                       >
-                        Reset Filters
+                        {t.adminResetFilters}
                       </button>
                     )}
                   </div>
@@ -1340,19 +2711,29 @@ export function DeveloperPortal({
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="border-b border-[#1D2433] bg-[#0C0F16] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                            <th className="py-3 px-4">Account</th>
-                            <th className="py-3 px-4">Contact</th>
-                            <th className="py-3 px-4 text-right">Files / Folders</th>
-                            <th className="py-3 px-4 text-right">Storage Used</th>
-                            <th className="py-3 px-4">Status</th>
-                            <th className="py-3 px-4 text-right">Actions</th>
+                          <tr className="border-b border-slate-200 dark:border-[#1D2433] bg-slate-50 dark:bg-[#0C0F16] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            <th className="py-3 pl-4 pr-2 w-10">
+                              <input
+                                type="checkbox"
+                                checked={allVisibleUsersSelected}
+                                onChange={toggleAllVisibleUsers}
+                                aria-label={t.adminSelectAll}
+                                className="w-4 h-4 rounded accent-[#7C3AED] cursor-pointer"
+                              />
+                            </th>
+                            <th className="py-3 px-4">{t.adminColAccount}</th>
+                            <th className="py-3 px-4">{t.adminColContact}</th>
+                            <th className="py-3 px-4 text-right">{t.adminColFilesFolders}</th>
+                            <th className="py-3 px-4 text-right">{t.adminColStorageUsed}</th>
+                            <th className="py-3 px-4">{t.adminColStatus}</th>
+                            <th className="py-3 px-4 text-right">{t.adminColActions}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#1D2433] text-xs">
+                        <tbody className="divide-y divide-slate-200 dark:divide-[#1D2433] text-xs">
                           {filteredDirectory.map((entry) => {
                             const isSelfAdmin = isDeveloperAdminEmail(entry.user.email);
                             const isBanned = Boolean(entry.user.isBanned);
+                            const isChecked = selectedUserIds.has(entry.user.uid);
                             const relativePct =
                               maxUserBytes > 0
                                 ? Math.round((entry.totalBytes / maxUserBytes) * 100)
@@ -1361,9 +2742,23 @@ export function DeveloperPortal({
                               <tr
                                 key={entry.user.uid}
                                 data-testid={`admin-user-row-${entry.user.uid}`}
-                                onClick={() => handleSelectUser(entry.user.uid)}
-                                className="hover:bg-white/[0.03] transition-colors cursor-pointer"
+                                onClick={() => handleOpenUserDrawer(entry.user.uid)}
+                                className={`hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors cursor-pointer ${
+                                  isChecked ? 'bg-violet-50/70 dark:bg-[#7C3AED]/10' : ''
+                                }`}
                               >
+                                <td
+                                  className="py-3.5 pl-4 pr-2"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleUserRowSelection(entry.user.uid)}
+                                    aria-label={entry.user.username || entry.user.email}
+                                    className="w-4 h-4 rounded accent-[#7C3AED] cursor-pointer"
+                                  />
+                                </td>
                                 <td className="py-3.5 px-4">
                                   <div className="flex items-center gap-3 min-w-0">
                                     <UserAvatar
@@ -1373,7 +2768,7 @@ export function DeveloperPortal({
                                       size="sm"
                                     />
                                     <div className="min-w-0">
-                                      <div className="font-semibold text-white truncate max-w-[180px]">
+                                      <div className="font-semibold text-slate-900 dark:text-white truncate max-w-[180px]">
                                         {entry.user.username || 'Unnamed User'}
                                       </div>
                                       <button
@@ -1381,14 +2776,16 @@ export function DeveloperPortal({
                                         data-testid={`copy-uid-${entry.user.uid}`}
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          void handleCopyUid(entry.user.uid);
+                                          void handleCopyText(entry.user.uid, entry.user.uid);
                                         }}
-                                        title="Copy UID"
-                                        className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 hover:text-violet-300 cursor-pointer"
+                                        title={t.copy}
+                                        className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 hover:text-violet-700 dark:hover:text-violet-300 cursor-pointer"
                                       >
                                         <span className="truncate max-w-[130px]">{entry.user.uid}</span>
                                         {copiedUid === entry.user.uid ? (
-                                          <span className="text-emerald-400 font-sans font-medium">Copied</span>
+                                          <span className="text-emerald-600 dark:text-emerald-400 font-sans font-medium">
+                                            {t.copied}
+                                          </span>
                                         ) : (
                                           <Copy className="w-3 h-3" aria-hidden="true" />
                                         )}
@@ -1397,35 +2794,33 @@ export function DeveloperPortal({
                                   </div>
                                 </td>
                                 <td className="py-3.5 px-4">
-                                  <div className="font-mono text-slate-200 truncate max-w-[230px]">
+                                  <div className="font-mono text-slate-800 dark:text-slate-200 truncate max-w-[230px]">
                                     {entry.user.email}
                                   </div>
-                                  <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                                     {entry.user.phone || '—'}
                                   </div>
                                 </td>
                                 <td className="py-3.5 px-4 text-right">
-                                  <div className="font-mono tabular-nums text-slate-200">
+                                  <div className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
                                     {entry.totalFiles} / {entry.totalFolders}
                                   </div>
                                   {entry.lockedFiles + entry.lockedFolders > 0 && (
-                                    <div className="text-[11px] font-mono tabular-nums text-amber-400">
-                                      {entry.lockedFiles + entry.lockedFolders} locked
+                                    <div className="text-[11px] font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                                      {entry.lockedFiles + entry.lockedFolders} {t.adminLockedShort}
                                     </div>
                                   )}
                                 </td>
                                 <td className="py-3.5 px-4 text-right">
                                   <div className="inline-flex flex-col items-end gap-1.5 min-w-[110px]">
-                                    <span className="font-mono tabular-nums font-semibold text-violet-300">
+                                    <span className="font-mono tabular-nums font-semibold text-violet-700 dark:text-violet-300">
                                       {entry.storageLabel}
                                     </span>
-                                    <div className="w-24 h-1 rounded-full bg-[#090B10] overflow-hidden">
+                                    <div className="w-24 h-1 rounded-full bg-slate-200 dark:bg-[#090B10] overflow-hidden">
                                       <div
-                                        className="h-full bg-[#8B5CF6]"
+                                        className="h-full bg-[#7C3AED]"
                                         style={{
-                                          width: `${
-                                            entry.totalBytes > 0 ? Math.max(6, relativePct) : 0
-                                          }%`,
+                                          width: `${entry.totalBytes > 0 ? Math.max(6, relativePct) : 0}%`,
                                         }}
                                       />
                                     </div>
@@ -1433,14 +2828,14 @@ export function DeveloperPortal({
                                 </td>
                                 <td className="py-3.5 px-4">
                                   {isBanned ? (
-                                    <span className="inline-flex items-center gap-1.5 font-semibold text-red-400">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-red-600 dark:text-red-400">
                                       <Ban className="w-3.5 h-3.5" aria-hidden="true" />
-                                      <span>Banned</span>
+                                      <span>{t.adminFilterBanned}</span>
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
                                       <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                      <span>Active</span>
+                                      <span>{t.adminFilterActive}</span>
                                     </span>
                                   )}
                                 </td>
@@ -1452,38 +2847,35 @@ export function DeveloperPortal({
                                     <button
                                       type="button"
                                       data-testid={`admin-inspect-user-${entry.user.uid}`}
-                                      onClick={() => handleSelectUser(entry.user.uid)}
-                                      className="px-3 py-1.5 rounded-lg border border-[#232B3D] bg-[#141925] hover:bg-[#1C2333] text-slate-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                                      onClick={() => handleInspectFullWorkspace(entry.user.uid)}
+                                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] hover:bg-slate-100 dark:hover:bg-[#1C2333] text-slate-800 dark:text-slate-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
                                     >
-                                      Inspect
+                                      {t.adminInspectBtn}
                                     </button>
                                     <button
                                       type="button"
                                       data-testid={`admin-ban-toggle-${entry.user.uid}`}
                                       disabled={isSelfAdmin}
-                                      title={
-                                        isSelfAdmin
-                                          ? 'Developer admin account cannot be banned'
-                                          : isBanned
-                                          ? 'Restore account access'
-                                          : 'Ban this user account'
-                                      }
                                       onClick={() => {
                                         setBanActionError(null);
                                         setBanConfirmTarget({
-                                          user: entry.user,
+                                          users: [entry.user],
                                           nextBanned: !isBanned,
                                         });
                                       }}
                                       className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                                         isSelfAdmin
-                                          ? 'border border-[#1D2433] bg-[#0B0E14] text-slate-500 cursor-not-allowed'
+                                          ? 'border border-slate-200 dark:border-[#1D2433] bg-slate-100 dark:bg-[#0B0E14] text-slate-400 dark:text-slate-500 cursor-not-allowed'
                                           : isBanned
-                                          ? 'border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 cursor-pointer'
-                                          : 'border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-red-300 cursor-pointer'
+                                          ? 'border border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 cursor-pointer'
+                                          : 'border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-700 dark:text-red-300 cursor-pointer'
                                       }`}
                                     >
-                                      {isSelfAdmin ? 'Admin' : isBanned ? 'Unban' : 'Ban'}
+                                      {isSelfAdmin
+                                        ? t.adminSelfBadge
+                                        : isBanned
+                                        ? t.adminUnbanBtn
+                                        : t.adminBanBtn}
                                     </button>
                                   </div>
                                 </td>
@@ -1495,10 +2887,11 @@ export function DeveloperPortal({
                     </div>
 
                     {/* Mobile Compact Rows */}
-                    <div className="md:hidden divide-y divide-[#1D2433]">
+                    <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1D2433]">
                       {filteredDirectory.map((entry) => {
                         const isSelfAdmin = isDeveloperAdminEmail(entry.user.email);
                         const isBanned = Boolean(entry.user.isBanned);
+                        const isChecked = selectedUserIds.has(entry.user.uid);
                         const relativePct =
                           maxUserBytes > 0
                             ? Math.round((entry.totalBytes / maxUserBytes) * 100)
@@ -1507,11 +2900,21 @@ export function DeveloperPortal({
                           <div
                             key={entry.user.uid}
                             data-testid={`admin-user-card-${entry.user.uid}`}
-                            onClick={() => handleSelectUser(entry.user.uid)}
-                            className="p-4 space-y-3 hover:bg-white/[0.03] transition-colors cursor-pointer"
+                            onClick={() => handleOpenUserDrawer(entry.user.uid)}
+                            className={`p-4 space-y-3 hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors cursor-pointer ${
+                              isChecked ? 'bg-violet-50/70 dark:bg-[#7C3AED]/10' : ''
+                            }`}
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="flex items-start gap-2.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={() => toggleUserRowSelection(entry.user.uid)}
+                                  aria-label={entry.user.username || entry.user.email}
+                                  className="mt-1 w-4 h-4 rounded accent-[#7C3AED] cursor-pointer shrink-0"
+                                />
                                 <UserAvatar
                                   photoURL={entry.user.photoURL}
                                   username={entry.user.username}
@@ -1520,30 +2923,30 @@ export function DeveloperPortal({
                                   className="mt-0.5"
                                 />
                                 <div className="min-w-0">
-                                  <p className="text-sm font-bold text-white truncate">
+                                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
                                     {entry.user.username || 'Unnamed User'}
                                   </p>
-                                  <p className="text-xs font-mono text-slate-300 truncate">
+                                  <p className="text-xs font-mono text-slate-600 dark:text-slate-300 truncate">
                                     {entry.user.email}
                                   </p>
-                                  <p className="text-xs font-mono tabular-nums text-slate-400 mt-0.5">
-                                    {entry.user.phone || 'No phone'}
+                                  <p className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
+                                    {entry.user.phone || '—'}
                                   </p>
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
-                                <p className="text-sm font-mono tabular-nums font-bold text-violet-300">
+                                <p className="text-sm font-mono tabular-nums font-bold text-violet-700 dark:text-violet-300">
                                   {entry.storageLabel}
                                 </p>
-                                <p className="text-[11px] font-mono tabular-nums text-slate-400">
-                                  {pluralize(entry.totalFiles, 'file')} · {pluralize(entry.totalFolders, 'folder')}
+                                <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                  {pluralizeFiles(entry.totalFiles)} · {pluralizeFolders(entry.totalFolders)}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="h-1 w-full rounded-full bg-[#090B10] overflow-hidden">
+                            <div className="h-1 w-full rounded-full bg-slate-200 dark:bg-[#090B10] overflow-hidden">
                               <div
-                                className="h-full bg-[#8B5CF6]"
+                                className="h-full bg-[#7C3AED]"
                                 style={{
                                   width: `${entry.totalBytes > 0 ? Math.max(5, relativePct) : 0}%`,
                                 }}
@@ -1555,24 +2958,24 @@ export function DeveloperPortal({
                               onClick={(e) => e.stopPropagation()}
                             >
                               {isBanned ? (
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-400">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400">
                                   <Ban className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Banned</span>
+                                  <span>{t.adminFilterBanned}</span>
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Active</span>
+                                  <span>{t.adminFilterActive}</span>
                                 </span>
                               )}
 
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => handleSelectUser(entry.user.uid)}
-                                  className="px-3 py-1.5 rounded-lg border border-[#232B3D] bg-[#141925] text-xs font-semibold text-slate-100 cursor-pointer"
+                                  onClick={() => handleInspectFullWorkspace(entry.user.uid)}
+                                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
                                 >
-                                  Inspect Data
+                                  {t.adminInspectDataBtn}
                                 </button>
                                 <button
                                   type="button"
@@ -1580,19 +2983,23 @@ export function DeveloperPortal({
                                   onClick={() => {
                                     setBanActionError(null);
                                     setBanConfirmTarget({
-                                      user: entry.user,
+                                      users: [entry.user],
                                       nextBanned: !isBanned,
                                     });
                                   }}
-                                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
                                     isSelfAdmin
-                                      ? 'border border-[#1D2433] bg-[#0B0E14] text-slate-500 cursor-not-allowed'
+                                      ? 'border border-slate-200 dark:border-[#1D2433] bg-slate-100 dark:bg-[#0B0E14] text-slate-400 dark:text-slate-500 cursor-not-allowed'
                                       : isBanned
-                                      ? 'border border-emerald-500/35 bg-emerald-500/10 text-emerald-300 cursor-pointer'
-                                      : 'border border-red-500/35 bg-red-500/10 text-red-300 cursor-pointer'
+                                      ? 'border border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 cursor-pointer'
+                                      : 'border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 cursor-pointer'
                                   }`}
                                 >
-                                  {isSelfAdmin ? 'Admin' : isBanned ? 'Unban' : 'Ban'}
+                                  {isSelfAdmin
+                                    ? t.adminSelfBadge
+                                    : isBanned
+                                    ? t.adminUnbanBtn
+                                    : t.adminBanBtn}
                                 </button>
                               </div>
                             </div>
@@ -1608,74 +3015,321 @@ export function DeveloperPortal({
         </main>
       </div>
 
-      {/* Ban / Unban Confirmation Modal */}
-      {banConfirmTarget && (
+      {/* Quick User Slide-Over Drawer */}
+      {drawerSummary && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-40 flex justify-end"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="admin-ban-modal-title"
+          aria-label={t.adminDrawerTitle}
+          data-testid="admin-user-drawer"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-[#232B3D] bg-[#0F131C] p-6 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <ShieldAlert
-                className={`w-5 h-5 ${
-                  banConfirmTarget.nextBanned ? 'text-red-400' : 'text-emerald-400'
-                }`}
-                aria-hidden="true"
-              />
-              <h3 id="admin-ban-modal-title" className="text-base font-bold text-white">
-                {banConfirmTarget.nextBanned
-                  ? `Ban @${banConfirmTarget.user.username}?`
-                  : `Unban @${banConfirmTarget.user.username}?`}
-              </h3>
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
+            onClick={() => setDrawerUserId('')}
+          />
+          <aside className="relative z-10 w-full max-w-md h-full bg-white dark:bg-[#0F131C] border-l border-slate-200 dark:border-[#1D2433] shadow-2xl flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-[#1D2433] flex items-center justify-between gap-3">
+              <p className="text-sm font-bold text-slate-900 dark:text-white">{t.adminDrawerTitle}</p>
+              <button
+                type="button"
+                onClick={() => setDrawerUserId('')}
+                aria-label={t.close}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#191F2E] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {banConfirmTarget.nextBanned
-                ? `Suspending ${banConfirmTarget.user.email} immediately locks their Drive workspace and displays an Account Suspended notice with Helpline access.`
-                : `Unbanning ${banConfirmTarget.user.email} immediately restores their full Flash Cloud access.`}
-            </p>
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+              {/* Profile Header */}
+              <div className="flex items-start gap-3.5">
+                <UserAvatar
+                  photoURL={drawerSummary.user.photoURL}
+                  username={drawerSummary.user.username}
+                  email={drawerSummary.user.email}
+                  size="lg"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                      @{drawerSummary.user.username || 'user'}
+                    </h3>
+                    {drawerSummary.user.isBanned ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-red-600 dark:text-red-400 shrink-0">
+                        <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t.adminFilterBanned}</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t.adminFilterActive}</span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-mono text-slate-600 dark:text-slate-300 truncate">
+                    {drawerSummary.user.email}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    {drawerSummary.user.phone && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="w-3 h-3" aria-hidden="true" />
+                        <span>{drawerSummary.user.phone}</span>
+                      </span>
+                    )}
+                    <span>
+                      {t.adminDrawerJoinedOn}{' '}
+                      {formatShortDate(
+                        drawerSummary.user.createdAtMs ||
+                          drawerSummary.user.updatedAtMs ||
+                          Date.now()
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </div>
 
-            {banActionError && (
-              <p
-                role="alert"
-                className="rounded-lg border border-red-500/35 bg-red-950/50 px-3 py-2 text-xs text-red-200"
-              >
-                {banActionError}
-              </p>
-            )}
+              {/* Quick Actions */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleInspectFullWorkspace(drawerSummary.user.uid)}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.adminDrawerOpenWorkspace}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeveloperAdminEmail(drawerSummary.user.email)}
+                  onClick={() => {
+                    setBanActionError(null);
+                    setBanConfirmTarget({
+                      users: [drawerSummary.user],
+                      nextBanned: !drawerSummary.user.isBanned,
+                    });
+                  }}
+                  className={`px-3.5 py-2 rounded-lg font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${
+                    drawerSummary.user.isBanned
+                      ? 'border border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                      : 'border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300'
+                  }`}
+                >
+                  {isDeveloperAdminEmail(drawerSummary.user.email)
+                    ? t.adminSelfBadge
+                    : drawerSummary.user.isBanned
+                    ? t.adminUnbanBtn
+                    : t.adminBanBtn}
+                </button>
+              </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+              {/* Storage Breakdown */}
+              <div className="pt-4 border-t border-slate-200 dark:border-[#1D2433] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {t.adminDrawerStorageSplit}
+                  </span>
+                  <span className="font-mono tabular-nums font-semibold text-violet-700 dark:text-violet-300">
+                    {drawerSummary.storageLabel}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#090B10] border border-slate-200 dark:border-[#1D2433]">
+                    <p className="text-[10px] text-slate-500">{t.adminDriveLabel}</p>
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {drawerFileCounts.drive}
+                    </p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#090B10] border border-slate-200 dark:border-[#1D2433]">
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400">{t.adminLockerLabel}</p>
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {drawerFileCounts.locker}
+                    </p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#090B10] border border-slate-200 dark:border-[#1D2433]">
+                    <p className="text-[10px] text-red-600 dark:text-red-400">{t.adminTrashLabel}</p>
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {drawerFileCounts.trash}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Recent Files */}
+              <div className="pt-4 border-t border-slate-200 dark:border-[#1D2433] space-y-2.5">
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  {t.adminDrawerRecentFiles}
+                </p>
+                {drawerRecentFiles.length === 0 ? (
+                  <p className="text-slate-500 dark:text-slate-400 py-4">{t.adminDrawerNoFiles}</p>
+                ) : (
+                  <div className="divide-y divide-slate-200 dark:divide-[#1D2433] border border-slate-200 dark:border-[#1D2433] rounded-xl overflow-hidden">
+                    {drawerRecentFiles.map((file) => (
+                      <div
+                        key={file.id}
+                        className="px-3 py-2.5 flex items-center justify-between gap-2.5 bg-white dark:bg-[#0C0F16]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onPreviewFile(file)}
+                          className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer flex-1"
+                        >
+                          <FileThumbnailBox file={file} />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <p className="font-medium text-slate-900 dark:text-white truncate">
+                                {file.name}
+                              </p>
+                              {isUserPurgedFile(file) && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-[9px] font-semibold shrink-0">
+                                  {t.adminUserPurgedBadge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                              {formatFileSize(file.sizeBytes)} · {formatShortDate(file.updatedAtMs)}
+                            </p>
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onPreviewFile(file)}
+                            aria-label={t.preview}
+                            className="p-1.5 rounded-md text-slate-500 hover:text-violet-700 dark:hover:text-violet-300 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          {onRestoreFiles && isAdminTrashFile(file) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRestoreActionError(null);
+                                setRestoreConfirmTarget([file]);
+                              }}
+                              aria-label={t.adminRestoreToUserBtn}
+                              title={t.adminRestoreToUserBtn}
+                              className="p-1.5 rounded-md text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {onDeleteFiles && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteActionError(null);
+                                setDeleteConfirmTarget({ files: [file], isTrashPurge: false });
+                              }}
+                              aria-label={t.deleteForever}
+                              className="p-1.5 rounded-md text-slate-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Ctrl+K Command Palette */}
+      {commandOpen && (
+        <div
+          data-testid="admin-command-palette"
+          className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/60 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.adminCmdTitle}
+          onClick={() => setCommandOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#0F131C] shadow-2xl overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-[#1D2433] flex items-center gap-2.5">
+              <Search className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+              <input
+                ref={commandInputRef}
+                type="text"
+                value={commandQuery}
+                onChange={(e) => {
+                  setCommandQuery(e.target.value);
+                  setCommandCursor(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setCommandCursor((curr) =>
+                      commandEntries.length ? (curr + 1) % commandEntries.length : 0
+                    );
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setCommandCursor((curr) =>
+                      commandEntries.length
+                        ? (curr - 1 + commandEntries.length) % commandEntries.length
+                        : 0
+                    );
+                  } else if (e.key === 'Enter' && commandEntries[commandCursor]) {
+                    e.preventDefault();
+                    commandEntries[commandCursor].run();
+                    setCommandOpen(false);
+                  }
+                }}
+                placeholder={t.adminCommandPlaceholder}
+                className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+              />
               <button
                 type="button"
-                disabled={banBusy}
-                onClick={() => setBanConfirmTarget(null)}
-                className="px-4 py-2 rounded-lg border border-[#232B3D] bg-[#151A26] text-xs font-semibold text-slate-200 hover:bg-[#1C2333] cursor-pointer disabled:opacity-50"
+                onClick={() => setCommandOpen(false)}
+                className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-slate-200 dark:border-[#2B3448] text-slate-500 cursor-pointer"
               >
-                Cancel
+                ESC
               </button>
-              <button
-                type="button"
-                data-testid="confirm-ban-action"
-                disabled={banBusy}
-                onClick={() => void handleConfirmBan()}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
-                  banConfirmTarget.nextBanned
-                    ? 'bg-red-600 hover:bg-red-500'
-                    : 'bg-emerald-600 hover:bg-emerald-500'
-                }`}
-              >
-                {banBusy
-                  ? 'Updating...'
-                  : banConfirmTarget.nextBanned
-                  ? 'Confirm Ban'
-                  : 'Confirm Unban'}
-              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-[#19202E]">
+              {commandEntries.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  {t.adminCmdEmpty}
+                </div>
+              ) : (
+                commandEntries.map((entry, idx) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onMouseEnter={() => setCommandCursor(idx)}
+                    onClick={() => {
+                      entry.run();
+                      setCommandOpen(false);
+                    }}
+                    className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left text-xs transition-colors cursor-pointer ${
+                      idx === commandCursor
+                        ? 'bg-violet-50 dark:bg-[#171D2B] text-violet-950 dark:text-white'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold truncate">{entry.title}</p>
+                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                        {entry.section} · {entry.subtitle}
+                      </p>
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                  </button>
+                ))
+              )}
             </div>
           </div>
         </div>
       )}
+
+      {actionConfirmModals}
     </div>
   );
 }

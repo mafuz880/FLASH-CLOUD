@@ -72,6 +72,8 @@ export interface CloudFile {
   isFavorite: boolean;
   isTrashed: boolean;
   trashedAt: string;
+  userDeleted?: boolean;
+  userDeletedAt?: string;
   isLocked?: boolean;
   createdAtMs: number;
   updatedAtMs: number;

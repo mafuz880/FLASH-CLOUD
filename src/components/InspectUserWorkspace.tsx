@@ -21,6 +21,7 @@ import {
   resolveRecentItems,
   type RecentItemRef,
 } from '../utils/cloudLogic';
+import { useLanguage } from '../i18n/LanguageContext';
 import { CornerUploadWave } from './BrandMark';
 import { FileCard } from './FileCard';
 import { FilterDropdown } from './FilterDropdown';
@@ -33,6 +34,8 @@ interface InspectUserWorkspaceProps {
   folders: CloudFolder[];
   files: CloudFile[];
   onPreviewFile: (file: CloudFile) => void;
+  onRestoreFile?: (file: CloudFile) => void;
+  onDeleteFile?: (file: CloudFile) => void;
   onExitInspect: () => void;
 }
 
@@ -43,8 +46,11 @@ export function InspectUserWorkspace({
   folders,
   files,
   onPreviewFile,
+  onRestoreFile,
+  onDeleteFile,
   onExitInspect,
 }: InspectUserWorkspaceProps) {
+  const { t } = useLanguage();
   const [activeSection, setActiveSection] = useState<NavSection>('gallery');
   const [activeFolderId, setActiveFolderId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -97,6 +103,7 @@ export function InspectUserWorkspace({
         galleryFilter,
         sortBy: sortOrder,
         lockerUnlocked: true,
+        includeUserDeleted: activeSection === 'trash',
         folders: userFolders,
         files: userFiles,
       }),
@@ -180,14 +187,14 @@ export function InspectUserWorkspace({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back</span>
+                  <span>{t.back}</span>
                 </button>
               )}
 
             {activeSection === 'locker' && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
                 <Lock className="w-3 h-3" />
-                <span>Private Vault Unlocked</span>
+                <span>{t.adminInspectVaultUnlocked}</span>
               </span>
             )}
 
@@ -199,9 +206,9 @@ export function InspectUserWorkspace({
               >
                 {(
                   [
-                    { id: 'all', label: 'All Media' },
-                    { id: 'image', label: 'Photos' },
-                    { id: 'video', label: 'Videos' },
+                    { id: 'all', label: t.allMedia },
+                    { id: 'image', label: t.photos },
+                    { id: 'video', label: t.videos },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -223,14 +230,19 @@ export function InspectUserWorkspace({
             )}
 
             {activeSection === 'trash' && (
-              <p className="text-xs text-slate-500 font-medium">
-                Inspecting deleted files and folders for @{user.username || 'user'}.
-              </p>
+              <div className="space-y-0.5">
+                <p className="text-xs text-slate-600 font-medium">
+                  {t.adminInspectTrashEmptyNotice} @{user.username || 'user'}.
+                </p>
+                <p className="text-[11px] text-red-600 font-medium">
+                  {t.adminInspectUserPurgedNotice}
+                </p>
+              </div>
             )}
 
             {searchQuery.trim() && (
               <p className="text-xs text-[#5423B8] font-semibold">
-                Showing results for &ldquo;{searchQuery.trim()}&rdquo;
+                &ldquo;{searchQuery.trim()}&rdquo;
               </p>
             )}
           </div>
@@ -261,25 +273,25 @@ export function InspectUserWorkspace({
               </div>
               <h2 className="text-base font-bold text-[#1E1B4B] mb-1.5">
                 {searchQuery.trim()
-                  ? 'No matching files found'
+                  ? t.emptySearchTitle
                   : activeSection === 'gallery'
-                  ? 'No photos or videos yet'
+                  ? t.emptyGalleryTitle
                   : activeSection === 'trash'
-                  ? 'Trash is empty'
+                  ? t.emptyTrashTitle
                   : activeSection === 'favourite'
-                  ? 'No favourites yet'
+                  ? t.emptyFavTitle
                   : activeSection === 'locker'
                   ? activeFolderId
-                    ? 'This locked folder is empty'
-                    : 'Private Locker is empty'
+                    ? t.emptyLockerFolderTitle
+                    : t.emptyLockerRootTitle
                   : activeFolderId
-                  ? 'This folder is empty'
-                  : 'No folders or files yet'}
+                  ? t.emptyFolderTitle
+                  : t.emptyRootTitle}
               </h2>
               <p className="text-xs text-slate-500 mb-5 leading-relaxed">
                 {searchQuery.trim()
-                  ? 'Try another keyword or clear your search filter.'
-                  : `Nothing stored in this section for @${user.username || 'user'}.`}
+                  ? t.emptySearchDesc
+                  : `@${user.username || 'user'}`}
               </p>
               <button
                 type="button"
@@ -288,7 +300,7 @@ export function InspectUserWorkspace({
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back to Admin</span>
+                <span>{t.adminBackToAdminBtn}</span>
               </button>
             </div>
           ) : (
@@ -327,6 +339,8 @@ export function InspectUserWorkspace({
                   onMoveToTrash={noop}
                   onRestore={noop}
                   onDeleteForever={noop}
+                  onAdminRestore={activeSection === 'trash' ? onRestoreFile : undefined}
+                  onAdminDeleteForever={activeSection === 'trash' ? onDeleteFile : undefined}
                 />
               ))}
             </div>

@@ -93,6 +93,8 @@ interface DbFileRow {
   is_favorite: boolean;
   is_trashed: boolean;
   trashed_at: string;
+  user_deleted?: boolean;
+  user_deleted_at?: string;
   is_locked: boolean;
   created_at: string;
   updated_at: string;
@@ -127,9 +129,11 @@ function formatCloudWriteError(
   const lower = msg.toLowerCase();
   if (
     err.code === '42501' ||
+    err.code === '42703' ||
     lower.includes('row-level security') ||
     lower.includes('violates row-level security policy') ||
-    lower.includes('permission denied for table')
+    lower.includes('permission denied for table') ||
+    lower.includes('does not exist')
   ) {
     const formatted = formatSupabaseAuthError(err);
     return new Error(`${formatted.message} ${formatted.setupHint || ''}`.trim());
@@ -224,6 +228,8 @@ function mapFileRow(row: Partial<DbFileRow>, fallbackOwner = ''): CloudFile {
     isFavorite: Boolean(row.is_favorite),
     isTrashed: Boolean(row.is_trashed),
     trashedAt: String(row.trashed_at || ''),
+    userDeleted: Boolean(row.user_deleted),
+    userDeletedAt: typeof row.user_deleted_at === 'string' ? row.user_deleted_at : '',
     isLocked: Boolean(row.is_locked),
     createdAtMs: toMillis(row.created_at),
     updatedAtMs: toMillis(row.updated_at),
@@ -1240,6 +1246,8 @@ export async function saveUploadedFileMetadata(
     is_favorite: false,
     is_trashed: false,
     trashed_at: '',
+    user_deleted: false,
+    user_deleted_at: '',
     is_locked: Boolean(isLocked),
     created_at: nowIso,
     updated_at: nowIso,
@@ -1353,27 +1361,26 @@ export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<v
   const client = requireSupabaseClient();
   await requireAuthenticatedSessionUid();
   const safeId = sanitizeId(file.id);
+  const nowIso = new Date().toISOString();
+  const trashedAt = clampString(file.trashedAt || nowIso, SCHEMA_LIMITS.TRASHED_AT_MAX);
+  const userDeletedAt = clampString(nowIso, SCHEMA_LIMITS.USER_DELETED_AT_MAX);
 
-  const { error } = await client.from('files').delete().eq('id', safeId);
+  // Move user's permanently-deleted file into Admin Trash instead of destroying the storage payload.
+  const { error } = await client
+    .from('files')
+    .update({
+      is_favorite: false,
+      is_trashed: true,
+      trashed_at: trashedAt,
+      user_deleted: true,
+      user_deleted_at: userDeletedAt,
+      updated_at: nowIso,
+    })
+    .eq('id', safeId);
   if (error) {
-    throw formatCloudWriteError(error, 'Could not delete file.');
+    throw formatCloudWriteError(error, 'Could not remove file.');
   }
 
-  if (file.storageKey && file.ownerId) {
-    if (isTelegramManagedKey(file.storageKey)) {
-      await fetch(
-        `/api/storage/${encodeURIComponent(file.ownerId)}/${encodeURIComponent(file.storageKey)}`,
-        { method: 'DELETE' }
-      ).catch(() => {});
-    } else {
-      const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
-      signedUrlCache.delete(objectPath);
-      await client.storage
-        .from(getSupabaseStorageBucket())
-        .remove([objectPath])
-        .catch(() => {});
-    }
-  }
   notifyLocalRefresh('files');
 }
 
@@ -1393,11 +1400,25 @@ export async function permanentlyDeleteFolderFromCloud(
     )
   );
   const fileIds = childFiles.map((cf) => sanitizeId(cf.id));
+  const nowIso = new Date().toISOString();
+  const userDeletedAt = clampString(nowIso, SCHEMA_LIMITS.USER_DELETED_AT_MAX);
 
   if (fileIds.length > 0) {
-    const { error: fileDelErr } = await client.from('files').delete().in('id', fileIds);
-    if (fileDelErr) {
-      throw formatCloudWriteError(fileDelErr, 'Could not delete child files.');
+    // Archive folder files into Admin Trash with unlinked folder_id before deleting the folder rows.
+    const { error: fileArchiveErr } = await client
+      .from('files')
+      .update({
+        is_favorite: false,
+        is_trashed: true,
+        trashed_at: clampString(folder.trashedAt || nowIso, SCHEMA_LIMITS.TRASHED_AT_MAX),
+        user_deleted: true,
+        user_deleted_at: userDeletedAt,
+        folder_id: '',
+        updated_at: nowIso,
+      })
+      .in('id', fileIds);
+    if (fileArchiveErr) {
+      throw formatCloudWriteError(fileArchiveErr, 'Could not archive folder files for Admin Trash.');
     }
   }
 
@@ -1406,36 +1427,6 @@ export async function permanentlyDeleteFolderFromCloud(
     if (folderDelErr) {
       throw formatCloudWriteError(folderDelErr, 'Could not delete folders.');
     }
-  }
-
-  const tgDeletions = childFiles.filter(
-    (cf) => cf.storageKey && cf.ownerId && isTelegramManagedKey(cf.storageKey)
-  );
-  if (tgDeletions.length > 0) {
-    await Promise.all(
-      tgDeletions.map((cf) =>
-        fetch(
-          `/api/storage/${encodeURIComponent(cf.ownerId)}/${encodeURIComponent(cf.storageKey)}`,
-          { method: 'DELETE' }
-        ).catch(() => {})
-      )
-    );
-  }
-
-  const storagePaths = childFiles
-    .filter((cf) => cf.storageKey && cf.ownerId && !isTelegramManagedKey(cf.storageKey))
-    .map((cf) => {
-      const p = buildSupabaseObjectPath(cf.ownerId, cf.storageKey);
-      signedUrlCache.delete(p);
-      return p;
-    })
-    .filter(Boolean);
-
-  if (storagePaths.length > 0) {
-    await client.storage
-      .from(getSupabaseStorageBucket())
-      .remove(storagePaths)
-      .catch(() => {});
   }
 
   notifyLocalRefresh('files');
@@ -1693,3 +1684,172 @@ export async function setUserBanStatusInCloud(
   }
   notifyLocalRefresh('user_profiles');
 }
+
+export async function adminBatchSetBanStatusInCloud(
+  targetUids: readonly string[],
+  nextBanned: boolean
+): Promise<void> {
+  const uniqueUids = Array.from(new Set(targetUids.filter(Boolean)));
+  if (uniqueUids.length === 0) return;
+
+  const client = requireSupabaseClient();
+  const nowIso = new Date().toISOString();
+  const bannedAt = nextBanned
+    ? clampString(nowIso, SCHEMA_LIMITS.BANNED_AT_MAX)
+    : '';
+
+  const { error } = await client
+    .from('user_profiles')
+    .update({
+      is_banned: Boolean(nextBanned),
+      banned_at: bannedAt,
+      updated_at: nowIso,
+    })
+    .in('uid', uniqueUids);
+
+  if (error) {
+    throw new Error(error.message || 'Could not update selected accounts.');
+  }
+  notifyLocalRefresh('user_profiles');
+}
+
+export async function adminDeleteFilesInCloud(filesToDelete: readonly CloudFile[]): Promise<void> {
+  if (!filesToDelete.length) return;
+  const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
+
+  const ids = Array.from(new Set(filesToDelete.map((f) => sanitizeId(f.id)).filter(Boolean)));
+  const { error } = await client.from('files').delete().in('id', ids);
+  if (error) {
+    throw formatCloudWriteError(error, 'Could not delete selected files.');
+  }
+
+  const supabasePaths: string[] = [];
+  const telegramTargets: Array<{ ownerId: string; storageKey: string }> = [];
+
+  for (const file of filesToDelete) {
+    if (!file.storageKey || !file.ownerId) continue;
+    if (isTelegramManagedKey(file.storageKey)) {
+      telegramTargets.push({ ownerId: file.ownerId, storageKey: file.storageKey });
+    } else {
+      const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
+      signedUrlCache.delete(objectPath);
+      supabasePaths.push(objectPath);
+    }
+  }
+
+  if (supabasePaths.length > 0) {
+    await client.storage
+      .from(getSupabaseStorageBucket())
+      .remove(supabasePaths)
+      .catch(() => {});
+  }
+
+  if (telegramTargets.length > 0) {
+    await Promise.allSettled(
+      telegramTargets.map((item) =>
+        fetch(
+          `/api/storage/${encodeURIComponent(item.ownerId)}/${encodeURIComponent(item.storageKey)}`,
+          { method: 'DELETE' }
+        )
+      )
+    );
+  }
+
+  notifyLocalRefresh('files');
+}
+
+export async function adminRestoreFilesInCloud(
+  filesToRestore: readonly CloudFile[],
+  allFolders: readonly CloudFolder[]
+): Promise<void> {
+  if (!filesToRestore.length) return;
+  const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
+  const nowIso = new Date().toISOString();
+
+  const activeFolderById = new Map<string, CloudFolder>();
+  const existingRestoredFolderByOwner = new Map<string, string>();
+  for (const folder of allFolders) {
+    if (!folder.isTrashed) {
+      activeFolderById.set(folder.id, folder);
+      if (
+        !folder.isLocked &&
+        !folder.parentId &&
+        folder.name.trim().toLowerCase() === 'restored files'
+      ) {
+        existingRestoredFolderByOwner.set(folder.ownerId, folder.id);
+      }
+    }
+  }
+
+  let createdAnyFolder = false;
+  const ensureRestoredFolderForOwner = async (ownerId: string): Promise<string> => {
+    const existing = existingRestoredFolderByOwner.get(ownerId);
+    if (existing) return existing;
+    const newFolderId = sanitizeId(
+      `fld_restored_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+    );
+    const { error } = await client.from('folders').insert({
+      id: newFolderId,
+      owner_id: ownerId,
+      name: 'Restored Files',
+      parent_id: '',
+      is_favorite: false,
+      is_trashed: false,
+      trashed_at: '',
+      is_locked: false,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+    if (error) {
+      return '';
+    }
+    existingRestoredFolderByOwner.set(ownerId, newFolderId);
+    createdAnyFolder = true;
+    return newFolderId;
+  };
+
+  for (const file of filesToRestore) {
+    const originalFolder = file.folderId ? activeFolderById.get(file.folderId) : undefined;
+    const keepOriginalFolder = Boolean(
+      originalFolder &&
+        originalFolder.ownerId === file.ownerId &&
+        Boolean(originalFolder.isLocked) === Boolean(file.isLocked)
+    );
+
+    let nextFolderId = keepOriginalFolder ? file.folderId : '';
+    if (
+      !keepOriginalFolder &&
+      !file.isLocked &&
+      file.category !== 'image' &&
+      file.category !== 'video' &&
+      file.ownerId
+    ) {
+      nextFolderId = await ensureRestoredFolderForOwner(file.ownerId);
+    }
+
+    const { error } = await client
+      .from('files')
+      .update({
+        is_trashed: false,
+        trashed_at: '',
+        user_deleted: false,
+        user_deleted_at: '',
+        folder_id: nextFolderId,
+        updated_at: nowIso,
+      })
+      .eq('id', sanitizeId(file.id));
+
+    if (error) {
+      throw formatCloudWriteError(error, 'Could not restore selected files.');
+    }
+  }
+
+  if (createdAnyFolder) {
+    notifyLocalRefresh('folders');
+  }
+  notifyLocalRefresh('files');
+}
+
+

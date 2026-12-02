@@ -24,6 +24,7 @@ export const SCHEMA_LIMITS = {
   STORAGE_KEY_MAX: 300,
   PREVIEW_URL_MAX: 240_000,
   TRASHED_AT_MAX: 40,
+  USER_DELETED_AT_MAX: 40,
   BANNED_AT_MAX: 40,
   LOCKER_PIN_LENGTH: 6,
   LOCKER_PIN_HASH_MAX: 128,
@@ -173,7 +174,11 @@ export function computeFolderStats(
 ): FolderStats {
   const targetLocked = Boolean(folder.isLocked);
   const childFiles = allFiles.filter(
-    (f) => !f.isTrashed && Boolean(f.isLocked) === targetLocked && f.folderId === folder.id
+    (f) =>
+      !f.isTrashed &&
+      !f.userDeleted &&
+      Boolean(f.isLocked) === targetLocked &&
+      f.folderId === folder.id
   );
   const childFolders = allFolders.filter(
     (f) => !f.isTrashed && Boolean(f.isLocked) === targetLocked && f.parentId === folder.id
@@ -224,6 +229,7 @@ export interface FilterParams {
   galleryFilter: GalleryMediaFilter;
   sortBy?: FileSortOrder;
   lockerUnlocked?: boolean;
+  includeUserDeleted?: boolean;
   folders: CloudFolder[];
   files: CloudFile[];
 }
@@ -258,7 +264,7 @@ export function sortFoldersList(
   const folderSizeMap = new Map<string, number>();
   if (sortBy === 'largest' || sortBy === 'smallest') {
     for (const file of allFiles) {
-      if (!file.isTrashed && Boolean(file.isLocked) === lockedOnly && file.folderId) {
+      if (!file.isTrashed && !file.userDeleted && Boolean(file.isLocked) === lockedOnly && file.folderId) {
         folderSizeMap.set(
           file.folderId,
           (folderSizeMap.get(file.folderId) || 0) + Math.max(0, file.sizeBytes || 0)
@@ -294,9 +300,11 @@ export function filterAndSearchItems(params: FilterParams): FilteredResult {
     galleryFilter,
     sortBy = 'newest',
     lockerUnlocked = false,
+    includeUserDeleted = false,
     folders,
-    files,
+    files: rawFiles,
   } = params;
+  const files = includeUserDeleted ? rawFiles : rawFiles.filter((f) => !f.userDeleted);
   const query = searchQuery.trim().toLowerCase();
 
   // Private Vault (Locker): NEVER expose items unless the PIN lock has been verified in memory
@@ -367,8 +375,8 @@ export function filterAndSearchItems(params: FilterParams): FilteredResult {
         files: sortFilesList(
           files.filter(
             (f) =>
-              f.isTrashed &&
-              !f.isLocked &&
+              (f.isTrashed || (includeUserDeleted && Boolean(f.userDeleted))) &&
+              (!f.isLocked || (includeUserDeleted && Boolean(f.userDeleted))) &&
               (f.name.toLowerCase().includes(query) || f.category.toLowerCase().includes(query))
           ),
           sortBy
@@ -458,7 +466,11 @@ export function filterAndSearchItems(params: FilterParams): FilteredResult {
           sortBy
         ),
         files: sortFilesList(
-          files.filter((f) => f.isTrashed && !f.isLocked),
+          files.filter(
+            (f) =>
+              (f.isTrashed || (includeUserDeleted && Boolean(f.userDeleted))) &&
+              (!f.isLocked || (includeUserDeleted && Boolean(f.userDeleted)))
+          ),
           sortBy
         ),
       };
@@ -895,7 +907,7 @@ export function resolveRecentItems(
   }
   const fileMap = new Map<string, CloudFile>();
   for (const file of files) {
-    if (!file.isTrashed && !file.isLocked) {
+    if (!file.isTrashed && !file.userDeleted && !file.isLocked) {
       fileMap.set(file.id, file);
     }
   }
@@ -1039,7 +1051,7 @@ export function computeAdminUserSummaries(
     for (const file of userFiles) {
       const bytes = Number.isFinite(file.sizeBytes) && file.sizeBytes > 0 ? file.sizeBytes : 0;
       totalBytes += bytes;
-      if (file.isTrashed) {
+      if (file.isTrashed || file.userDeleted) {
         trashBytes += bytes;
         trashedCount += 1;
       } else if (file.isLocked) {
@@ -1137,8 +1149,8 @@ export function filterAdminUserItems(options: {
   };
 
   const matchesScopeFile = (file: CloudFile): boolean => {
-    if (options.scope === 'trash') return Boolean(file.isTrashed);
-    if (file.isTrashed) return false;
+    if (options.scope === 'trash') return Boolean(file.isTrashed || file.userDeleted);
+    if (file.isTrashed || file.userDeleted) return false;
     if (options.scope === 'drive') return !file.isLocked;
     if (options.scope === 'locker') return Boolean(file.isLocked);
     return true;
@@ -1206,7 +1218,7 @@ export function computePlatformStorageBreakdown(files: CloudFile[]): PlatformSto
   for (const file of files) {
     const bytes = Number.isFinite(file.sizeBytes) && file.sizeBytes > 0 ? file.sizeBytes : 0;
     totalBytes += bytes;
-    if (file.isTrashed) {
+    if (file.isTrashed || file.userDeleted) {
       trashBytes += bytes;
     } else if (file.isLocked) {
       lockerBytes += bytes;
@@ -1664,14 +1676,16 @@ export function formatSupabaseAuthError(
   }
 
   if (
+    rawCode === '42703' ||
     lower.includes('pgrst205') ||
+    lower.includes('pgrst204') ||
     lower.includes('could not find the table') ||
     lower.includes('does not exist') ||
     lower.includes('schema cache')
   ) {
     return {
       code: 'supabase/schema-missing',
-      message: 'Your Supabase database tables are not created yet.',
+      message: 'Your Supabase database tables or columns need a quick SQL update.',
       setupHint:
         'Open the Setup Guide & Live Check below, copy the SQL script, and click Run inside your Supabase SQL Editor.',
     };
@@ -2192,9 +2206,14 @@ export function resolvePreviewCarouselFiles(
   activeFile: CloudFile | null,
   contextFiles: readonly CloudFile[],
   allFiles: readonly CloudFile[],
-  lockerUnlocked = false
+  lockerUnlocked = false,
+  includeUserDeleted = false
 ): CloudFile[] {
   if (!activeFile) {
+    return [];
+  }
+
+  if (activeFile.userDeleted && !includeUserDeleted) {
     return [];
   }
 
@@ -2203,7 +2222,9 @@ export function resolvePreviewCarouselFiles(
   }
 
   if (contextFiles.some((f) => f.id === activeFile.id)) {
-    return contextFiles.filter((f) => !f.isLocked || lockerUnlocked);
+    return contextFiles.filter(
+      (f) => (!f.isLocked || lockerUnlocked) && (!f.userDeleted || includeUserDeleted)
+    );
   }
 
   const siblings = sortFilesList(
@@ -2211,8 +2232,10 @@ export function resolvePreviewCarouselFiles(
       (f) =>
         f.ownerId === activeFile.ownerId &&
         Boolean(f.isTrashed) === Boolean(activeFile.isTrashed) &&
+        Boolean(f.userDeleted) === Boolean(activeFile.userDeleted) &&
         Boolean(f.isLocked) === Boolean(activeFile.isLocked) &&
         (!f.isLocked || lockerUnlocked) &&
+        (!f.userDeleted || includeUserDeleted) &&
         f.folderId === activeFile.folderId
     ),
     'newest'
@@ -2543,4 +2566,391 @@ export function parsePendingOAuthDraft(
     return null;
   }
 }
+
+export interface StorageGrowthPoint {
+  dateKey: string;
+  label: string;
+  uploadedBytes: number;
+  uploadedCount: number;
+  newUsersCount: number;
+  cumulativeBytes: number;
+}
+
+function toUtcDateKey(timestampMs: number): string {
+  const d = new Date(timestampMs);
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function computeStorageGrowthSeries(
+  files: readonly CloudFile[],
+  users: readonly UserProfile[],
+  days = 14,
+  nowMs = Date.now()
+): StorageGrowthPoint[] {
+  const safeDays = Math.max(1, Math.min(90, Math.floor(days)));
+  const endDate = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+  const endUtcMidnight = Date.UTC(
+    endDate.getUTCFullYear(),
+    endDate.getUTCMonth(),
+    endDate.getUTCDate()
+  );
+  const dayMs = 24 * 60 * 60 * 1000;
+  const startUtcMidnight = endUtcMidnight - (safeDays - 1) * dayMs;
+
+  const bucketMap = new Map<string, StorageGrowthPoint>();
+  const orderedKeys: string[] = [];
+  for (let i = 0; i < safeDays; i += 1) {
+    const ts = startUtcMidnight + i * dayMs;
+    const d = new Date(ts);
+    const key = toUtcDateKey(ts);
+    const label = `${String(d.getUTCDate()).padStart(2, '0')}/${String(
+      d.getUTCMonth() + 1
+    ).padStart(2, '0')}`;
+    orderedKeys.push(key);
+    bucketMap.set(key, {
+      dateKey: key,
+      label,
+      uploadedBytes: 0,
+      uploadedCount: 0,
+      newUsersCount: 0,
+      cumulativeBytes: 0,
+    });
+  }
+
+  let baselineBytes = 0;
+  for (const file of files) {
+    const size = Math.max(0, Number(file.sizeBytes) || 0);
+    const createdMs = Number(file.createdAtMs) || Number(file.updatedAtMs) || 0;
+    if (createdMs <= 0 || createdMs < startUtcMidnight) {
+      baselineBytes += size;
+      continue;
+    }
+    if (createdMs >= endUtcMidnight + dayMs) {
+      continue;
+    }
+    const key = toUtcDateKey(createdMs);
+    const bucket = bucketMap.get(key);
+    if (bucket) {
+      bucket.uploadedBytes += size;
+      bucket.uploadedCount += 1;
+    }
+  }
+
+  for (const user of users) {
+    const createdMs = Number(user.createdAtMs) || 0;
+    if (createdMs >= startUtcMidnight && createdMs < endUtcMidnight + dayMs) {
+      const key = toUtcDateKey(createdMs);
+      const bucket = bucketMap.get(key);
+      if (bucket) {
+        bucket.newUsersCount += 1;
+      }
+    }
+  }
+
+  let running = baselineBytes;
+  return orderedKeys.map((key) => {
+    const bucket = bucketMap.get(key)!;
+    running += bucket.uploadedBytes;
+    return {
+      ...bucket,
+      cumulativeBytes: running,
+    };
+  });
+}
+
+export type AdminActivityKind =
+  | 'user_joined'
+  | 'user_banned'
+  | 'file_uploaded'
+  | 'file_trashed'
+  | 'file_user_purged'
+  | 'locker_secured';
+
+export interface AdminActivityItem {
+  id: string;
+  kind: AdminActivityKind;
+  timestampMs: number;
+  actorUid: string;
+  actorUsername: string;
+  actorEmail: string;
+  actorPhotoUrl: string;
+  file?: CloudFile;
+  folderName?: string;
+  sizeBytes?: number;
+}
+
+export function isUserPurgedFile(file: Pick<CloudFile, 'userDeleted'>): boolean {
+  return Boolean(file.userDeleted);
+}
+
+export function isAdminTrashFile(file: Pick<CloudFile, 'isTrashed' | 'userDeleted'>): boolean {
+  return Boolean(file.isTrashed || file.userDeleted);
+}
+
+export function buildAdminActivityFeed(
+  users: readonly UserProfile[],
+  folders: readonly CloudFolder[],
+  files: readonly CloudFile[],
+  limit = 60
+): AdminActivityItem[] {
+  const userMap = new Map<string, UserProfile>();
+  for (const u of users) {
+    userMap.set(u.uid, u);
+  }
+
+  const events: AdminActivityItem[] = [];
+
+  for (const u of users) {
+    const userCreatedMs = Number(u.createdAtMs) || 0;
+    const userUpdatedMs = Number(u.updatedAtMs) || 0;
+    if (userCreatedMs > 0) {
+      events.push({
+        id: `join_${u.uid}`,
+        kind: 'user_joined',
+        timestampMs: userCreatedMs,
+        actorUid: u.uid,
+        actorUsername: u.username || 'user',
+        actorEmail: u.email,
+        actorPhotoUrl: u.photoURL || '',
+      });
+    }
+    if (u.isBanned) {
+      const parsedBannedTs = u.bannedAt ? Date.parse(u.bannedAt) : 0;
+      const safeTs =
+        Number.isFinite(parsedBannedTs) && parsedBannedTs > 0
+          ? parsedBannedTs
+          : userUpdatedMs || userCreatedMs;
+      if (safeTs > 0) {
+        events.push({
+          id: `ban_${u.uid}_${safeTs}`,
+          kind: 'user_banned',
+          timestampMs: safeTs,
+          actorUid: u.uid,
+          actorUsername: u.username || 'user',
+          actorEmail: u.email,
+          actorPhotoUrl: u.photoURL || '',
+        });
+      }
+    }
+  }
+
+  for (const file of files) {
+    const owner = userMap.get(file.ownerId);
+    const actorUsername = owner?.username || 'user';
+    const actorEmail = owner?.email || file.ownerId;
+    const actorPhotoUrl = owner?.photoURL || '';
+
+    const uploadTs = file.createdAtMs || file.updatedAtMs || 0;
+    if (uploadTs > 0) {
+      events.push({
+        id: `upload_${file.id}`,
+        kind: file.isLocked && !file.isTrashed && !file.userDeleted ? 'locker_secured' : 'file_uploaded',
+        timestampMs: uploadTs,
+        actorUid: file.ownerId,
+        actorUsername,
+        actorEmail,
+        actorPhotoUrl,
+        file,
+        sizeBytes: file.sizeBytes,
+      });
+    }
+
+    if (file.isTrashed) {
+      const trashedTs = file.trashedAt ? Date.parse(file.trashedAt) : file.updatedAtMs;
+      const safeTs = Number.isFinite(trashedTs) && trashedTs > 0 ? trashedTs : file.updatedAtMs;
+      if (safeTs > 0) {
+        events.push({
+          id: `trash_file_${file.id}`,
+          kind: 'file_trashed',
+          timestampMs: safeTs,
+          actorUid: file.ownerId,
+          actorUsername,
+          actorEmail,
+          actorPhotoUrl,
+          file,
+          sizeBytes: file.sizeBytes,
+        });
+      }
+    }
+
+    if (file.userDeleted) {
+      const purgedTs = file.userDeletedAt
+        ? Date.parse(file.userDeletedAt)
+        : file.trashedAt
+        ? Date.parse(file.trashedAt)
+        : file.updatedAtMs;
+      const safePurgedTs =
+        Number.isFinite(purgedTs) && purgedTs > 0 ? purgedTs : file.updatedAtMs;
+      if (safePurgedTs > 0) {
+        events.push({
+          id: `purge_file_${file.id}`,
+          kind: 'file_user_purged',
+          timestampMs: safePurgedTs,
+          actorUid: file.ownerId,
+          actorUsername,
+          actorEmail,
+          actorPhotoUrl,
+          file,
+          sizeBytes: file.sizeBytes,
+        });
+      }
+    }
+  }
+
+  for (const folder of folders) {
+    if (folder.isLocked && !folder.isTrashed && folder.updatedAtMs > 0) {
+      const owner = userMap.get(folder.ownerId);
+      events.push({
+        id: `locker_folder_${folder.id}`,
+        kind: 'locker_secured',
+        timestampMs: folder.updatedAtMs,
+        actorUid: folder.ownerId,
+        actorUsername: owner?.username || 'user',
+        actorEmail: owner?.email || folder.ownerId,
+        actorPhotoUrl: owner?.photoURL || '',
+        folderName: folder.name,
+      });
+    }
+  }
+
+  const kindTieWeight: Record<AdminActivityKind, number> = {
+    file_user_purged: 6,
+    file_trashed: 5,
+    user_banned: 4,
+    locker_secured: 3,
+    file_uploaded: 2,
+    user_joined: 1,
+  };
+  events.sort(
+    (a, b) =>
+      b.timestampMs - a.timestampMs || kindTieWeight[b.kind] - kindTieWeight[a.kind]
+  );
+  return events.slice(0, Math.max(1, limit));
+}
+
+export interface TrashCleanupSummary {
+  trashedFiles: CloudFile[];
+  count: number;
+  totalBytes: number;
+  totalSizeLabel: string;
+  affectedOwnerCount: number;
+  userPurgedCount: number;
+  userPurgedBytes: number;
+}
+
+export function buildTrashCleanupSummary(files: readonly CloudFile[]): TrashCleanupSummary {
+  const trashedFiles = files.filter((f) => isAdminTrashFile(f));
+  let totalBytes = 0;
+  let userPurgedCount = 0;
+  let userPurgedBytes = 0;
+  const owners = new Set<string>();
+  for (const f of trashedFiles) {
+    const size = Math.max(0, Number(f.sizeBytes) || 0);
+    totalBytes += size;
+    if (f.ownerId) owners.add(f.ownerId);
+    if (f.userDeleted) {
+      userPurgedCount += 1;
+      userPurgedBytes += size;
+    }
+  }
+  return {
+    trashedFiles,
+    count: trashedFiles.length,
+    totalBytes,
+    totalSizeLabel: formatFileSize(totalBytes),
+    affectedOwnerCount: owners.size,
+    userPurgedCount,
+    userPurgedBytes,
+  };
+}
+
+export function filterAdminBulkBanTargets(
+  users: readonly UserProfile[],
+  selectedUids: ReadonlySet<string>,
+  nextBanned: boolean
+): UserProfile[] {
+  return users.filter(
+    (u) =>
+      selectedUids.has(u.uid) &&
+      !isDeveloperAdminEmail(u.email) &&
+      Boolean(u.isBanned) !== Boolean(nextBanned)
+  );
+}
+
+export function applyUserPurgeToFilesState(
+  files: readonly CloudFile[],
+  targetFileIds: ReadonlySet<string>,
+  options: { unlinkFolderIds?: ReadonlySet<string>; nowMs?: number } = {}
+): CloudFile[] {
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const unlinkFolderIds = options.unlinkFolderIds;
+
+  return files.map((file) => {
+    const matchesTarget = targetFileIds.has(file.id);
+    const inUnlinkedFolder = Boolean(unlinkFolderIds && file.folderId && unlinkFolderIds.has(file.folderId));
+    if (!matchesTarget && !inUnlinkedFolder) {
+      return file;
+    }
+    return {
+      ...file,
+      isFavorite: false,
+      isTrashed: true,
+      trashedAt: file.trashedAt || nowIso,
+      userDeleted: true,
+      userDeletedAt: nowIso,
+      folderId: inUnlinkedFolder ? '' : file.folderId,
+      updatedAtMs: nowMs,
+    };
+  });
+}
+
+export function applyAdminRestoreToFilesState(
+  files: readonly CloudFile[],
+  targetFileIds: ReadonlySet<string>,
+  activeFolders: readonly CloudFolder[],
+  nowMs = Date.now(),
+  fallbackFolderIdByOwner?: ReadonlyMap<string, string>
+): CloudFile[] {
+  const activeFolderById = new Map<string, CloudFolder>();
+  for (const folder of activeFolders) {
+    if (!folder.isTrashed) {
+      activeFolderById.set(folder.id, folder);
+    }
+  }
+
+  return files.map((file) => {
+    if (!targetFileIds.has(file.id)) {
+      return file;
+    }
+    const existingFolder = file.folderId ? activeFolderById.get(file.folderId) : undefined;
+    const folderValid = Boolean(
+      existingFolder &&
+        existingFolder.ownerId === file.ownerId &&
+        Boolean(existingFolder.isLocked) === Boolean(file.isLocked)
+    );
+    const nextFolderId = folderValid
+      ? file.folderId
+      : !file.isLocked &&
+          file.category !== 'image' &&
+          file.category !== 'video' &&
+          fallbackFolderIdByOwner?.get(file.ownerId)
+        ? fallbackFolderIdByOwner.get(file.ownerId)!
+        : '';
+
+    return {
+      ...file,
+      isTrashed: false,
+      trashedAt: '',
+      userDeleted: false,
+      userDeletedAt: '',
+      folderId: nextFolderId,
+      updatedAtMs: nowMs,
+    };
+  });
+}
+
 

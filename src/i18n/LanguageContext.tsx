@@ -314,6 +314,150 @@ interface Translations {
   supportMailLabel: string;
   contactHelplineBtn: string;
   appealNotePrefix: string;
+
+  // Admin Console & Inspector
+  adminConsoleSubtitle: string;
+  adminWorkspaceSection: string;
+  adminNavUsers: string;
+  adminNavUsersShort: string;
+  adminNavAnalytics: string;
+  adminNavAnalyticsShort: string;
+  adminNavActivity: string;
+  adminNavActivityShort: string;
+  adminNavFiles: string;
+  adminNavFilesShort: string;
+  adminActiveInspection: string;
+  adminVerifiedBadge: string;
+  adminReturnDrive: string;
+  adminExitPortal: string;
+  adminPortalTitle: string;
+  adminCommandPlaceholder: string;
+  adminCommandShortcut: string;
+  adminThemeLight: string;
+  adminThemeDark: string;
+  adminKpiTotalUsers: string;
+  adminKpiPlatformStorage: string;
+  adminKpiStoredFiles: string;
+  adminKpiSuspendedAccounts: string;
+  adminKpiRealtimeEnforcement: string;
+  adminActiveShort: string;
+  adminBannedShort: string;
+  adminLockedShort: string;
+  adminDriveLabel: string;
+  adminLockerLabel: string;
+  adminTrashLabel: string;
+  adminUsersTitle: string;
+  adminUsersSubtitle: string;
+  adminExportCsv: string;
+  adminExportedCsv: string;
+  adminSearchUsersPlaceholder: string;
+  adminFilterAll: string;
+  adminFilterActive: string;
+  adminFilterBanned: string;
+  adminSortMostStorage: string;
+  adminSortNewestAccount: string;
+  adminSortUsernameAz: string;
+  adminColAccount: string;
+  adminColContact: string;
+  adminColFilesFolders: string;
+  adminColStorageUsed: string;
+  adminColStatus: string;
+  adminColActions: string;
+  adminInspectBtn: string;
+  adminInspectDataBtn: string;
+  adminBanBtn: string;
+  adminUnbanBtn: string;
+  adminSelfBadge: string;
+  adminNoUsersTitle: string;
+  adminNoUsersFilteredTitle: string;
+  adminNoUsersDesc: string;
+  adminNoUsersFilteredDesc: string;
+  adminResetFilters: string;
+  adminSelectAll: string;
+  adminClearSelection: string;
+  adminBulkBan: string;
+  adminBulkUnban: string;
+  adminBulkExport: string;
+  adminBulkUpdating: string;
+  adminDrawerTitle: string;
+  adminDrawerOpenWorkspace: string;
+  adminDrawerRecentFiles: string;
+  adminDrawerNoFiles: string;
+  adminDrawerJoinedOn: string;
+  adminDrawerStorageSplit: string;
+  adminAnalyticsTitle: string;
+  adminAnalyticsSubtitle: string;
+  adminGrowthTitle: string;
+  adminGrowthSubtitle: string;
+  adminWindow7d: string;
+  adminWindow14d: string;
+  adminWindow30d: string;
+  adminVaultDistribution: string;
+  adminVaultDistributionSub: string;
+  adminTotalUsedLabel: string;
+  adminCategoryBreakdown: string;
+  adminCategoryBreakdownSub: string;
+  adminTopConsumers: string;
+  adminTopConsumersSub: string;
+  adminActivityTitle: string;
+  adminActivitySubtitle: string;
+  adminActivityFilterAll: string;
+  adminActivityFilterUploads: string;
+  adminActivityFilterUsers: string;
+  adminActivityFilterLocker: string;
+  adminActivityFilterModeration: string;
+  adminActivityEmpty: string;
+  adminEventJoined: string;
+  adminEventBanned: string;
+  adminEventUploaded: string;
+  adminEventTrashed: string;
+  adminEventLocker: string;
+  adminAuditTitle: string;
+  adminAuditSubtitle: string;
+  adminAuditSearchPlaceholder: string;
+  adminScopeAll: string;
+  adminScopeDrive: string;
+  adminScopeLocker: string;
+  adminScopeTrash: string;
+  adminScopePhotos: string;
+  adminScopeVideos: string;
+  adminScopeDocuments: string;
+  adminColFile: string;
+  adminColOwner: string;
+  adminColLocation: string;
+  adminColSize: string;
+  adminColUpdated: string;
+  adminCleanTrashBtn: string;
+  adminDeleteSelectedBtn: string;
+  adminDeletingFiles: string;
+  adminConfirmDeleteFilesTitle: string;
+  adminConfirmCleanTrashTitle: string;
+  adminConfirmDeleteSingleDesc: string;
+  adminConfirmCleanTrashDesc: string;
+  adminConfirmDeleteBtn: string;
+  adminNoFilesAudit: string;
+  adminNoFilesMatchAudit: string;
+  adminCmdTitle: string;
+  adminCmdEmpty: string;
+  adminCmdSectionActions: string;
+  adminCmdSectionNav: string;
+  adminCmdSectionUsers: string;
+  adminCmdSectionFiles: string;
+  adminCmdToggleTheme: string;
+  adminCmdToggleLang: string;
+  adminCmdCleanTrash: string;
+  adminInspectVaultUnlocked: string;
+  adminInspectTrashEmptyNotice: string;
+  adminBackToAdminBtn: string;
+  adminUserPurgedBadge: string;
+  adminTrashSubAll: string;
+  adminTrashSubUserPurged: string;
+  adminRestoreToUserBtn: string;
+  adminRestoreSelectedBtn: string;
+  adminRestoringFiles: string;
+  adminEventUserPurged: string;
+  adminInspectUserPurgedNotice: string;
+  adminDrawerPurgedLabel: string;
 }
 
 const EN: Translations = {
@@ -618,6 +762,149 @@ const EN: Translations = {
   supportMailLabel: 'Support Mail',
   contactHelplineBtn: 'Contact Helpline',
   appealNotePrefix: 'Appeal your suspension directly via',
+
+  adminConsoleSubtitle: 'Developer Console',
+  adminWorkspaceSection: 'Workspace',
+  adminNavUsers: 'Users & Directory',
+  adminNavUsersShort: 'Users',
+  adminNavAnalytics: 'Storage Analytics',
+  adminNavAnalyticsShort: 'Analytics',
+  adminNavActivity: 'Activity Feed',
+  adminNavActivityShort: 'Activity',
+  adminNavFiles: 'Files & Cleanup',
+  adminNavFilesShort: 'Files',
+  adminActiveInspection: 'Active Inspection',
+  adminVerifiedBadge: 'Verified Admin',
+  adminReturnDrive: 'Return to Drive',
+  adminExitPortal: 'Exit Portal',
+  adminPortalTitle: 'Developer Portal',
+  adminCommandPlaceholder: 'Search commands, users, or files...',
+  adminCommandShortcut: 'Ctrl K',
+  adminThemeLight: 'Light mode',
+  adminThemeDark: 'Dark mode',
+  adminKpiTotalUsers: 'Total Users',
+  adminKpiPlatformStorage: 'Platform Storage',
+  adminKpiStoredFiles: 'Stored Files',
+  adminKpiSuspendedAccounts: 'Suspended Accounts',
+  adminKpiRealtimeEnforcement: 'Real-time enforcement',
+  adminActiveShort: 'active',
+  adminBannedShort: 'banned',
+  adminLockedShort: 'locked',
+  adminDriveLabel: 'Standard Drive',
+  adminLockerLabel: 'Private Locker',
+  adminTrashLabel: 'Trash',
+  adminUsersTitle: 'Registered Users',
+  adminUsersSubtitle: 'Click any user row for a quick drawer, select accounts for bulk actions, or open full Drive inspection.',
+  adminExportCsv: 'Export CSV',
+  adminExportedCsv: 'Exported CSV',
+  adminSearchUsersPlaceholder: 'Search username, email, phone...',
+  adminFilterAll: 'All',
+  adminFilterActive: 'Active',
+  adminFilterBanned: 'Banned',
+  adminSortMostStorage: 'Sort: Most Storage',
+  adminSortNewestAccount: 'Sort: Newest Account',
+  adminSortUsernameAz: 'Sort: Username A-Z',
+  adminColAccount: 'Account',
+  adminColContact: 'Contact',
+  adminColFilesFolders: 'Files / Folders',
+  adminColStorageUsed: 'Storage Used',
+  adminColStatus: 'Status',
+  adminColActions: 'Actions',
+  adminInspectBtn: 'Inspect',
+  adminInspectDataBtn: 'Inspect Data',
+  adminBanBtn: 'Ban',
+  adminUnbanBtn: 'Unban',
+  adminSelfBadge: 'Admin',
+  adminNoUsersTitle: 'No registered users found yet',
+  adminNoUsersFilteredTitle: 'No users match this filter',
+  adminNoUsersDesc: 'Accounts created with Google Sign-In will appear here.',
+  adminNoUsersFilteredDesc: 'Clear search or switch status filter to view all accounts.',
+  adminResetFilters: 'Reset Filters',
+  adminSelectAll: 'Select all',
+  adminClearSelection: 'Clear',
+  adminBulkBan: 'Ban Selected',
+  adminBulkUnban: 'Unban Selected',
+  adminBulkExport: 'Export Selected',
+  adminBulkUpdating: 'Applying...',
+  adminDrawerTitle: 'Account Quick View',
+  adminDrawerOpenWorkspace: 'Open Full Workspace',
+  adminDrawerRecentFiles: 'Recent Files',
+  adminDrawerNoFiles: 'No uploaded files for this account yet.',
+  adminDrawerJoinedOn: 'Joined',
+  adminDrawerStorageSplit: 'Storage Distribution',
+  adminAnalyticsTitle: 'Storage Analytics & Trends',
+  adminAnalyticsSubtitle: 'Daily upload velocity, cumulative growth, vault share, and top consumers.',
+  adminGrowthTitle: 'Upload & Storage Growth',
+  adminGrowthSubtitle: 'Daily uploaded volume across Drive, Locker, and Trash',
+  adminWindow7d: '7D',
+  adminWindow14d: '14D',
+  adminWindow30d: '30D',
+  adminVaultDistribution: 'Vault Distribution',
+  adminVaultDistributionSub: 'Standard Drive vs Private Locker & Trash',
+  adminTotalUsedLabel: 'Total Used',
+  adminCategoryBreakdown: 'Storage by File Category',
+  adminCategoryBreakdownSub: 'Distribution across all Drive, Locker, and Trash uploads',
+  adminTopConsumers: 'Top Storage Consumers',
+  adminTopConsumersSub: 'Select any consumer row to inspect profile details and files',
+  adminActivityTitle: 'Live Platform Activity',
+  adminActivitySubtitle: 'Real-time timeline of new accounts, file uploads, locker locks, trash, and suspensions.',
+  adminActivityFilterAll: 'All Events',
+  adminActivityFilterUploads: 'Uploads',
+  adminActivityFilterUsers: 'New Users',
+  adminActivityFilterLocker: 'Locker',
+  adminActivityFilterModeration: 'Trash & Bans',
+  adminActivityEmpty: 'No activity recorded for this filter yet.',
+  adminEventJoined: 'Joined Flash Cloud',
+  adminEventBanned: 'Account suspended',
+  adminEventUploaded: 'Uploaded file',
+  adminEventTrashed: 'Moved to Trash',
+  adminEventLocker: 'Secured in Locker',
+  adminAuditTitle: 'Files Audit & Cleanup',
+  adminAuditSubtitle: 'Inspect, preview, download, or permanently purge files and platform Trash.',
+  adminAuditSearchPlaceholder: 'Search file name, owner, email...',
+  adminScopeAll: 'Scope: All Files',
+  adminScopeDrive: 'Standard Drive',
+  adminScopeLocker: 'Private Locker',
+  adminScopeTrash: 'Trash',
+  adminScopePhotos: 'Photos Only',
+  adminScopeVideos: 'Videos Only',
+  adminScopeDocuments: 'Documents Only',
+  adminColFile: 'File',
+  adminColOwner: 'Owner',
+  adminColLocation: 'Location',
+  adminColSize: 'Size',
+  adminColUpdated: 'Updated',
+  adminCleanTrashBtn: 'Clean Up Trash',
+  adminDeleteSelectedBtn: 'Delete Selected',
+  adminDeletingFiles: 'Deleting...',
+  adminConfirmDeleteFilesTitle: 'Permanently delete selected files?',
+  adminConfirmCleanTrashTitle: 'Empty all platform Trash?',
+  adminConfirmDeleteSingleDesc: 'This permanently deletes the selected file records and their stored media from Flash Cloud and cannot be undone.',
+  adminConfirmCleanTrashDesc: 'All trashed files across users will be permanently removed to free storage space.',
+  adminConfirmDeleteBtn: 'Delete Permanently',
+  adminNoFilesAudit: 'No files uploaded platform-wide yet',
+  adminNoFilesMatchAudit: 'No files match this filter',
+  adminCmdTitle: 'Quick Command Palette',
+  adminCmdEmpty: 'No matching commands, users, or files.',
+  adminCmdSectionActions: 'Quick Actions',
+  adminCmdSectionNav: 'Navigate',
+  adminCmdSectionUsers: 'Users',
+  adminCmdSectionFiles: 'Files',
+  adminCmdToggleTheme: 'Switch Console Theme',
+  adminCmdToggleLang: 'Switch Language (EN / বাংলা)',
+  adminCmdCleanTrash: 'Clean Up Platform Trash',
+  adminInspectVaultUnlocked: 'Private Vault Unlocked',
+  adminInspectTrashEmptyNotice: 'Inspecting deleted files and folders for',
+  adminBackToAdminBtn: 'Back to Admin',
+  adminUserPurgedBadge: 'User-Purged',
+  adminTrashSubAll: 'All Trash',
+  adminTrashSubUserPurged: 'User-Purged',
+  adminRestoreToUserBtn: 'Restore to User',
+  adminRestoreSelectedBtn: 'Restore Selected',
+  adminRestoringFiles: 'Restoring...',
+  adminEventUserPurged: 'purged from Trash',
+  adminInspectUserPurgedNotice: 'Includes files the user deleted from Trash — only Admin can permanently erase them',
+  adminDrawerPurgedLabel: 'User-Purged',
 };
 
 const BN: Translations = {
@@ -922,6 +1209,149 @@ const BN: Translations = {
   supportMailLabel: 'সহায়তা ইমেইল',
   contactHelplineBtn: 'হেল্পলাইনে যোগাযোগ করুন',
   appealNotePrefix: 'আপনার অ্যাকাউন্ট পুনরায় চালুর জন্য সরাসরি যোগাযোগ করুন:',
+
+  adminConsoleSubtitle: 'অ্যাডমিন কনসোল',
+  adminWorkspaceSection: 'ওয়ার্কস্পেস',
+  adminNavUsers: 'ব্যবহারকারী ও তালিকা',
+  adminNavUsersShort: 'ব্যবহারকারী',
+  adminNavAnalytics: 'স্টোরেজ বিশ্লেষণ',
+  adminNavAnalyticsShort: 'বিশ্লেষণ',
+  adminNavActivity: 'লাইভ অ্যাক্টিভিটি',
+  adminNavActivityShort: 'অ্যাক্টিভিটি',
+  adminNavFiles: 'ফাইল অডিট ও ক্লিনআপ',
+  adminNavFilesShort: 'ফাইল',
+  adminActiveInspection: 'সক্রিয় পর্যবেক্ষণ',
+  adminVerifiedBadge: 'ভেরিফায়েড অ্যাডমিন',
+  adminReturnDrive: 'ড্রাইভে ফিরে যান',
+  adminExitPortal: 'পোর্টাল ছাড়ুন',
+  adminPortalTitle: 'অ্যাডমিন পোর্টাল',
+  adminCommandPlaceholder: 'কমান্ড, ব্যবহারকারী বা ফাইল খুঁজুন...',
+  adminCommandShortcut: 'Ctrl K',
+  adminThemeLight: 'লাইট থিম',
+  adminThemeDark: 'ডার্ক থিম',
+  adminKpiTotalUsers: 'মোট ব্যবহারকারী',
+  adminKpiPlatformStorage: 'প্ল্যাটফর্ম স্টোরেজ',
+  adminKpiStoredFiles: 'মোট সংরক্ষিত ফাইল',
+  adminKpiSuspendedAccounts: 'স্থগিত অ্যাকাউন্ট',
+  adminKpiRealtimeEnforcement: 'রিয়েল-টাইম নিয়ন্ত্রণ',
+  adminActiveShort: 'সক্রিয়',
+  adminBannedShort: 'ব্যানড',
+  adminLockedShort: 'লক করা',
+  adminDriveLabel: 'সাধারণ ড্রাইভ',
+  adminLockerLabel: 'প্রাইভেট লকার',
+  adminTrashLabel: 'ট্র্যাশ',
+  adminUsersTitle: 'নিবন্ধিত ব্যবহারকারী',
+  adminUsersSubtitle: 'দ্রুত বিস্তারিত দেখতে যেকোনো সারিতে ক্লিক করুন, বাল্ক অ্যাকশন নিন অথবা পুরো ড্রাইভ দেখুন।',
+  adminExportCsv: 'CSV ডাউনলোড',
+  adminExportedCsv: 'CSV ডাউনলোড সম্পন্ন',
+  adminSearchUsersPlaceholder: 'ইউজারনেম, ইমেইল বা ফোন খুঁজুন...',
+  adminFilterAll: 'সবাই',
+  adminFilterActive: 'সক্রিয়',
+  adminFilterBanned: 'ব্যানড',
+  adminSortMostStorage: 'ক্রম: বেশি স্টোরেজ',
+  adminSortNewestAccount: 'ক্রম: নতুন অ্যাকাউন্ট',
+  adminSortUsernameAz: 'ক্রম: নাম (A-Z)',
+  adminColAccount: 'অ্যাকাউন্ট',
+  adminColContact: 'যোগাযোগ',
+  adminColFilesFolders: 'ফাইল / ফোল্ডার',
+  adminColStorageUsed: 'ব্যবহৃত স্টোরেজ',
+  adminColStatus: 'অবস্থা',
+  adminColActions: 'অ্যাকশন',
+  adminInspectBtn: 'দেখুন',
+  adminInspectDataBtn: 'ডাটা দেখুন',
+  adminBanBtn: 'ব্যান করুন',
+  adminUnbanBtn: 'আনব্যান',
+  adminSelfBadge: 'অ্যাডমিন',
+  adminNoUsersTitle: 'এখনো কোনো নিবন্ধিত ব্যবহারকারী নেই',
+  adminNoUsersFilteredTitle: 'এই ফিল্টারে কোনো ব্যবহারকারী নেই',
+  adminNoUsersDesc: 'Google দিয়ে নতুন অ্যাকাউন্ট তৈরি করলে এখানে দেখা যাবে।',
+  adminNoUsersFilteredDesc: 'সব অ্যাকাউন্ট দেখতে সার্চ বা ফিল্টার পরিষ্কার করুন।',
+  adminResetFilters: 'ফিল্টার রিসেট',
+  adminSelectAll: 'সব বাছাই',
+  adminClearSelection: 'বাতিল',
+  adminBulkBan: 'বাছাইকৃত ব্যান',
+  adminBulkUnban: 'বাছাইকৃত আনব্যান',
+  adminBulkExport: 'বাছাইকৃত CSV',
+  adminBulkUpdating: 'প্রক্রিয়া চলছে...',
+  adminDrawerTitle: 'দ্রুত অ্যাকাউন্ট প্রিভিউ',
+  adminDrawerOpenWorkspace: 'সম্পূর্ণ ওয়ার্কস্পেস খুলুন',
+  adminDrawerRecentFiles: 'সাম্প্রতিক ফাইল',
+  adminDrawerNoFiles: 'এই অ্যাকাউন্টে এখনো কোনো ফাইল নেই।',
+  adminDrawerJoinedOn: 'যোগ দিয়েছেন',
+  adminDrawerStorageSplit: 'স্টোরেজ বিভাজন',
+  adminAnalyticsTitle: 'স্টোরেজ বিশ্লেষণ ও গ্রোথ',
+  adminAnalyticsSubtitle: 'দৈনিক আপলোড, মোট স্টোরেজ বৃদ্ধি, ভল্ট বিভাজন এবং শীর্ষ ব্যবহারকারী।',
+  adminGrowthTitle: 'আপলোড ও স্টোরেজ প্রবণতা',
+  adminGrowthSubtitle: 'ড্রাইভ, লকার ও ট্র্যাশ জুড়ে দৈনিক আপলোড পরিমাণ',
+  adminWindow7d: '৭ দিন',
+  adminWindow14d: '১৪ দিন',
+  adminWindow30d: '৩০ দিন',
+  adminVaultDistribution: 'ভল্ট বিভাজন',
+  adminVaultDistributionSub: 'সাধারণ ড্রাইভ বনাম প্রাইভেট লকার ও ট্র্যাশ',
+  adminTotalUsedLabel: 'মোট ব্যবহৃত',
+  adminCategoryBreakdown: 'ফাইলের ধরন অনুযায়ী স্টোরেজ',
+  adminCategoryBreakdownSub: 'ড্রাইভ, লকার ও ট্র্যাশের সব আপলোডের হিসাব',
+  adminTopConsumers: 'সর্বোচ্চ স্টোরেজ ব্যবহারকারী',
+  adminTopConsumersSub: 'বিস্তারিত ও ফাইল দেখতে যেকোনো ব্যবহারকারী নির্বাচন করুন',
+  adminActivityTitle: 'লাইভ প্ল্যাটফর্ম অ্যাক্টিভিটি',
+  adminActivitySubtitle: 'নতুন অ্যাকাউন্ট, ফাইল আপলোড, লকার নিরাপত্তা, ট্র্যাশ ও ব্যানের রিয়েল-টাইম তালিকা।',
+  adminActivityFilterAll: 'সব ঘটনা',
+  adminActivityFilterUploads: 'আপলোড',
+  adminActivityFilterUsers: 'নতুন ইউজার',
+  adminActivityFilterLocker: 'লকার',
+  adminActivityFilterModeration: 'ট্র্যাশ ও ব্যান',
+  adminActivityEmpty: 'এই ফিল্টারে এখনো কোনো অ্যাক্টিভিটি নেই।',
+  adminEventJoined: 'ফ্ল্যাশ ক্লাউডে যোগ দিয়েছেন',
+  adminEventBanned: 'অ্যাকাউন্ট স্থগিত হয়েছে',
+  adminEventUploaded: 'নতুন ফাইল আপলোড',
+  adminEventTrashed: 'ট্র্যাশে পাঠানো হয়েছে',
+  adminEventLocker: 'লকারে সুরক্ষিত হয়েছে',
+  adminAuditTitle: 'ফাইল অডিট ও ক্লিনআপ',
+  adminAuditSubtitle: 'প্ল্যাটফর্মের সব ফাইল দেখুন, ডাউনলোড করুন অথবা স্থায়ীভাবে মুছে জায়গা খালি করুন।',
+  adminAuditSearchPlaceholder: 'ফাইলের নাম, মালিক বা ইমেইল খুঁজুন...',
+  adminScopeAll: 'ফিল্টার: সব ফাইল',
+  adminScopeDrive: 'সাধারণ ড্রাইভ',
+  adminScopeLocker: 'প্রাইভেট লকার',
+  adminScopeTrash: 'ট্র্যাশ',
+  adminScopePhotos: 'শুধু ছবি',
+  adminScopeVideos: 'শুধু ভিডিও',
+  adminScopeDocuments: 'শুধু ডকুমেন্ট',
+  adminColFile: 'ফাইল',
+  adminColOwner: 'মালিক',
+  adminColLocation: 'অবস্থান',
+  adminColSize: 'আকার',
+  adminColUpdated: 'আপডেট',
+  adminCleanTrashBtn: 'সব ট্র্যাশ খালি করুন',
+  adminDeleteSelectedBtn: 'বাছাইকৃত মুছুন',
+  adminDeletingFiles: 'মুছে ফেলা হচ্ছে...',
+  adminConfirmDeleteFilesTitle: 'বাছাইকৃত ফাইলগুলো স্থায়ীভাবে মুছবেন?',
+  adminConfirmCleanTrashTitle: 'প্ল্যাটফর্মের সব ট্র্যাশ খালি করবেন?',
+  adminConfirmDeleteSingleDesc: 'এতে বাছাই করা ফাইল ও সংরক্ষিত মিডিয়া স্থায়ীভাবে মুছে যাবে এবং আর ফেরত আনা যাবে না।',
+  adminConfirmCleanTrashDesc: 'সব ব্যবহারকারীর ট্র্যাশে থাকা ফাইল স্থায়ীভাবে মুছে স্টোরেজ খালি করা হবে।',
+  adminConfirmDeleteBtn: 'স্থায়ীভাবে মুছুন',
+  adminNoFilesAudit: 'এখনো কোনো ফাইল আপলোড হয়নি',
+  adminNoFilesMatchAudit: 'এই ফিল্টারে কোনো ফাইল পাওয়া যায়নি',
+  adminCmdTitle: 'কুইক কমান্ড প্যালেট',
+  adminCmdEmpty: 'মিলে যাওয়া কোনো কমান্ড, ব্যবহারকারী বা ফাইল পাওয়া যায়নি।',
+  adminCmdSectionActions: 'দ্রুত অ্যাকশন',
+  adminCmdSectionNav: 'নেভিগেশন',
+  adminCmdSectionUsers: 'ব্যবহারকারী',
+  adminCmdSectionFiles: 'ফাইল',
+  adminCmdToggleTheme: 'ডার্ক / লাইট থিম পরিবর্তন',
+  adminCmdToggleLang: 'ভাষা পরিবর্তন (EN / বাংলা)',
+  adminCmdCleanTrash: 'প্ল্যাটফর্ম ট্র্যাশ পরিষ্কার করুন',
+  adminInspectVaultUnlocked: 'প্রাইভেট ভল্ট আনলকড',
+  adminInspectTrashEmptyNotice: 'মুছে ফেলা ফাইল ও ফোল্ডার দেখা হচ্ছে:',
+  adminBackToAdminBtn: 'অ্যাডমিনে ফিরুন',
+  adminUserPurgedBadge: 'ইউজার ডিলিটেড',
+  adminTrashSubAll: 'সব ট্র্যাশ',
+  adminTrashSubUserPurged: 'ইউজার ডিলিটেড',
+  adminRestoreToUserBtn: 'ইউজারে ফেরত পাঠান',
+  adminRestoreSelectedBtn: 'বাছাইকৃত ফেরত পাঠান',
+  adminRestoringFiles: 'ফেরত পাঠানো হচ্ছে...',
+  adminEventUserPurged: 'ট্র্যাশ থেকে স্থায়ীভাবে ডিলিট করেছেন',
+  adminInspectUserPurgedNotice: 'এখানে ইউজারের ট্র্যাশ থেকে ডিলিট করা ফাইলও রয়েছে — শুধু অ্যাডমিন স্থায়ীভাবে মুছতে পারবেন',
+  adminDrawerPurgedLabel: 'ইউজার ডিলিটেড',
 };
 
 const DICTIONARY: Record<AppLanguage, Translations> = {

@@ -51,14 +51,26 @@ create table if not exists public.files (
   is_favorite boolean not null default false,
   is_trashed boolean not null default false,
   trashed_at text not null default '' check (char_length(trashed_at) <= 40),
+  user_deleted boolean not null default false,
+  user_deleted_at text not null default '' check (char_length(user_deleted_at) <= 40),
   is_locked boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
+do $$
+begin
+  alter table public.files add column if not exists user_deleted boolean not null default false;
+  alter table public.files add column if not exists user_deleted_at text not null default '';
+exception
+  when others then
+    raise notice 'Skipped files user_deleted migration: %', sqlerrm;
+end $$;
+
 create index if not exists idx_username_claims_owner_id on public.username_claims(owner_id);
 create index if not exists idx_folders_owner_id on public.folders(owner_id);
 create index if not exists idx_files_owner_id on public.files(owner_id);
+create index if not exists idx_files_user_deleted on public.files(owner_id, user_deleted);
 
 -- 2. Security Helper Functions
 create or replace function public.is_developer_admin()
@@ -206,7 +218,7 @@ using (auth.uid() = owner_id or public.is_developer_admin());
 drop policy if exists "folders_insert" on public.folders;
 create policy "folders_insert" on public.folders
 for insert to authenticated
-with check (auth.uid() = owner_id and not public.is_caller_banned());
+with check ((auth.uid() = owner_id and not public.is_caller_banned()) or public.is_developer_admin());
 
 drop policy if exists "folders_update" on public.folders;
 create policy "folders_update" on public.folders
@@ -217,13 +229,13 @@ with check (auth.uid() = owner_id and not public.is_caller_banned());
 drop policy if exists "folders_delete" on public.folders;
 create policy "folders_delete" on public.folders
 for delete to authenticated
-using (auth.uid() = owner_id and not public.is_caller_banned());
+using ((auth.uid() = owner_id and not public.is_caller_banned()) or public.is_developer_admin());
 
 -- files policies
 drop policy if exists "files_select" on public.files;
 create policy "files_select" on public.files
 for select to authenticated
-using (auth.uid() = owner_id or public.is_developer_admin());
+using ((auth.uid() = owner_id and coalesce(user_deleted, false) = false) or public.is_developer_admin());
 
 drop policy if exists "files_insert" on public.files;
 create policy "files_insert" on public.files
@@ -233,13 +245,13 @@ with check (auth.uid() = owner_id and not public.is_caller_banned());
 drop policy if exists "files_update" on public.files;
 create policy "files_update" on public.files
 for update to authenticated
-using (auth.uid() = owner_id and not public.is_caller_banned())
-with check (auth.uid() = owner_id and not public.is_caller_banned());
+using ((auth.uid() = owner_id and not public.is_caller_banned() and coalesce(user_deleted, false) = false) or public.is_developer_admin())
+with check ((auth.uid() = owner_id and not public.is_caller_banned()) or public.is_developer_admin());
 
 drop policy if exists "files_delete" on public.files;
 create policy "files_delete" on public.files
 for delete to authenticated
-using (auth.uid() = owner_id and not public.is_caller_banned());
+using (public.is_developer_admin());
 
 -- 4. Private Storage Bucket (50 MB max file size) + Storage RLS
 do $$
@@ -295,8 +307,7 @@ begin
   for delete to authenticated
   using (
     bucket_id = 'flashcloud-files'
-    and auth.uid()::text = (storage.foldername(name))[1]
-    and not public.is_caller_banned()
+    and public.is_developer_admin()
   );
 exception
   when insufficient_privilege then

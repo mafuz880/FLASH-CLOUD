@@ -59,6 +59,9 @@ import {
 import {
   AccountNotFoundError,
   UsernameTakenError,
+  adminBatchSetBanStatusInCloud,
+  adminDeleteFilesInCloud,
+  adminRestoreFilesInCloud,
   createFolderInCloud,
   moveFileToFolderInCloud,
   permanentlyDeleteFileFromCloud,
@@ -91,6 +94,8 @@ import type {
 import {
   SCHEMA_LIMITS,
   TELEGRAM_DIRECT_PART_BYTES,
+  applyAdminRestoreToFilesState,
+  applyUserPurgeToFilesState,
   buildBulkDeletePlan,
   buildPersistentSessionSnapshot,
   buildStorageUrl,
@@ -1555,7 +1560,7 @@ export default function App() {
         setPreviewFile(null);
       }
       if (autostartActive) {
-        setFiles((prev) => prev.filter((f) => f.id !== fileItem.id));
+        setFiles((prev) => applyUserPurgeToFilesState(prev, new Set([fileItem.id])));
         return;
       }
       await permanentlyDeleteFileFromCloud(fileItem);
@@ -1572,7 +1577,11 @@ export default function App() {
       }
       if (autostartActive) {
         setFolders((prev) => prev.filter((f) => !subtreeFolderSet.has(f.id)));
-        setFiles((prev) => prev.filter((f) => !subtreeFolderSet.has(f.folderId)));
+        setFiles((prev) =>
+          applyUserPurgeToFilesState(prev, subtreeFileIds, {
+            unlinkFolderIds: subtreeFolderSet,
+          })
+        );
         return;
       }
       await permanentlyDeleteFolderFromCloud(folderItem, subtree.files, subtree.folderIds);
@@ -1593,7 +1602,7 @@ export default function App() {
     }
 
     const standaloneTrashedFiles = files.filter(
-      (f) => f.isTrashed && !f.isLocked && !coveredFileIds.has(f.id)
+      (f) => f.isTrashed && !f.isLocked && !f.userDeleted && !coveredFileIds.has(f.id)
     );
     for (const fileItem of standaloneTrashedFiles) {
       await handleDeleteForever('file', fileItem);
@@ -1786,6 +1795,124 @@ export default function App() {
     await setUserBanStatusInCloud(targetUser.uid, nextBanned);
   };
 
+  const handleBulkToggleBanUsers = async (
+    targetUsers: UserProfile[],
+    nextBanned: boolean
+  ) => {
+    const safeTargets = targetUsers.filter((u) => !isDeveloperAdminEmail(u.email));
+    if (safeTargets.length === 0) return;
+
+    if (autostartActive) {
+      const targetSet = new Set(safeTargets.map((u) => u.uid));
+      const bannedAt = nextBanned ? new Date().toISOString() : '';
+      setAdminUsers((prev) =>
+        prev.map((u) =>
+          targetSet.has(u.uid) ? { ...u, isBanned: nextBanned, bannedAt } : u
+        )
+      );
+      if (profile && targetSet.has(profile.uid)) {
+        setProfile((prev) => (prev ? { ...prev, isBanned: nextBanned, bannedAt } : prev));
+      }
+      return;
+    }
+
+    await adminBatchSetBanStatusInCloud(
+      safeTargets.map((u) => u.uid),
+      nextBanned
+    );
+  };
+
+  const handleAdminDeleteFiles = async (targetFiles: CloudFile[]) => {
+    if (targetFiles.length === 0) return;
+    if (autostartActive) {
+      const idSet = new Set(targetFiles.map((f) => f.id));
+      setAdminFiles((prev) => prev.filter((f) => !idSet.has(f.id)));
+      setFiles((prev) => prev.filter((f) => !idSet.has(f.id)));
+      if (previewFile && idSet.has(previewFile.id)) {
+        setPreviewFile(null);
+      }
+      return;
+    }
+
+    await adminDeleteFilesInCloud(targetFiles);
+    const idSet = new Set(targetFiles.map((f) => f.id));
+    if (previewFile && idSet.has(previewFile.id)) {
+      setPreviewFile(null);
+    }
+  };
+
+  const handleAdminRestoreFiles = async (targetFiles: CloudFile[]) => {
+    if (targetFiles.length === 0) return;
+    if (autostartActive) {
+      const now = Date.now();
+      const idSet = new Set(targetFiles.map((f) => f.id));
+      const allActiveFolders = [...folders, ...adminFolders].filter((f) => !f.isTrashed);
+      const activeFolderById = new Map(allActiveFolders.map((f) => [f.id, f]));
+      const fallbackFolderIdByOwner = new Map<string, string>();
+      const createdUserFolders: CloudFolder[] = [];
+      const createdAdminFolders: CloudFolder[] = [];
+
+      for (const fld of allActiveFolders) {
+        if (!fld.isLocked && !fld.parentId && fld.name.trim().toLowerCase() === 'restored files') {
+          fallbackFolderIdByOwner.set(fld.ownerId, fld.id);
+        }
+      }
+
+      for (const file of targetFiles) {
+        const existingFolder = file.folderId ? activeFolderById.get(file.folderId) : undefined;
+        const keepOriginal = Boolean(
+          existingFolder &&
+            existingFolder.ownerId === file.ownerId &&
+            Boolean(existingFolder.isLocked) === Boolean(file.isLocked)
+        );
+        if (
+          !keepOriginal &&
+          !file.isLocked &&
+          file.category !== 'image' &&
+          file.category !== 'video' &&
+          file.ownerId &&
+          !fallbackFolderIdByOwner.has(file.ownerId)
+        ) {
+          const newFolder: CloudFolder = {
+            id: sanitizeId(`fld_restored_${now}_${Math.random().toString(36).slice(2, 6)}`),
+            ownerId: file.ownerId,
+            name: 'Restored Files',
+            parentId: '',
+            isFavorite: false,
+            isTrashed: false,
+            trashedAt: '',
+            isLocked: false,
+            createdAtMs: now,
+            updatedAtMs: now,
+          };
+          fallbackFolderIdByOwner.set(file.ownerId, newFolder.id);
+          if (file.ownerId === currentUid) {
+            createdUserFolders.push(newFolder);
+          } else {
+            createdAdminFolders.push(newFolder);
+          }
+        }
+      }
+
+      const nextFolders = [...allActiveFolders, ...createdUserFolders, ...createdAdminFolders];
+      if (createdUserFolders.length > 0) {
+        setFolders((prev) => [...createdUserFolders, ...prev]);
+      }
+      if (createdAdminFolders.length > 0) {
+        setAdminFolders((prev) => [...createdAdminFolders, ...prev]);
+      }
+      setFiles((prev) =>
+        applyAdminRestoreToFilesState(prev, idSet, nextFolders, now, fallbackFolderIdByOwner)
+      );
+      setAdminFiles((prev) =>
+        applyAdminRestoreToFilesState(prev, idSet, nextFolders, now, fallbackFolderIdByOwner)
+      );
+      return;
+    }
+
+    await adminRestoreFilesInCloud(targetFiles, adminFolders);
+  };
+
   const handleLockerPinSubmit = async (pin: string): Promise<boolean> => {
     if (handleTryDeveloperPin(pin)) {
       return true;
@@ -1861,13 +1988,18 @@ export default function App() {
     if (developerPortalOpen) {
       const sourcePool = autostartActive ? [...files, ...adminFiles] : adminFiles;
       const latestAdmin = sourcePool.find((f) => f.id === previewFile.id);
-      if (latestAdmin && latestAdmin.name !== previewFile.name) {
+      if (
+        latestAdmin &&
+        (latestAdmin.name !== previewFile.name ||
+          latestAdmin.isTrashed !== previewFile.isTrashed ||
+          Boolean(latestAdmin.userDeleted) !== Boolean(previewFile.userDeleted))
+      ) {
         setPreviewFile(latestAdmin);
       }
       return;
     }
     const latest = files.find((f) => f.id === previewFile.id);
-    if (!latest || (latest.isLocked && !lockerUnlocked)) {
+    if (!latest || latest.userDeleted || (latest.isLocked && !lockerUnlocked)) {
       setPreviewFile(null);
       return;
     }
@@ -2174,11 +2306,12 @@ export default function App() {
           portalFiles.filter(
             (f) =>
               f.ownerId === previewFile.ownerId &&
-              Boolean(f.isTrashed) === Boolean(previewFile.isTrashed) &&
+              Boolean(f.isTrashed || f.userDeleted) === Boolean(previewFile.isTrashed || previewFile.userDeleted) &&
               Boolean(f.isLocked) === Boolean(previewFile.isLocked) &&
               f.folderId === previewFile.folderId
           ),
           portalFiles,
+          true,
           true
         )
       : [];
@@ -2195,6 +2328,9 @@ export default function App() {
           errorMsg={adminError}
           onDismissError={() => setAdminError(null)}
           onToggleBanUser={handleToggleBanUser}
+          onBulkToggleBanUsers={handleBulkToggleBanUsers}
+          onDeleteFiles={handleAdminDeleteFiles}
+          onRestoreFiles={handleAdminRestoreFiles}
           onPreviewFile={(file) => setPreviewFile(file)}
           onExit={() => {
             setPreviewFile(null);
@@ -2216,7 +2352,7 @@ export default function App() {
 
   const totalTrashCount =
     folders.filter((f) => f.isTrashed && !f.isLocked).length +
-    files.filter((f) => f.isTrashed && !f.isLocked).length;
+    files.filter((f) => f.isTrashed && !f.isLocked && !f.userDeleted).length;
 
   const selectedFoldersList = visibleItems.folders.filter((f) => selectedFolderIds.has(f.id));
   const selectedFilesList = visibleItems.files.filter((f) => selectedFileIds.has(f.id));

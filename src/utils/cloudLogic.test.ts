@@ -8,8 +8,12 @@ import {
   TELEGRAM_DIRECT_PART_BYTES,
   TELEGRAM_LARGE_PART_BYTES,
   UPLOAD_CHUNK_SIZE_BYTES,
+  applyAdminRestoreToFilesState,
+  applyUserPurgeToFilesState,
+  buildAdminActivityFeed,
   buildGalleryThumbnailUrl,
   buildStorageUrl,
+  buildTrashCleanupSummary,
   canClaimUsername,
   categorizeFile,
   clampPanOffset,
@@ -19,9 +23,12 @@ import {
   computeFolderStats,
   computePullDismissVisuals,
   computeRotatedMediaFrame,
+  computeStorageGrowthSeries,
   computeTwoFingerAngleDeg,
   computeTwoFingerRotationStep,
   computeUploadChunks,
+  filterAdminBulkBanTargets,
+  filterAdminUserItems,
   filterAndSearchItems,
   formatFileSize,
   formatItemCount,
@@ -35,6 +42,8 @@ import {
   parseUploadServerResponse,
   resolveCanonicalOAuthRedirect,
   resolveCarouselPagerSlots,
+  resolvePreviewCarouselFiles,
+  resolveRecentItems,
   resolveTargetSlideDirection,
   resolveTelegramUploadPlan,
   sanitizeId,
@@ -1604,4 +1613,412 @@ test('serializePendingOAuthDraft and parsePendingOAuthDraft preserve signup draf
   assert.equal(parsePendingOAuthDraft('{bad json', now), null);
   assert.equal(parsePendingOAuthDraft(null, now), null);
 });
+
+test('computeStorageGrowthSeries, buildAdminActivityFeed, buildTrashCleanupSummary, and filterAdminBulkBanTargets derive accurate console data', () => {
+  const baseNow = Date.UTC(2026, 11, 2, 12, 0, 0);
+  const dayMs = 24 * 60 * 60 * 1000;
+  const users = [
+    {
+      uid: 'admin-1',
+      username: 'hunteradmin',
+      email: 'mail.hunterflash@gmail.com',
+      phone: '',
+      photoURL: '',
+      isBanned: false,
+      createdAtMs: baseNow - 20 * dayMs,
+      updatedAtMs: baseNow - 20 * dayMs,
+    },
+    {
+      uid: 'u-1',
+      username: 'rahim',
+      email: 'rahim@gmail.com',
+      phone: '+8801711000000',
+      photoURL: '',
+      isBanned: false,
+      createdAtMs: baseNow - 2 * dayMs,
+      updatedAtMs: baseNow - 2 * dayMs,
+    },
+    {
+      uid: 'u-2',
+      username: 'karim',
+      email: 'karim@gmail.com',
+      phone: '',
+      photoURL: '',
+      isBanned: true,
+      bannedAt: new Date(baseNow - 1 * dayMs).toISOString(),
+      createdAtMs: baseNow - 10 * dayMs,
+      updatedAtMs: baseNow - 1 * dayMs,
+    },
+  ];
+  const folders = [
+    {
+      id: 'fld-1',
+      ownerId: 'u-1',
+      name: 'Secret Docs',
+      parentId: '',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: true,
+      createdAtMs: baseNow - 2 * dayMs,
+      updatedAtMs: baseNow - 1 * dayMs,
+    },
+  ];
+  const files: CloudFile[] = [
+    {
+      id: 'f-old',
+      ownerId: 'u-1',
+      name: 'baseline.jpg',
+      folderId: '',
+      mimeType: 'image/jpeg',
+      category: 'image',
+      sizeBytes: 1000,
+      storageKey: 'tg--1',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: false,
+      createdAtMs: baseNow - 15 * dayMs,
+      updatedAtMs: baseNow - 15 * dayMs,
+    },
+    {
+      id: 'f-recent',
+      ownerId: 'u-1',
+      name: 'vault-id.pdf',
+      folderId: 'fld-1',
+      mimeType: 'application/pdf',
+      category: 'document',
+      sizeBytes: 2500,
+      storageKey: 'tg--2',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: true,
+      createdAtMs: baseNow - 1 * dayMs,
+      updatedAtMs: baseNow - 1 * dayMs,
+    },
+    {
+      id: 'f-trash',
+      ownerId: 'u-2',
+      name: 'junk.mp4',
+      folderId: '',
+      mimeType: 'video/mp4',
+      category: 'video',
+      sizeBytes: 5000,
+      storageKey: 'tg--3',
+      isFavorite: false,
+      isTrashed: true,
+      trashedAt: new Date(baseNow).toISOString(),
+      isLocked: false,
+      createdAtMs: baseNow,
+      updatedAtMs: baseNow,
+    },
+  ];
+
+  const series = computeStorageGrowthSeries(files, users, 7, baseNow);
+  assert.equal(series.length, 7);
+  assert.equal(series[series.length - 1]?.uploadedCount, 1);
+  assert.equal(series[series.length - 1]?.uploadedBytes, 5000);
+  assert.equal(series[series.length - 1]?.cumulativeBytes, 8500);
+  assert.equal(series[series.length - 3]?.newUsersCount, 1);
+
+  const feed = buildAdminActivityFeed(users, folders, files, 20);
+  assert.equal(feed[0]?.kind, 'file_trashed');
+  assert.equal(feed.some((e) => e.kind === 'user_banned' && e.actorUid === 'u-2'), true);
+  assert.equal(feed.some((e) => e.kind === 'locker_secured'), true);
+
+  const trash = buildTrashCleanupSummary(files);
+  assert.equal(trash.count, 1);
+  assert.equal(trash.totalBytes, 5000);
+  assert.equal(trash.affectedOwnerCount, 1);
+
+  const selected = new Set(['admin-1', 'u-1', 'u-2']);
+  const banTargets = filterAdminBulkBanTargets(users, selected, true);
+  assert.deepEqual(
+    banTargets.map((u) => u.uid),
+    ['u-1']
+  );
+  const unbanTargets = filterAdminBulkBanTargets(users, selected, false);
+  assert.deepEqual(
+    unbanTargets.map((u) => u.uid),
+    ['u-2']
+  );
+});
+
+test('User-Purged Trash escalation hides files from all user views, exposes them in Admin Trash/Inspect, and Admin Restore returns them to active workspace', () => {
+  const now = 1_750_000_000_000;
+  const users = [
+    {
+      uid: 'u1',
+      username: 'rahim',
+      email: 'rahim@gmail.com',
+      phone: '+8801711111111',
+      photoURL: '',
+      isBanned: false,
+      createdAtMs: now - 50_000,
+      updatedAtMs: now - 50_000,
+    },
+  ];
+  const folders: CloudFolder[] = [
+    {
+      id: 'fld_trashed',
+      ownerId: 'u1',
+      name: 'Old Trip',
+      parentId: '',
+      isFavorite: false,
+      isTrashed: true,
+      trashedAt: new Date(now - 20_000).toISOString(),
+      isLocked: false,
+      createdAtMs: now - 40_000,
+      updatedAtMs: now - 20_000,
+    },
+    {
+      id: 'fld_active',
+      ownerId: 'u1',
+      name: 'Work Docs',
+      parentId: '',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: false,
+      createdAtMs: now - 40_000,
+      updatedAtMs: now - 10_000,
+    },
+  ];
+  const initialFiles: CloudFile[] = [
+    {
+      id: 'f_photo_trash',
+      ownerId: 'u1',
+      name: 'beach.jpg',
+      folderId: '',
+      mimeType: 'image/jpeg',
+      category: 'image',
+      sizeBytes: 4000,
+      storageKey: 'tg--11',
+      isFavorite: true,
+      isTrashed: true,
+      trashedAt: new Date(now - 10_000).toISOString(),
+      isLocked: false,
+      createdAtMs: now - 30_000,
+      updatedAtMs: now - 10_000,
+    },
+    {
+      id: 'f_nested_doc',
+      ownerId: 'u1',
+      name: 'ticket.pdf',
+      folderId: 'fld_trashed',
+      mimeType: 'application/pdf',
+      category: 'document',
+      sizeBytes: 8000,
+      storageKey: 'tg--12',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: false,
+      createdAtMs: now - 30_000,
+      updatedAtMs: now - 20_000,
+    },
+    {
+      id: 'f_active_doc',
+      ownerId: 'u1',
+      name: 'invoice.pdf',
+      folderId: 'fld_active',
+      mimeType: 'application/pdf',
+      category: 'document',
+      sizeBytes: 2000,
+      storageKey: 'tg--13',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: false,
+      createdAtMs: now - 25_000,
+      updatedAtMs: now - 10_000,
+    },
+  ];
+
+  // 1. User deletes single file forever + deletes trashed folder forever
+  const afterSingle = applyUserPurgeToFilesState(initialFiles, new Set(['f_photo_trash']), {
+    nowMs: now,
+  });
+  const afterFolderDelete = applyUserPurgeToFilesState(afterSingle, new Set(['f_nested_doc']), {
+    unlinkFolderIds: new Set(['fld_trashed']),
+    nowMs: now + 1000,
+  });
+  const remainingFolders = folders.filter((f) => f.id !== 'fld_trashed');
+
+  const purgedPhoto = afterFolderDelete.find((f) => f.id === 'f_photo_trash')!;
+  const purgedDoc = afterFolderDelete.find((f) => f.id === 'f_nested_doc')!;
+  assert.equal(purgedPhoto.userDeleted, true);
+  assert.equal(purgedPhoto.isTrashed, true);
+  assert.equal(purgedPhoto.isFavorite, false);
+  assert.equal(purgedDoc.userDeleted, true);
+  assert.equal(purgedDoc.isTrashed, true);
+  assert.equal(purgedDoc.folderId, '');
+
+  // 2. Completely hidden from EVERY user view, search, recent, and preview carousel
+  for (const section of ['files', 'gallery', 'favourite', 'locker', 'trash'] as const) {
+    const res = filterAndSearchItems({
+      section,
+      activeFolderId: '',
+      searchQuery: '',
+      galleryFilter: 'all',
+      sortBy: 'newest',
+      lockerUnlocked: true,
+      folders: remainingFolders,
+      files: afterFolderDelete,
+    });
+    assert.equal(
+      res.files.some((f) => f.id === 'f_photo_trash' || f.id === 'f_nested_doc'),
+      false,
+      `Purged files must be hidden in user section ${section}`
+    );
+  }
+  const userSearchRes = filterAndSearchItems({
+    section: 'files',
+    activeFolderId: '',
+    searchQuery: 'beach',
+    galleryFilter: 'all',
+    sortBy: 'newest',
+    lockerUnlocked: true,
+    folders: remainingFolders,
+    files: afterFolderDelete,
+  });
+  assert.equal(userSearchRes.files.length, 0);
+
+  const userRecents = resolveRecentItems(
+    [
+      { kind: 'file', id: 'f_photo_trash', openedAtMs: now },
+      { kind: 'file', id: 'f_active_doc', openedAtMs: now - 1000 },
+    ],
+    remainingFolders,
+    afterFolderDelete,
+    4
+  );
+  assert.deepEqual(
+    userRecents.map((r) => r.item.id),
+    ['f_active_doc']
+  );
+
+  // User Preview carousel refuses userDeleted file; Admin Preview allows it
+  assert.deepEqual(
+    resolvePreviewCarouselFiles(purgedPhoto, afterFolderDelete, afterFolderDelete, true, false),
+    []
+  );
+  assert.equal(
+    resolvePreviewCarouselFiles(
+      purgedPhoto,
+      afterFolderDelete.filter((f) => f.isTrashed || f.userDeleted),
+      afterFolderDelete,
+      true,
+      true
+    ).length,
+    2
+  );
+  assert.equal(
+    resolvePreviewCarouselFiles(purgedPhoto, [], afterFolderDelete, true, true).length,
+    2
+  );
+
+  // 3. Visible in Admin Trash summary, Admin Inspect Trash, and Admin Activity Feed
+  const summary = buildTrashCleanupSummary(afterFolderDelete);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.userPurgedCount, 2);
+  assert.equal(summary.userPurgedBytes, 12000);
+
+  const adminTrashInspect = filterAndSearchItems({
+    section: 'trash',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'newest',
+    lockerUnlocked: true,
+    includeUserDeleted: true,
+    folders: remainingFolders,
+    files: afterFolderDelete,
+  });
+  assert.deepEqual(
+    adminTrashInspect.files.map((f) => f.id).sort(),
+    ['f_nested_doc', 'f_photo_trash']
+  );
+
+  const adminUserTrash = filterAdminUserItems({
+    ownerId: 'u1',
+    scope: 'trash',
+    activeFolderId: '',
+    searchQuery: '',
+    folders: remainingFolders,
+    files: afterFolderDelete,
+  });
+  assert.equal(adminUserTrash.files.length, 2);
+
+  const feed = buildAdminActivityFeed(users, remainingFolders, afterFolderDelete, 20);
+  assert.equal(feed.some((e) => e.kind === 'file_user_purged' && e.file?.id === 'f_photo_trash'), true);
+  assert.equal(feed.some((e) => e.kind === 'file_user_purged' && e.file?.id === 'f_nested_doc'), true);
+
+  // 4. Admin restores both files back to user cleanly (orphaned non-media doc placed into Restored Files folder)
+  const restoredFolderMap = new Map<string, string>([['u1', 'fld_restored']]);
+  const foldersWithRestored: CloudFolder[] = [
+    ...remainingFolders,
+    {
+      id: 'fld_restored',
+      ownerId: 'u1',
+      name: 'Restored Files',
+      parentId: '',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: false,
+      createdAtMs: now + 2000,
+      updatedAtMs: now + 2000,
+    },
+  ];
+  const afterRestore = applyAdminRestoreToFilesState(
+    afterFolderDelete,
+    new Set(['f_photo_trash', 'f_nested_doc']),
+    foldersWithRestored,
+    now + 2000,
+    restoredFolderMap
+  );
+  const restoredPhoto = afterRestore.find((f) => f.id === 'f_photo_trash')!;
+  const restoredDoc = afterRestore.find((f) => f.id === 'f_nested_doc')!;
+  assert.equal(restoredPhoto.isTrashed, false);
+  assert.equal(restoredPhoto.userDeleted, false);
+  assert.equal(restoredPhoto.folderId, '');
+  assert.equal(restoredDoc.isTrashed, false);
+  assert.equal(restoredDoc.userDeleted, false);
+  assert.equal(restoredDoc.folderId, 'fld_restored');
+
+  // Visible to user again in Gallery & Restored Files folder!
+  const restoredGallery = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'newest',
+    lockerUnlocked: false,
+    folders: foldersWithRestored,
+    files: afterRestore,
+  });
+  assert.deepEqual(
+    restoredGallery.files.map((f) => f.id),
+    ['f_photo_trash']
+  );
+
+  const restoredDocsFolderView = filterAndSearchItems({
+    section: 'files',
+    activeFolderId: 'fld_restored',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'newest',
+    lockerUnlocked: false,
+    folders: foldersWithRestored,
+    files: afterRestore,
+  });
+  assert.deepEqual(
+    restoredDocsFolderView.files.map((f) => f.id),
+    ['f_nested_doc']
+  );
+});
+
+
 

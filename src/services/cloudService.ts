@@ -460,6 +460,10 @@ export async function upsertUserProfile(
 
   let createdClaim = false;
   if (!existingClaim) {
+    const { data: liveSessionData } = await client.auth.getSession();
+    if (liveSessionData.session?.user?.id !== uid) {
+      throw new Error('Auth session missing! Please sign in with Gmail again to finish creating your account.');
+    }
     const { error: insertClaimErr } = await client.from('username_claims').insert({
       username_key: nextKey,
       owner_id: uid,

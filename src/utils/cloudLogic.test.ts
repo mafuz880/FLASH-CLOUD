@@ -31,12 +31,14 @@ import {
   normalizeAngleDeltaDeg,
   normalizeTelegramUploadCapabilities,
   normalizeUsername,
+  parsePendingOAuthDraft,
   parseUploadServerResponse,
   resolveCanonicalOAuthRedirect,
   resolveCarouselPagerSlots,
   resolveTargetSlideDirection,
   resolveTelegramUploadPlan,
   sanitizeId,
+  serializePendingOAuthDraft,
   shouldDismissVerticalSwipe,
   snapRotationToQuarterTurn,
   validateLoginProfile,
@@ -1585,3 +1587,21 @@ test('resolveCanonicalOAuthRedirect canonicalizes Vercel preview URLs to https:/
     isPreviewOrigin: false,
   });
 });
+
+test('serializePendingOAuthDraft and parsePendingOAuthDraft preserve signup draft within TTL and reject expired drafts', () => {
+  const now = 1_700_000_000_000;
+  const serialized = serializePendingOAuthDraft(
+    { mode: 'signup', username: 'hunter_flash', phone: '+8801712345678' },
+    now
+  );
+  assert.deepEqual(parsePendingOAuthDraft(serialized, now + 60_000), {
+    mode: 'signup',
+    username: 'hunter_flash',
+    phone: '+8801712345678',
+    savedAt: now,
+  });
+  assert.equal(parsePendingOAuthDraft(serialized, now + 11 * 60 * 1000), null);
+  assert.equal(parsePendingOAuthDraft('{bad json', now), null);
+  assert.equal(parsePendingOAuthDraft(null, now), null);
+});
+

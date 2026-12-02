@@ -105,15 +105,18 @@ import {
   isDeveloperAdminEmail,
   isDeveloperPortalUnlockPin,
   isExplicitInvalidSessionError,
+  parsePendingOAuthDraft,
   parsePersistentSessionSnapshot,
   pruneSelectedIds,
   recordRecentItem,
   resolvePreviewCarouselFiles,
   resolveRecentItems,
   sanitizeId,
+  serializePendingOAuthDraft,
   toggleIdInSet,
   verifyLockerPin,
   type FormattedSupabaseAuthError,
+  type PendingOAuthDraft,
   type PersistentSessionSnapshot,
   type RecentItemRef,
 } from './utils/cloudLogic';
@@ -128,6 +131,58 @@ const WORKSPACE_CACHE_PREFIX = 'flash_cloud_workspace_v1_';
 function isAutostartMode(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('autostart') === '1';
+}
+
+function savePendingOAuthDraftStorage(draft: {
+  mode: 'login' | 'signup';
+  username: string;
+  phone: string;
+}): void {
+  if (typeof window === 'undefined') return;
+  const serialized = serializePendingOAuthDraft(draft);
+  try {
+    window.sessionStorage.setItem(OAUTH_PENDING_DRAFT_KEY, serialized);
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
+  try {
+    window.localStorage.setItem(OAUTH_PENDING_DRAFT_KEY, serialized);
+  } catch {
+    // Ignore localStorage restrictions
+  }
+}
+
+function readPendingOAuthDraftStorage(): PendingOAuthDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const sessionRaw = window.sessionStorage.getItem(OAUTH_PENDING_DRAFT_KEY);
+    const parsedSession = parsePendingOAuthDraft(sessionRaw);
+    if (parsedSession) return parsedSession;
+  } catch {
+    // Ignore sessionStorage errors
+  }
+  try {
+    const localRaw = window.localStorage.getItem(OAUTH_PENDING_DRAFT_KEY);
+    const parsedLocal = parsePendingOAuthDraft(localRaw);
+    if (parsedLocal) return parsedLocal;
+  } catch {
+    // Ignore localStorage errors
+  }
+  return null;
+}
+
+function clearPendingOAuthDraftStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(OAUTH_PENDING_DRAFT_KEY);
+  } catch {
+    // Ignore
+  }
+  try {
+    window.localStorage.removeItem(OAUTH_PENDING_DRAFT_KEY);
+  } catch {
+    // Ignore
+  }
 }
 
 function readBootSessionState(): {
@@ -735,40 +790,29 @@ export default function App() {
         }
       });
 
-      const consumePendingDraft = (): {
+      const peekPendingDraft = (): {
         mode: 'login' | 'signup';
         username: string;
         phone: string;
       } | null => {
         if (pendingCredentialsRef.current) {
-          const draft = pendingCredentialsRef.current;
-          pendingCredentialsRef.current = null;
-          return draft;
+          return pendingCredentialsRef.current;
         }
-        try {
-          const raw = sessionStorage.getItem(OAUTH_PENDING_DRAFT_KEY);
-          if (!raw) return null;
-          sessionStorage.removeItem(OAUTH_PENDING_DRAFT_KEY);
-          const parsed = JSON.parse(raw) as {
-            mode?: string;
-            username?: string;
-            phone?: string;
-            savedAt?: number;
-          };
-          if (parsed.savedAt && Date.now() - parsed.savedAt > 10 * 60 * 1000) {
-            return null;
-          }
-          return {
-            mode: parsed.mode === 'signup' ? 'signup' : 'login',
-            username: typeof parsed.username === 'string' ? parsed.username : '',
-            phone: typeof parsed.phone === 'string' ? parsed.phone : '',
-          };
-        } catch {
-          return null;
-        }
+        const storedDraft = readPendingOAuthDraftStorage();
+        if (!storedDraft) return null;
+        return {
+          mode: storedDraft.mode,
+          username: storedDraft.username,
+          phone: storedDraft.phone,
+        };
       };
 
-      const syncSession = async (
+      const clearPendingDraft = () => {
+        pendingCredentialsRef.current = null;
+        clearPendingOAuthDraftStorage();
+      };
+
+      const runSyncSession = async (
         session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session'],
         event: string
       ) => {
@@ -776,6 +820,7 @@ export default function App() {
         const user = session?.user ?? null;
         if (!user) {
           if (event === 'SIGNED_OUT') {
+            clearPendingDraft();
             clearToLogin();
             return;
           }
@@ -804,7 +849,7 @@ export default function App() {
           setCachedGmailAccessToken(session.provider_token);
         }
 
-        const pending = consumePendingDraft();
+        const pending = peekPendingDraft();
         const isFreshInteractiveLogin = Boolean(pending) || event === 'SIGNED_IN';
 
         if (!isFreshInteractiveLogin && typeof window !== 'undefined') {
@@ -812,6 +857,7 @@ export default function App() {
             window.localStorage.getItem(PERSISTENT_SESSION_KEY)
           );
           if (stored.expired) {
+            clearPendingDraft();
             await client.auth.signOut().catch(() => {});
             clearToLogin();
             return;
@@ -855,6 +901,7 @@ export default function App() {
             pending?.mode ?? 'session'
           );
           if (cancelled) return;
+          clearPendingDraft();
           handledAuthUserRef.current = user.id;
           const nextAuthMeta = {
             email: user.email || hydrated.email || '',
@@ -873,6 +920,7 @@ export default function App() {
           setProfile(hydrated);
         } catch (err) {
           if (cancelled) return;
+          clearPendingDraft();
           if (err instanceof AccountNotFoundError && !pending) {
             await client.auth.signOut().catch(() => {});
             clearToLogin();
@@ -908,6 +956,23 @@ export default function App() {
         }
       };
 
+      // Serialize all auth state transitions through a single-flight queue so
+      // INITIAL_SESSION and SIGNED_IN never race or trigger a concurrent signOut mid-signup.
+      let syncQueue: Promise<void> = Promise.resolve();
+      let receivedAuthSessionEvent = false;
+      const syncSession = (
+        session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session'],
+        event: string
+      ): Promise<void> => {
+        if (session?.user) {
+          receivedAuthSessionEvent = true;
+        }
+        syncQueue = syncQueue
+          .catch(() => {})
+          .then(() => runSyncSession(session, event));
+        return syncQueue;
+      };
+
       const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
         void syncSession(session, event);
       });
@@ -919,11 +984,14 @@ export default function App() {
       if (cancelled) return;
 
       if (live.session) {
-        await syncSession(live.session, 'INITIAL_SESSION');
+        if (!receivedAuthSessionEvent) {
+          await syncSession(live.session, 'INITIAL_SESSION');
+        }
         return;
       }
 
       if (live.invalidRefreshToken) {
+        clearPendingDraft();
         await client.auth.signOut().catch(() => {});
         clearToLogin();
         return;
@@ -1177,14 +1245,7 @@ export default function App() {
 
     setIsSigningIn(true);
     pendingCredentialsRef.current = { mode, username, phone };
-    try {
-      sessionStorage.setItem(
-        OAUTH_PENDING_DRAFT_KEY,
-        JSON.stringify({ mode, username, phone, savedAt: Date.now() })
-      );
-    } catch {
-      // Ignore storage restriction
-    }
+    savePendingOAuthDraftStorage({ mode, username, phone });
 
     try {
       const oauthRes = await startGoogleOAuthLogin();
@@ -1194,11 +1255,7 @@ export default function App() {
       }
     } catch (error) {
       pendingCredentialsRef.current = null;
-      try {
-        sessionStorage.removeItem(OAUTH_PENDING_DRAFT_KEY);
-      } catch {
-        // Ignore
-      }
+      clearPendingOAuthDraftStorage();
       const latestStatus = getSupabaseConfigStatus();
       const formatted = formatSupabaseAuthError(error, {
         origin: typeof window !== 'undefined' ? window.location.origin : '',

@@ -2493,3 +2493,54 @@ export function computeTwoFingerRotationStep({
     nextRotationDeg: safeCurrent,
   };
 }
+
+export interface PendingOAuthDraft {
+  mode: 'login' | 'signup';
+  username: string;
+  phone: string;
+  savedAt: number;
+}
+
+export const PENDING_OAUTH_DRAFT_TTL_MS = 10 * 60 * 1000;
+
+export function serializePendingOAuthDraft(
+  draft: { mode: 'login' | 'signup'; username: string; phone: string },
+  nowMs = Date.now()
+): string {
+  return JSON.stringify({
+    mode: draft.mode === 'signup' ? 'signup' : 'login',
+    username: typeof draft.username === 'string' ? draft.username : '',
+    phone: typeof draft.phone === 'string' ? draft.phone : '',
+    savedAt: Number.isFinite(nowMs) ? nowMs : Date.now(),
+  });
+}
+
+export function parsePendingOAuthDraft(
+  raw: string | null | undefined,
+  nowMs = Date.now()
+): PendingOAuthDraft | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<{
+      mode: unknown;
+      username: unknown;
+      phone: unknown;
+      savedAt: unknown;
+    }>;
+    const savedAt = typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt)
+      ? parsed.savedAt
+      : 0;
+    if (savedAt > 0 && nowMs - savedAt > PENDING_OAUTH_DRAFT_TTL_MS) {
+      return null;
+    }
+    return {
+      mode: parsed.mode === 'signup' ? 'signup' : 'login',
+      username: typeof parsed.username === 'string' ? parsed.username : '',
+      phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+      savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+

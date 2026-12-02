@@ -281,6 +281,7 @@ interface Translations {
   checkingBtn: string;
   setPinAndOpenBtn: string;
   unlockVaultBtn: string;
+  nextPinBarLabel: string;
   pinMismatchError: string;
   tooManyAttemptsError: string;
   incorrectPinError: string;
@@ -758,6 +759,7 @@ const EN: Translations = {
   checkingBtn: 'Checking...',
   setPinAndOpenBtn: 'Set PIN & Open',
   unlockVaultBtn: 'Unlock Vault',
+  nextPinBarLabel: 'Next',
   pinMismatchError: 'PINs do not match. Please enter the same 6-character PIN twice.',
   tooManyAttemptsError: 'Too many incorrect PIN attempts. Please wait 30 seconds before trying again.',
   incorrectPinError: 'Incorrect PIN. Please enter your 6-character Locker PIN.',
@@ -1237,6 +1239,7 @@ const BN: Translations = {
   checkingBtn: 'যাচাই হচ্ছে...',
   setPinAndOpenBtn: 'পিন সেট করে খুলুন',
   unlockVaultBtn: 'ভল্ট আনলক করুন',
+  nextPinBarLabel: 'পরবর্তী',
   pinMismatchError: 'দুটি পিন মেলেনি। একই ৬-অক্ষরের পিন দুবার লিখুন।',
   tooManyAttemptsError: 'অনেকবার ভুল পিন দেওয়া হয়েছে। অনুগ্রহ করে ৩০ সেকেন্ড পর আবার চেষ্টা করুন।',
   incorrectPinError: 'ভুল পিন। আপনার ৬-অক্ষরের লকার পিনটি দিন।',

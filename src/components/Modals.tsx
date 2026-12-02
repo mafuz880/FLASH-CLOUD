@@ -1,10 +1,13 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowBigUp,
+  ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   CloudUpload,
   Copy,
+  CornerDownLeft,
   Database,
   Delete,
   Download,
@@ -2850,7 +2853,6 @@ const LOCKER_NUM_ROWS = [
   ['4', '5', '6'],
   ['7', '8', '9'],
 ];
-const LOCKER_SIDE_SYMBOLS = ['+', '-', '*', '/', '=', ':'];
 const LOCKER_ALPHA_ROW_1 = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'];
 const LOCKER_ALPHA_ROW_2 = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
 const LOCKER_ALPHA_ROW_3 = ['z', 'x', 'c', 'v', 'b', 'n', 'm'];
@@ -3075,6 +3077,8 @@ export function LockerPinModal({
 
   const charCount = Array.from(pin).length;
   const confirmCount = Array.from(confirmPin).length;
+  const isPinReady =
+    mode === 'setup' ? charCount === maxLen && confirmCount === maxLen : charCount === maxLen;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3094,25 +3098,37 @@ export function LockerPinModal({
     return (
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <label htmlFor={inputId} className="text-xs font-semibold text-[#1E1B4B]">
+          <label htmlFor={inputId} className="text-xs font-semibold text-slate-600">
             {labelText}
           </label>
-          <span className="text-[11px] font-semibold text-[#5423B8] tabular-nums">
-            {count}/{maxLen}
-          </span>
+          <div className="flex items-center gap-2.5">
+            {fieldKey === 'pin' && (pin.length > 0 || confirmPin.length > 0) && (
+              <button
+                type="button"
+                disabled={busy || isCoolingDown}
+                onClick={handleClearActive}
+                className="text-[11px] font-semibold text-slate-500 hover:text-[#1E2430] transition-colors cursor-pointer disabled:opacity-40"
+              >
+                {t.clearBtn}
+              </button>
+            )}
+            <span className="text-[11px] font-semibold text-[#5423B8] tabular-nums">
+              {count}/{maxLen}
+            </span>
+          </div>
         </div>
 
         <div
           onClick={() => setActiveField(fieldKey)}
           role="group"
           aria-label={labelText}
-          className={`relative flex items-center gap-1.5 sm:gap-2 p-2 rounded-2xl border transition-colors cursor-pointer ${
+          className={`relative flex items-center gap-2 px-3 py-2.5 rounded-2xl border transition-colors cursor-pointer ${
             isFocusedField
-              ? 'border-[#5423B8] bg-[#FAF8FF] ring-2 ring-[#5423B8]/20'
-              : 'border-[#DFD5FA] bg-white hover:bg-[#FAF8FF]'
+              ? 'border-[#5423B8]/70 bg-[#FAF8FF]'
+              : 'border-slate-200 bg-white hover:bg-slate-50/70'
           }`}
         >
-          <KeyRound className="w-4 h-4 text-[#5423B8] shrink-0 ml-1" aria-hidden="true" />
+          <KeyRound className="w-4 h-4 text-[#5423B8]/80 shrink-0" aria-hidden="true" />
           <div className="flex-1 grid grid-cols-6 gap-1.5">
             {Array.from({ length: maxLen }).map((_, idx) => {
               const ch = chars[idx];
@@ -3120,12 +3136,12 @@ export function LockerPinModal({
               return (
                 <div
                   key={idx}
-                  className={`h-9 rounded-lg border flex items-center justify-center text-sm font-bold select-none transition-all ${
+                  className={`h-9 rounded-lg border flex items-center justify-center text-base font-bold tabular-nums select-none transition-colors ${
                     ch
-                      ? 'border-[#5423B8]/60 bg-white text-[#1E1B4B] shadow-xs'
+                      ? 'border-slate-300 bg-white text-[#1E2430]'
                       : isNextCursor
-                      ? 'border-[#5423B8] bg-[#F3EEFF]'
-                      : 'border-[#E5DCFA] bg-white/70 text-slate-300'
+                      ? 'border-[#5423B8] bg-white'
+                      : 'border-slate-200/80 bg-white/70 text-slate-300'
                   }`}
                 >
                   {ch ? (showPin ? ch : '•') : isNextCursor ? '_' : ''}
@@ -3133,7 +3149,7 @@ export function LockerPinModal({
               );
             })}
           </div>
-          {/* Read-only input with inputMode=none prevents any mobile/3rd-party OS keyboard popup */}
+          {/* Read-only input with inputMode=none prevents mobile OS keyboard popups */}
           <input
             id={inputId}
             type={showPin ? 'text' : 'password'}
@@ -3153,7 +3169,7 @@ export function LockerPinModal({
                 setShowPin((v) => !v);
               }}
               aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-[#5423B8] hover:bg-[#EDE7FD] cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-[#1E2430] hover:bg-black/5 cursor-pointer shrink-0"
             >
               {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -3165,41 +3181,55 @@ export function LockerPinModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/50 backdrop-blur-[2px] p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="locker-pin-modal-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-3xl bg-white border border-[#E5DCFA] shadow-[0_24px_64px_rgba(84,35,184,0.24)] overflow-hidden flex flex-col max-h-[94vh]"
+        className="w-full sm:max-w-[420px] rounded-t-3xl sm:rounded-3xl bg-white shadow-[0_-12px_40px_rgba(15,23,42,0.16)] sm:shadow-[0_24px_64px_rgba(15,23,42,0.22)] overflow-hidden flex flex-col max-h-[92dvh]"
       >
-        <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#5423B8] to-[#6D38E8] text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            {mode === 'setup' ? (
-              <ShieldCheck className="w-5 h-5" />
-            ) : (
-              <Lock className="w-5 h-5" />
-            )}
-            <h2 id="locker-pin-modal-title" className="text-base font-bold">
-              {mode === 'setup' ? t.createLockerPinTitle : t.unlockPrivateLockerTitle}
-            </h2>
-          </div>
+        {/* Mobile bottom-sheet grab handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 bg-white shrink-0">
+          <span className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+        </div>
+
+        {/* Minimal Header: Back/Close | Title | Compact A-Z Header Switch */}
+        <div className="px-4 sm:px-5 pt-2 sm:pt-4 pb-2 bg-white flex items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
             aria-label={t.close}
-            className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer disabled:opacity-50"
+            className="w-10 h-10 -ml-1.5 rounded-full flex items-center justify-center text-[#5423B8] hover:bg-[#F5F1FF] active:bg-[#EAE1FF] transition-colors cursor-pointer disabled:opacity-50"
           >
-            <X className="w-4 h-4" />
+            <ArrowLeft className="w-5 h-5" />
           </button>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-full bg-[#F5F1FF] text-[#5423B8] flex items-center justify-center shrink-0">
+              {mode === 'setup' ? (
+                <ShieldCheck className="w-4 h-4" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
+            </div>
+            <h2
+              id="locker-pin-modal-title"
+              className="text-sm sm:text-base font-bold text-[#1E1B4B] truncate"
+            >
+              {mode === 'setup' ? t.createLockerPinTitle : t.unlockPrivateLockerTitle}
+            </h2>
+          </div>
+
+          <span className="w-10 shrink-0" aria-hidden="true" />
         </div>
 
-        <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto">
-          <p className="text-xs text-slate-600 leading-relaxed">
-            {contextMessage ||
-              (mode === 'setup' ? t.setupPinDesc : t.unlockPinDesc)}
+        {/* White Upper PIN Entry Body */}
+        <div className="px-4 sm:px-5 pt-1 pb-4 space-y-3 overflow-y-auto bg-white">
+          <p className="text-xs text-slate-500 leading-relaxed">
+            {contextMessage || (mode === 'setup' ? t.setupPinDesc : t.unlockPinDesc)}
           </p>
 
           {renderPinBoxes(pin, 'pin', 'locker-pin-input', t.sixCharPinLabel, charCount)}
@@ -3225,328 +3255,233 @@ export function LockerPinModal({
                 : errorMsg}
             </p>
           )}
+        </div>
 
-          {/* Compact Built-in Website Keypad matching screenshot layout */}
-          <div
-            data-testid="locker-virtual-keyboard"
-            className="rounded-2xl border border-[#DFD5FA] bg-[#ECE6FB] p-2 space-y-1.5 select-none"
-          >
-            <div className="flex items-center justify-between px-1 pb-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5423B8] flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3" aria-hidden="true" />
-                <span>{t.keypadBrand}</span>
-              </span>
+        {/* Edge-to-Edge Full-Width Next / Unlock Bar */}
+        <button
+          type="submit"
+          data-testid="locker-next-submit-bar"
+          disabled={busy || isCoolingDown}
+          className={`w-full h-12 px-5 flex items-center justify-between text-sm font-semibold text-white transition-colors duration-150 shrink-0 cursor-pointer disabled:opacity-50 ${
+            isPinReady && !busy && !isCoolingDown
+              ? 'bg-[#2D3340] hover:bg-[#1E2430] active:bg-[#141821]'
+              : 'bg-[#8E929B] hover:bg-[#7F848E]'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>
+              {busy
+                ? mode === 'setup'
+                  ? t.saving
+                  : t.checkingBtn
+                : mode === 'setup'
+                ? t.setPinAndOpenBtn
+                : t.nextPinBarLabel}
+            </span>
+          </span>
+          <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+        </button>
+
+        {/* Minimal Borderless Light Grey Keypad Dock (bKash-style 3x4 default + clean A-Z mode) */}
+        <div
+          data-testid="locker-virtual-keyboard"
+          className="bg-[#F1F2F4] pb-[max(0.5rem,env(safe-area-inset-bottom))] select-none shrink-0"
+        >
+          {keypadMode === 'num' ? (
+            <div className="grid grid-cols-3 pt-1">
+              {LOCKER_NUM_ROWS.flat().map((digit) => (
+                <button
+                  key={digit}
+                  type="button"
+                  data-key={digit}
+                  disabled={busy || isCoolingDown}
+                  onClick={() => handleAppendChar(digit)}
+                  className="h-14 sm:h-[54px] w-full flex items-center justify-center text-[25px] sm:text-[24px] font-normal tabular-nums text-[#1E2430] bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
+                >
+                  {digit}
+                </button>
+              ))}
+
+              {/* Row 4 Col 1: A-Z mode switch button */}
               <button
                 type="button"
+                data-testid="locker-mode-toggle"
+                data-key="mode-abc"
+                aria-label="Switch to A-Z letters & symbols"
                 disabled={busy || isCoolingDown}
-                onClick={handleClearActive}
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 hover:text-[#5423B8] cursor-pointer disabled:opacity-40"
+                onClick={() => setKeypadMode('abc')}
+                className="h-14 sm:h-[54px] w-full flex items-center justify-center bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
               >
-                <RotateCcw className="w-3 h-3" />
-                <span>{t.clearBtn}</span>
+                <span className="px-3.5 h-9 rounded-full bg-[#DCE0E6] text-[#2D3340] text-xs font-bold tracking-wider flex items-center justify-center">
+                  A-Z
+                </span>
+              </button>
+
+              {/* Row 4 Col 2: Digit 0 */}
+              <button
+                type="button"
+                data-key="0"
+                disabled={busy || isCoolingDown}
+                onClick={() => handleAppendChar('0')}
+                className="h-14 sm:h-[54px] w-full flex items-center justify-center text-[25px] sm:text-[24px] font-normal tabular-nums text-[#1E2430] bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
+              >
+                0
+              </button>
+
+              {/* Row 4 Col 3: Clean solid backspace badge icon */}
+              <button
+                type="button"
+                data-key="backspace"
+                aria-label="Backspace"
+                disabled={busy || isCoolingDown}
+                onClick={handleBackspace}
+                className="h-14 sm:h-[54px] w-full flex items-center justify-center bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
+              >
+                <span className="inline-flex items-center justify-center text-[#686F7A]">
+                  <svg
+                    viewBox="0 0 32 22"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="w-7 h-5"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M9.6 2.5C10.2 1.85 11.05 1.5 11.95 1.5H27C28.66 1.5 30 2.84 30 4.5V17.5C30 19.16 28.66 20.5 27 20.5H11.95C11.05 20.5 10.2 20.15 9.6 19.5L2.4 12.1C1.8 11.48 1.8 10.52 2.4 9.9L9.6 2.5Z"
+                      fill="currentColor"
+                    />
+                    <path
+                      d="M15.5 7.5L22.5 14.5M22.5 7.5L15.5 14.5"
+                      stroke="#FFFFFF"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </span>
               </button>
             </div>
-
-            {keypadMode === 'num' ? (
-              <div className="grid grid-cols-5 gap-1.5">
-                {/* Col 1, Rows 1-3: compact side symbol strip matching reference layout */}
-                <div className="row-span-3 rounded-xl bg-[#5423B8] text-white flex flex-col items-stretch justify-between py-1 px-0.5 shadow-xs">
-                  {LOCKER_SIDE_SYMBOLS.map((sym) => (
+          ) : (
+            <div className="p-2.5 space-y-1.5">
+              {/* ABC Row 1: Q - P */}
+              <div className="grid grid-cols-10 gap-1">
+                {LOCKER_ALPHA_ROW_1.map((ch) => {
+                  const display = shiftActive ? ch.toUpperCase() : ch;
+                  return (
                     <button
-                      key={sym}
+                      key={ch}
                       type="button"
-                      data-key={sym}
+                      data-key={display}
                       disabled={busy || isCoolingDown}
-                      onClick={() => handleAppendChar(sym)}
-                      className="flex-1 w-full rounded-lg text-xs font-bold text-white/95 hover:bg-white/20 active:bg-white/30 transition-colors cursor-pointer disabled:opacity-40"
+                      onClick={() => handleAppendChar(display)}
+                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                     >
-                      {sym}
+                      {display}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
 
-                {/* Row 1: 1, 2, 3, % */}
-                {LOCKER_NUM_ROWS[0].map((digit) => (
-                  <button
-                    key={digit}
-                    type="button"
-                    data-key={digit}
-                    disabled={busy || isCoolingDown}
-                    onClick={() => handleAppendChar(digit)}
-                    className="h-11 sm:h-12 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-lg font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    {digit}
-                  </button>
-                ))}
+              {/* ABC Row 2: A - L */}
+              <div className="grid grid-cols-9 gap-1 px-2.5">
+                {LOCKER_ALPHA_ROW_2.map((ch) => {
+                  const display = shiftActive ? ch.toUpperCase() : ch;
+                  return (
+                    <button
+                      key={ch}
+                      type="button"
+                      data-key={display}
+                      disabled={busy || isCoolingDown}
+                      onClick={() => handleAppendChar(display)}
+                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                    >
+                      {display}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* ABC Row 3: Shift + Z - M + Backspace */}
+              <div className="grid grid-cols-10 gap-1">
                 <button
                   type="button"
-                  data-key="%"
+                  data-key="shift"
+                  aria-label="Toggle uppercase letters"
+                  aria-pressed={shiftActive}
                   disabled={busy || isCoolingDown}
-                  onClick={() => handleAppendChar('%')}
-                  className="h-11 sm:h-12 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white text-base font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                  onClick={() => setShiftActive((v) => !v)}
+                  className={`col-span-1 h-11 rounded-lg flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40 ${
+                    shiftActive
+                      ? 'bg-[#2D3340] text-white'
+                      : 'bg-[#D8DCE3] hover:bg-[#CBD1DA] text-[#1E2430]'
+                  }`}
                 >
-                  %
+                  <ArrowBigUp className={`w-4 h-4 ${shiftActive ? 'fill-white' : ''}`} />
                 </button>
 
-                {/* Row 2: 4, 5, 6, 123/ABC quick badge or Clear */}
-                {LOCKER_NUM_ROWS[1].map((digit) => (
-                  <button
-                    key={digit}
-                    type="button"
-                    data-key={digit}
-                    disabled={busy || isCoolingDown}
-                    onClick={() => handleAppendChar(digit)}
-                    className="h-11 sm:h-12 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-lg font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    {digit}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  data-key="abc-shortcut"
-                  disabled={busy || isCoolingDown}
-                  onClick={() => setKeypadMode('abc')}
-                  aria-label="Switch to ABC letters"
-                  className="h-11 sm:h-12 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-extrabold tracking-wide shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                >
-                  A-Z
-                </button>
+                {LOCKER_ALPHA_ROW_3.map((ch) => {
+                  const display = shiftActive ? ch.toUpperCase() : ch;
+                  return (
+                    <button
+                      key={ch}
+                      type="button"
+                      data-key={display}
+                      disabled={busy || isCoolingDown}
+                      onClick={() => handleAppendChar(display)}
+                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                    >
+                      {display}
+                    </button>
+                  );
+                })}
 
-                {/* Row 3: 7, 8, 9, Backspace */}
-                {LOCKER_NUM_ROWS[2].map((digit) => (
-                  <button
-                    key={digit}
-                    type="button"
-                    data-key={digit}
-                    disabled={busy || isCoolingDown}
-                    onClick={() => handleAppendChar(digit)}
-                    className="h-11 sm:h-12 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-lg font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    {digit}
-                  </button>
-                ))}
                 <button
                   type="button"
                   data-key="backspace"
                   aria-label="Backspace"
                   disabled={busy || isCoolingDown}
                   onClick={handleBackspace}
-                  className="h-11 sm:h-12 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white flex items-center justify-center shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                  className="col-span-2 h-11 rounded-lg bg-[#D8DCE3] hover:bg-[#CBD1DA] active:bg-[#BEC5D0] text-[#1E2430] flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                 >
-                  <Delete className="w-5 h-5" />
+                  <Delete className="w-4 h-4" />
                 </button>
+              </div>
 
-                {/* Row 4: ABC | . | 0 | _ | Confirm */}
+              {/* ABC Row 4: 123 | ! | @ | _ | . | Enter */}
+              <div className="grid grid-cols-6 gap-1.5">
                 <button
                   type="button"
-                  data-key="mode-abc"
+                  data-key="mode-123"
                   disabled={busy || isCoolingDown}
-                  onClick={() => setKeypadMode('abc')}
-                  className="h-11 sm:h-12 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-extrabold tracking-wider shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                  onClick={() => setKeypadMode('num')}
+                  className="h-11 rounded-lg bg-[#D8DCE3] hover:bg-[#CBD1DA] text-[#1E2430] text-xs font-bold tracking-wider shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                 >
-                  ABC
+                  123
                 </button>
-                <button
-                  type="button"
-                  data-key="."
-                  disabled={busy || isCoolingDown}
-                  onClick={() => handleAppendChar('.')}
-                  className="h-11 sm:h-12 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white text-xl font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                >
-                  .
-                </button>
-                <button
-                  type="button"
-                  data-key="0"
-                  disabled={busy || isCoolingDown}
-                  onClick={() => handleAppendChar('0')}
-                  className="h-11 sm:h-12 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-lg font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                >
-                  0
-                </button>
-                <button
-                  type="button"
-                  data-key="_"
-                  disabled={busy || isCoolingDown}
-                  onClick={() => handleAppendChar('_')}
-                  className="h-11 sm:h-12 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-base font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                >
-                  _
-                </button>
+                {(['!', '@', '_', '.'] as const).map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    data-key={sym}
+                    disabled={busy || isCoolingDown}
+                    onClick={() => handleAppendChar(sym)}
+                    className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] text-base font-bold shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                  >
+                    {sym}
+                  </button>
+                ))}
                 <button
                   type="button"
                   data-key="enter"
                   aria-label="Submit PIN"
                   disabled={busy || isCoolingDown}
                   onClick={() => void submitCurrentPin()}
-                  className="h-11 sm:h-12 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white flex items-center justify-center shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                  className="h-11 rounded-lg bg-[#2D3340] hover:bg-[#1E2430] text-white flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.2)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                 >
-                  <Check className="w-5 h-5 stroke-[2.5]" />
+                  <CornerDownLeft className="w-4 h-4 stroke-[2.2]" />
                 </button>
               </div>
-            ) : (
-              <div className="space-y-1.5">
-                {/* ABC Row 1: Q - P */}
-                <div className="grid grid-cols-10 gap-1">
-                  {LOCKER_ALPHA_ROW_1.map((ch) => {
-                    const display = shiftActive ? ch.toUpperCase() : ch;
-                    return (
-                      <button
-                        key={ch}
-                        type="button"
-                        data-key={display}
-                        disabled={busy || isCoolingDown}
-                        onClick={() => handleAppendChar(display)}
-                        className="h-10 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-xs sm:text-sm font-semibold active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                      >
-                        {display}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* ABC Row 2: A - L */}
-                <div className="grid grid-cols-9 gap-1 px-2">
-                  {LOCKER_ALPHA_ROW_2.map((ch) => {
-                    const display = shiftActive ? ch.toUpperCase() : ch;
-                    return (
-                      <button
-                        key={ch}
-                        type="button"
-                        data-key={display}
-                        disabled={busy || isCoolingDown}
-                        onClick={() => handleAppendChar(display)}
-                        className="h-10 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-xs sm:text-sm font-semibold active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                      >
-                        {display}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* ABC Row 3: Shift + Z - M + Backspace */}
-                <div className="grid grid-cols-10 gap-1">
-                  <button
-                    type="button"
-                    data-key="shift"
-                    aria-label="Toggle uppercase letters"
-                    aria-pressed={shiftActive}
-                    disabled={busy || isCoolingDown}
-                    onClick={() => setShiftActive((v) => !v)}
-                    className={`col-span-1 h-10 rounded-xl flex items-center justify-center active:scale-95 transition-all cursor-pointer disabled:opacity-40 ${
-                      shiftActive
-                        ? 'bg-[#3B0CA3] text-white ring-2 ring-[#5423B8]/40'
-                        : 'bg-[#5423B8] hover:bg-[#43189C] text-white'
-                    }`}
-                  >
-                    <ArrowBigUp className={`w-4 h-4 ${shiftActive ? 'fill-white' : ''}`} />
-                  </button>
-
-                  {LOCKER_ALPHA_ROW_3.map((ch) => {
-                    const display = shiftActive ? ch.toUpperCase() : ch;
-                    return (
-                      <button
-                        key={ch}
-                        type="button"
-                        data-key={display}
-                        disabled={busy || isCoolingDown}
-                        onClick={() => handleAppendChar(display)}
-                        className="h-10 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-xs sm:text-sm font-semibold active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                      >
-                        {display}
-                      </button>
-                    );
-                  })}
-
-                  <button
-                    type="button"
-                    data-key="backspace"
-                    aria-label="Backspace"
-                    disabled={busy || isCoolingDown}
-                    onClick={handleBackspace}
-                    className="col-span-2 h-10 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white flex items-center justify-center active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    <Delete className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* ABC Bottom Row: 123 back + ! + @ + _ + Submit */}
-                <div className="grid grid-cols-6 gap-1.5">
-                  <button
-                    type="button"
-                    data-key="mode-123"
-                    disabled={busy || isCoolingDown}
-                    onClick={() => setKeypadMode('num')}
-                    className="col-span-1 h-10 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-extrabold tracking-wider active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    123
-                  </button>
-                  <button
-                    type="button"
-                    data-key="!"
-                    disabled={busy || isCoolingDown}
-                    onClick={() => handleAppendChar('!')}
-                    className="col-span-1 h-10 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white text-sm font-bold active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    !
-                  </button>
-                  <button
-                    type="button"
-                    data-key="@"
-                    disabled={busy || isCoolingDown}
-                    onClick={() => handleAppendChar('@')}
-                    className="col-span-1 h-10 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white text-sm font-bold active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    @
-                  </button>
-                  <button
-                    type="button"
-                    data-key="_"
-                    disabled={busy || isCoolingDown}
-                    onClick={() => handleAppendChar('_')}
-                    className="col-span-2 h-10 rounded-xl bg-[#1E1B4B] hover:bg-[#2D286B] text-white text-sm font-bold active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    _
-                  </button>
-                  <button
-                    type="button"
-                    data-key="enter"
-                    aria-label="Submit PIN"
-                    disabled={busy || isCoolingDown}
-                    onClick={() => void submitCurrentPin()}
-                    className="col-span-1 h-10 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white flex items-center justify-center active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-                  >
-                    <Check className="w-5 h-5 stroke-[2.5]" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="px-4 sm:px-5 py-3 border-t border-[#EFEAFF] bg-[#FAF8FF] flex items-center justify-end gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
-          >
-            {t.cancel}
-          </button>
-          <button
-            type="submit"
-            disabled={busy || isCoolingDown}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-          >
-            {busy ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>{mode === 'setup' ? t.saving : t.checkingBtn}</span>
-              </>
-            ) : (
-              <span>{mode === 'setup' ? t.setPinAndOpenBtn : t.unlockVaultBtn}</span>
-            )}
-          </button>
+            </div>
+          )}
         </div>
       </form>
     </div>

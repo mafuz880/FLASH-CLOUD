@@ -213,30 +213,84 @@ export function SupabaseSetupModal({
               ))}
 
               {health && (
-                <div
-                  data-testid="setup-user-deleted-column-row"
-                  className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
-                >
-                  <span className="font-mono text-[#1E1B4B]">public.files (user_deleted column)</span>
-                  {checking ? (
-                    <span className="text-slate-400">Checking...</span>
-                  ) : health.userDeletedColumnStatus === 'ready' ? (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Column Ready</span>
+                <>
+                  <div
+                    data-testid="setup-user-deleted-column-row"
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <span className="font-mono text-[#1E1B4B]">public.files (user_deleted column)</span>
+                    {checking ? (
+                      <span className="text-slate-400">Checking...</span>
+                    ) : health.userDeletedColumnStatus === 'ready' ? (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Column Ready</span>
+                      </span>
+                    ) : health.userDeletedColumnStatus === 'missing' ? (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>Update SQL Needed</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>Awaiting Keys / Network</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    data-testid="setup-sub-admin-column-row"
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <span className="font-mono text-[#1E1B4B]">
+                      public.user_profiles (is_sub_admin column)
                     </span>
-                  ) : health.userDeletedColumnStatus === 'missing' ? (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Update SQL Needed</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Awaiting Keys / Network</span>
-                    </span>
-                  )}
-                </div>
+                    {checking ? (
+                      <span className="text-slate-400">Checking...</span>
+                    ) : health.subAdminColumnStatus === 'ready' ? (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Column Ready</span>
+                      </span>
+                    ) : health.subAdminColumnStatus === 'missing' ? (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>Update SQL Needed</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>Awaiting Keys / Network</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    data-testid="setup-admin-settings-table-row"
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <span className="font-mono text-[#1E1B4B]">public.admin_settings</span>
+                    {checking ? (
+                      <span className="text-slate-400">Checking...</span>
+                    ) : health.adminSettingsTableStatus === 'ready' ? (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Table Ready</span>
+                      </span>
+                    ) : health.adminSettingsTableStatus === 'missing' ? (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>Update SQL Needed</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>Awaiting Keys / Network</span>
+                      </span>
+                    )}
+                  </div>
+                </>
               )}
             </div>
           </section>
@@ -520,7 +574,7 @@ export function SupabaseSetupModal({
               {health?.schemaUpToDate
                 ? 'Database tables & columns verified and ready.'
                 : health?.allTablesReady
-                ? 'Core tables exist — run Update SQL to enable User-Purged Admin Trash.'
+                ? 'Core tables exist — run Update SQL to enable Admin Trash, Sub-Admin & PIN updates.'
                 : 'Run the SQL script once, then test Sign-In with Gmail.'}
             </span>
           </div>

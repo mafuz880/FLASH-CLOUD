@@ -464,6 +464,27 @@ interface Translations {
   openSqlEditorBtn: string;
   recheckSchemaBtn: string;
   checkingSchemaBtn: string;
+  adminFilterAdmins: string;
+  superAdminRoleLabel: string;
+  subAdminRoleLabel: string;
+  subAdminVerifiedBadge: string;
+  makeSubAdminBtn: string;
+  revokeSubAdminBtn: string;
+  confirmMakeSubAdminTitle: string;
+  confirmRevokeSubAdminTitle: string;
+  confirmMakeSubAdminDesc: string;
+  confirmRevokeSubAdminDesc: string;
+  adminEventSubAdminPromoted: string;
+  subAdminApplying: string;
+  changeAdminPinBtn: string;
+  changeAdminPinTitle: string;
+  changeAdminPinDesc: string;
+  currentAdminPinLabel: string;
+  newAdminPinLabel: string;
+  confirmNewAdminPinLabel: string;
+  saveAdminPinBtn: string;
+  adminPinUpdatedMsg: string;
+  currentAdminPinWrongError: string;
 }
 
 const EN: Translations = {
@@ -911,13 +932,38 @@ const EN: Translations = {
   adminEventUserPurged: 'purged from Trash',
   adminInspectUserPurgedNotice: 'Includes files the user deleted from Trash — only Admin can permanently erase them',
   adminDrawerPurgedLabel: 'User-Purged',
-  adminSchemaBannerTitle: 'Database SQL update available (Admin Trash recovery)',
+  adminSchemaBannerTitle: 'Database SQL update available (Sub-Admin, Admin PIN & Trash recovery)',
   adminSchemaBannerDesc:
-    'Your live Supabase files table does not have the new user_deleted column yet. File uploads continue automatically via fallback, and running the update SQL enables User-Purged Trash recovery.',
+    'Your live Supabase database needs the latest SQL update to enable Sub-Admin roles, Admin Login PIN persistence, and User-Purged Trash recovery. Existing features continue via fallback.',
   copyMigrationSqlBtn: 'Copy Update SQL',
   openSqlEditorBtn: 'Open SQL Editor',
   recheckSchemaBtn: 'Recheck',
   checkingSchemaBtn: 'Checking...',
+  adminFilterAdmins: 'Admins',
+  superAdminRoleLabel: 'Super Admin',
+  subAdminRoleLabel: 'Sub-Admin',
+  subAdminVerifiedBadge: 'Verified Sub-Admin',
+  makeSubAdminBtn: 'Make Sub-Admin',
+  revokeSubAdminBtn: 'Remove Sub-Admin',
+  confirmMakeSubAdminTitle: 'Grant Sub-Admin access to',
+  confirmRevokeSubAdminTitle: 'Remove Sub-Admin access from',
+  confirmMakeSubAdminDesc:
+    'Sub-Admins can inspect user workspaces, clean or restore Trash files, and ban or unban regular users. They cannot appoint Sub-Admins, ban admins, or change the Admin Login PIN.',
+  confirmRevokeSubAdminDesc:
+    'This account will return to regular user permissions and immediately lose Admin Portal access and its verified Admin seal.',
+  adminEventSubAdminPromoted: 'appointed as Sub-Admin',
+  subAdminApplying: 'Updating role...',
+  changeAdminPinBtn: 'Change Admin PIN',
+  changeAdminPinTitle: 'Change Admin Login PIN',
+  changeAdminPinDesc:
+    'Enter your current 6-character Admin Unlock PIN, then choose a new 6-character PIN using the keypad or keyboard.',
+  currentAdminPinLabel: 'Current 6-char Admin PIN',
+  newAdminPinLabel: 'New 6-char Admin PIN',
+  confirmNewAdminPinLabel: 'Confirm new 6-char PIN',
+  saveAdminPinBtn: 'Save New Admin PIN',
+  adminPinUpdatedMsg:
+    'Admin Login PIN updated! Super Admin & active Sub-Admins will use the new 6-character PIN on next login.',
+  currentAdminPinWrongError: 'Current Admin PIN is incorrect.',
 };
 
 const BN: Translations = {
@@ -1365,13 +1411,38 @@ const BN: Translations = {
   adminEventUserPurged: 'ট্র্যাশ থেকে স্থায়ীভাবে ডিলিট করেছেন',
   adminInspectUserPurgedNotice: 'এখানে ইউজারের ট্র্যাশ থেকে ডিলিট করা ফাইলও রয়েছে — শুধু অ্যাডমিন স্থায়ীভাবে মুছতে পারবেন',
   adminDrawerPurgedLabel: 'ইউজার ডিলিটেড',
-  adminSchemaBannerTitle: 'ডাটাবেস SQL আপডেট প্রয়োজন (Admin Trash রিকভারির জন্য)',
+  adminSchemaBannerTitle: 'ডাটাবেস SQL আপডেট প্রয়োজন (সাব-অ্যাডমিন, অ্যাডমিন পিন ও ট্র্যাশ রিকভারি)',
   adminSchemaBannerDesc:
-    'আপনার লাইভ Supabase files টেবিলে এখনো নতুন user_deleted কলামটি যোগ করা হয়নি। ফাইল আপলোড অটো-ফলব্যাকে চলবে, তবে Admin Trash রিকভারি চালু করতে একবার আপডেট SQL রান করুন।',
+    'আপনার লাইভ Supabase ডাটাবেসে সাব-অ্যাডমিন রোল, অ্যাডমিন লগইন পিন সংরক্ষণ এবং Admin Trash রিকভারি চালু করতে একবার আপডেট SQL রান করুন।',
   copyMigrationSqlBtn: 'আপডেট SQL কপি',
   openSqlEditorBtn: 'SQL এডিটর খুলুন',
   recheckSchemaBtn: 'আবার চেক করুন',
   checkingSchemaBtn: 'চেক হচ্ছে...',
+  adminFilterAdmins: 'অ্যাডমিন',
+  superAdminRoleLabel: 'সুপার অ্যাডমিন',
+  subAdminRoleLabel: 'সাব-অ্যাডমিন',
+  subAdminVerifiedBadge: 'ভেরিফায়েড সাব-অ্যাডমিন',
+  makeSubAdminBtn: 'সাব-অ্যাডমিন দিন',
+  revokeSubAdminBtn: 'সাব-অ্যাডমিন সরান',
+  confirmMakeSubAdminTitle: 'সাব-অ্যাডমিন অ্যাক্সেস দেবেন:',
+  confirmRevokeSubAdminTitle: 'সাব-অ্যাডমিন অ্যাক্সেস সরাবেন:',
+  confirmMakeSubAdminDesc:
+    'সাব-অ্যাডমিনরা ব্যবহারকারীর ওয়ার্কস্পেস দেখতে, ট্র্যাশ পরিষ্কার বা পুনরুদ্ধার করতে এবং সাধারণ ব্যবহারকারীকে ব্যান বা আনব্যান করতে পারবেন। তবে অন্যকে সাব-অ্যাডমিন দেওয়া, অ্যাডমিন ব্যান করা বা অ্যাডমিন লগইন পিন বদলাতে পারবেন না।',
+  confirmRevokeSubAdminDesc:
+    'এই অ্যাকাউন্টটি সাধারণ ব্যবহারকারী হয়ে যাবে এবং অ্যাডমিন পোর্টাল অ্যাক্সেস ও ভেরিফায়েড অ্যাডমিন ব্যাজ সাথে সাথে হারিয়ে ফেলবে।',
+  adminEventSubAdminPromoted: 'সাব-অ্যাডমিন হিসেবে নিযুক্ত হয়েছেন',
+  subAdminApplying: 'রোল আপডেট হচ্ছে...',
+  changeAdminPinBtn: 'অ্যাডমিন পিন বদলান',
+  changeAdminPinTitle: 'অ্যাডমিন লগইন পিন পরিবর্তন',
+  changeAdminPinDesc:
+    'প্রথমে আপনার বর্তমান ৬-অক্ষরের অ্যাডমিন আনলক পিন দিন, তারপর কিপ্যাড বা কীবোর্ড দিয়ে নতুন ৬-অক্ষরের পিন সেট করুন।',
+  currentAdminPinLabel: 'বর্তমান ৬-অক্ষরের অ্যাডমিন পিন',
+  newAdminPinLabel: 'নতুন ৬-অক্ষরের অ্যাডমিন পিন',
+  confirmNewAdminPinLabel: 'পুনরায় নতুন পিন লিখুন',
+  saveAdminPinBtn: 'নতুন অ্যাডমিন পিন সংরক্ষণ',
+  adminPinUpdatedMsg:
+    'অ্যাডমিন লগইন পিন পরিবর্তন হয়েছে! সুপার অ্যাডমিন ও সক্রিয় সাব-অ্যাডমিনরা পরবর্তীতে নতুন ৬-অক্ষরের পিন ব্যবহার করবেন।',
+  currentAdminPinWrongError: 'বর্তমান অ্যাডমিন পিনটি সঠিক নয়।',
 };
 
 const DICTIONARY: Record<AppLanguage, Translations> = {

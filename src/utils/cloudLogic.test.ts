@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { CloudFile, CloudFolder } from '../types/cloud';
+import type { CloudFile, CloudFolder, UserProfile } from '../types/cloud';
 import {
   DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES,
   EXPRESS_UPLOAD_CAPABILITIES,
@@ -16,12 +16,15 @@ import {
   buildGalleryThumbnailUrl,
   buildStorageUrl,
   buildTrashCleanupSummary,
+  canBanTargetUser,
   canClaimUsername,
+  canManageSubAdminRole,
   categorizeFile,
   clampPanOffset,
   clampZoomScale,
   classifySupabaseTableProbe,
   collectFolderSubtree,
+  computeAdminUserSummaries,
   computeFocalZoomState,
   computeFolderStats,
   computePullDismissVisuals,
@@ -34,15 +37,22 @@ import {
   computeTwoFingerRotationStep,
   computeUploadChunks,
   filterAdminBulkBanTargets,
+  filterAdminDirectory,
   filterAdminUserItems,
   filterAndSearchItems,
   formatFileSize,
   formatItemCount,
   formatShortDate,
+  generateLockerSalt,
+  hashLockerPin,
   hashUsernameKey,
+  isActiveSubAdmin,
+  isAdminUser,
   isFlashCloudVercelPreviewOrigin,
+  isMissingAdminSchemaError,
   isMissingUserDeletedSchemaError,
   isSchemaOrRlsErrorMessage,
+  isSuperAdminEmail,
   normalizeAngleDeltaDeg,
   normalizeTelegramUploadCapabilities,
   normalizeUsername,
@@ -61,6 +71,7 @@ import {
   shouldOpenSwipeDrawerOnRelease,
   snapRotationToQuarterTurn,
   validateLoginProfile,
+  verifyAdminPortalPinUnlock,
 } from './cloudLogic';
 
 test('categorizeFile classifies images, videos, audio, documents, and other', () => {
@@ -2175,7 +2186,249 @@ test('Supabase files.user_deleted schema-cache error detectors and migration SQL
   assert.match(USER_DELETED_MIGRATION_SQL, /notify pgrst, 'reload schema';/i);
 });
 
+test('Sub-Admin RBAC, blue badge eligibility, rotated Admin PIN verification, and admin schema checks work end-to-end', async () => {
+  const superAdmin: UserProfile = {
+    uid: 'super_1',
+    username: 'hunterflash',
+    email: 'mail.hunterflash@gmail.com',
+    phone: '+8801967527698',
+    photoURL: '',
+    isBanned: false,
+    isSubAdmin: false,
+    createdAtMs: 1000,
+  };
+  const subAdmin: UserProfile = {
+    uid: 'sub_1',
+    username: 'moderator_one',
+    email: 'mod1@gmail.com',
+    phone: '+8801700000010',
+    photoURL: '',
+    isBanned: false,
+    isSubAdmin: true,
+    subAdminGrantedAt: '2026-12-01T10:00:00Z',
+    createdAtMs: 2000,
+  };
+  const bannedSubAdmin: UserProfile = {
+    uid: 'sub_2',
+    username: 'moderator_banned',
+    email: 'mod2@gmail.com',
+    phone: '+8801700000011',
+    photoURL: '',
+    isBanned: true,
+    isSubAdmin: true,
+    subAdminGrantedAt: '2026-12-01T08:00:00Z',
+    bannedAt: '2026-12-02T09:00:00Z',
+    createdAtMs: 2500,
+  };
+  const regularUser: UserProfile = {
+    uid: 'user_1',
+    username: 'regular_user',
+    email: 'user1@gmail.com',
+    phone: '+8801700000012',
+    photoURL: '',
+    isBanned: false,
+    isSubAdmin: false,
+    createdAtMs: 3000,
+  };
 
+  // 1. Role identification & verified badge eligibility
+  assert.equal(isSuperAdminEmail('MAIL.HUNTERFLASH@GMAIL.COM'), true);
+  assert.equal(isSuperAdminEmail('mod1@gmail.com'), false);
+  assert.equal(isActiveSubAdmin(subAdmin), true);
+  assert.equal(isActiveSubAdmin(bannedSubAdmin), false);
+  assert.equal(isActiveSubAdmin(regularUser), false);
+  assert.equal(isActiveSubAdmin(superAdmin), false);
 
+  assert.equal(isAdminUser(superAdmin), true);
+  assert.equal(isAdminUser(subAdmin), true);
+  assert.equal(isAdminUser(bannedSubAdmin), false);
+  assert.equal(isAdminUser(regularUser), false);
 
+  // 2. Permission matrix: Sub-Admin management & Banning
+  // Only Super Admin can grant/revoke Sub-Admin on non-super-admin accounts
+  assert.equal(canManageSubAdminRole(superAdmin, regularUser), true);
+  assert.equal(canManageSubAdminRole(superAdmin, subAdmin), true);
+  assert.equal(canManageSubAdminRole(superAdmin, superAdmin), false);
+  assert.equal(canManageSubAdminRole(subAdmin, regularUser), false);
+  assert.equal(canManageSubAdminRole(regularUser, subAdmin), false);
 
+  // Super Admin can ban ordinary users and Sub-Admins (never Super Admin)
+  assert.equal(canBanTargetUser(superAdmin, regularUser), true);
+  assert.equal(canBanTargetUser(superAdmin, subAdmin), true);
+  assert.equal(canBanTargetUser(superAdmin, superAdmin), false);
+
+  // Active Sub-Admin can ban ordinary users ONLY (cannot ban Super Admin or Sub-Admins)
+  assert.equal(canBanTargetUser(subAdmin, regularUser), true);
+  assert.equal(canBanTargetUser(subAdmin, superAdmin), false);
+  assert.equal(canBanTargetUser(subAdmin, subAdmin), false);
+  assert.equal(canBanTargetUser(subAdmin, bannedSubAdmin), false);
+  assert.equal(canBanTargetUser(bannedSubAdmin, regularUser), false);
+
+  const rawUsers = [superAdmin, subAdmin, bannedSubAdmin, regularUser];
+  const dirSummaries = computeAdminUserSummaries(rawUsers, [], []);
+
+  // Bulk ban filtering respects actor RBAC
+  assert.deepEqual(
+    filterAdminBulkBanTargets(rawUsers, new Set(['super_1', 'sub_1', 'user_1']), true, subAdmin).map(
+      (u) => u.uid
+    ),
+    ['user_1']
+  );
+  assert.deepEqual(
+    filterAdminBulkBanTargets(rawUsers, new Set(['super_1', 'sub_1', 'user_1']), true, superAdmin).map(
+      (u) => u.uid
+    ),
+    ['sub_1', 'user_1']
+  );
+
+  // 3. Admins directory filter shows Super Admin + active/assigned Sub-Admins
+  const adminsOnly = filterAdminDirectory(dirSummaries, {
+    searchQuery: '',
+    statusFilter: 'admins',
+    sortBy: 'storage_desc',
+  });
+  assert.deepEqual(
+    adminsOnly.map((s) => s.user.uid).sort(),
+    ['sub_1', 'super_1']
+  );
+
+  // 4. Activity feed includes Sub-Admin promotion events
+  const adminFeed = buildAdminActivityFeed(
+    [superAdmin, subAdmin, regularUser],
+    [],
+    [],
+    20
+  );
+  const subAdminEvent = adminFeed.find((e) => e.kind === 'sub_admin_promoted');
+  assert.ok(subAdminEvent);
+  assert.equal(subAdminEvent?.actorUid, 'sub_1');
+  assert.equal(subAdminEvent?.actorUsername, 'moderator_one');
+
+  // 5. Locker Admin Unlock PIN verification: preset default vs rotated PBKDF2 hash
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Htfc!A', {
+      email: superAdmin.email,
+      isSubAdmin: superAdmin.isSubAdmin,
+      isBanned: superAdmin.isBanned,
+      emailVerified: true,
+    }),
+    true
+  );
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Htfc!A', {
+      email: subAdmin.email,
+      isSubAdmin: subAdmin.isSubAdmin,
+      isBanned: subAdmin.isBanned,
+      emailVerified: true,
+    }),
+    true
+  );
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Htfc!A', {
+      email: bannedSubAdmin.email,
+      isSubAdmin: bannedSubAdmin.isSubAdmin,
+      isBanned: bannedSubAdmin.isBanned,
+      emailVerified: true,
+    }),
+    false
+  );
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Htfc!A', {
+      email: regularUser.email,
+      isSubAdmin: regularUser.isSubAdmin,
+      isBanned: regularUser.isBanned,
+      emailVerified: true,
+    }),
+    false
+  );
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Htfc!A', {
+      email: subAdmin.email,
+      isSubAdmin: subAdmin.isSubAdmin,
+      isBanned: subAdmin.isBanned,
+      emailVerified: false,
+    }),
+    false
+  );
+
+  const rotatedSalt = generateLockerSalt();
+  const rotatedHash = await hashLockerPin('Z9k!Q2', rotatedSalt);
+
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Htfc!A', {
+      email: superAdmin.email,
+      isSubAdmin: superAdmin.isSubAdmin,
+      isBanned: superAdmin.isBanned,
+      emailVerified: true,
+      customPinHash: rotatedHash,
+      customPinSalt: rotatedSalt,
+    }),
+    false
+  );
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Z9k!Q2', {
+      email: superAdmin.email,
+      isSubAdmin: superAdmin.isSubAdmin,
+      isBanned: superAdmin.isBanned,
+      emailVerified: true,
+      customPinHash: rotatedHash,
+      customPinSalt: rotatedSalt,
+    }),
+    true
+  );
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Z9k!Q2', {
+      email: subAdmin.email,
+      isSubAdmin: subAdmin.isSubAdmin,
+      isBanned: subAdmin.isBanned,
+      emailVerified: true,
+      customPinHash: rotatedHash,
+      customPinSalt: rotatedSalt,
+    }),
+    true
+  );
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Z9k!Q2', {
+      email: bannedSubAdmin.email,
+      isSubAdmin: bannedSubAdmin.isSubAdmin,
+      isBanned: bannedSubAdmin.isBanned,
+      emailVerified: true,
+      customPinHash: rotatedHash,
+      customPinSalt: rotatedSalt,
+    }),
+    false
+  );
+  assert.equal(
+    await verifyAdminPortalPinUnlock('Z9k!Q2', {
+      email: regularUser.email,
+      isSubAdmin: regularUser.isSubAdmin,
+      isBanned: regularUser.isBanned,
+      emailVerified: true,
+      customPinHash: rotatedHash,
+      customPinSalt: rotatedSalt,
+    }),
+    false
+  );
+
+  // 6. Extended admin schema detection & migration SQL
+  assert.equal(
+    isMissingAdminSchemaError({
+      code: 'PGRST204',
+      message: "Could not find the 'is_sub_admin' column of 'user_profiles' in the schema cache",
+    }),
+    true
+  );
+  assert.equal(
+    isMissingAdminSchemaError({
+      code: 'PGRST205',
+      message: "Could not find the table 'public.admin_settings' in the schema cache",
+    }),
+    true
+  );
+  assert.equal(isMissingAdminSchemaError({ code: '42501', message: 'permission denied' }), false);
+
+  assert.match(USER_DELETED_MIGRATION_SQL, /add column if not exists is_sub_admin/i);
+  assert.match(USER_DELETED_MIGRATION_SQL, /create table if not exists public\.admin_settings/i);
+  assert.match(USER_DELETED_MIGRATION_SQL, /create or replace function public\.is_super_admin/i);
+  assert.match(USER_DELETED_MIGRATION_SQL, /create or replace function public\.is_developer_admin/i);
+});

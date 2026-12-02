@@ -1000,6 +1000,48 @@ export function isDeveloperAdminEmail(email?: string | null): boolean {
   return (email || '').trim().toLowerCase() === DEVELOPER_ADMIN_EMAIL;
 }
 
+export function isSuperAdminEmail(email?: string | null): boolean {
+  return isDeveloperAdminEmail(email);
+}
+
+export function isActiveSubAdmin(
+  user?: Pick<UserProfile, 'email' | 'isSubAdmin' | 'isBanned'> | null
+): boolean {
+  if (!user) return false;
+  return (
+    Boolean(user.isSubAdmin) &&
+    !Boolean(user.isBanned) &&
+    !isDeveloperAdminEmail(user.email)
+  );
+}
+
+export function isAdminUser(
+  user?: Pick<UserProfile, 'email' | 'isSubAdmin' | 'isBanned'> | null
+): boolean {
+  if (!user) return false;
+  return isDeveloperAdminEmail(user.email) || isActiveSubAdmin(user);
+}
+
+export function canBanTargetUser(
+  actor?: Pick<UserProfile, 'email' | 'isSubAdmin' | 'isBanned'> | null,
+  target?: Pick<UserProfile, 'email' | 'isSubAdmin' | 'isBanned'> | null
+): boolean {
+  if (!actor || !target) return false;
+  if (!isAdminUser(actor)) return false;
+  if (isDeveloperAdminEmail(target.email)) return false;
+  if (isDeveloperAdminEmail(actor.email)) return true;
+  // Sub-admins can only ban/unban ordinary non-admin accounts
+  return !Boolean(target.isSubAdmin);
+}
+
+export function canManageSubAdminRole(
+  actor?: Pick<UserProfile, 'email' | 'isSubAdmin' | 'isBanned'> | null,
+  target?: Pick<UserProfile, 'email'> | null
+): boolean {
+  if (!actor || !target) return false;
+  return isDeveloperAdminEmail(actor.email) && !isDeveloperAdminEmail(target.email);
+}
+
 export function isDeveloperPortalUnlockPin(
   pin: string,
   email?: string | null,
@@ -1010,6 +1052,32 @@ export function isDeveloperPortalUnlockPin(
     Boolean(emailVerified) &&
     isDeveloperAdminEmail(email)
   );
+}
+
+export async function verifyAdminPortalPinUnlock(
+  pin: string,
+  options: {
+    email?: string | null;
+    isSubAdmin?: boolean;
+    isBanned?: boolean;
+    emailVerified?: boolean;
+    customPinHash?: string;
+    customPinSalt?: string;
+  }
+): Promise<boolean> {
+  if (!options.emailVerified) return false;
+  const eligible =
+    isDeveloperAdminEmail(options.email) ||
+    (Boolean(options.isSubAdmin) && !Boolean(options.isBanned));
+  if (!eligible) return false;
+  if (validateLockerPin(pin) !== null) return false;
+
+  const customHash = (options.customPinHash || '').trim();
+  const customSalt = (options.customPinSalt || '').trim();
+  if (customHash && customSalt) {
+    return verifyLockerPin(pin, customSalt, customHash);
+  }
+  return pin === DEVELOPER_PORTAL_PIN;
 }
 
 export function computeAdminUserSummaries(
@@ -1101,6 +1169,7 @@ export function filterAdminDirectory(
     const isBanned = Boolean(entry.user.isBanned);
     if (options.statusFilter === 'active' && isBanned) return false;
     if (options.statusFilter === 'banned' && !isBanned) return false;
+    if (options.statusFilter === 'admins' && !isAdminUser(entry.user)) return false;
 
     if (!needle) return true;
     const haystack = [
@@ -2667,6 +2736,7 @@ export function computeStorageGrowthSeries(
 export type AdminActivityKind =
   | 'user_joined'
   | 'user_banned'
+  | 'sub_admin_promoted'
   | 'file_uploaded'
   | 'file_trashed'
   | 'file_user_purged'
@@ -2719,6 +2789,24 @@ export function buildAdminActivityFeed(
         actorEmail: u.email,
         actorPhotoUrl: u.photoURL || '',
       });
+    }
+    if (u.isSubAdmin && !u.isBanned && !isDeveloperAdminEmail(u.email)) {
+      const parsedGrantedTs = u.subAdminGrantedAt ? Date.parse(u.subAdminGrantedAt) : 0;
+      const safeGrantedTs =
+        Number.isFinite(parsedGrantedTs) && parsedGrantedTs > 0
+          ? parsedGrantedTs
+          : userUpdatedMs || userCreatedMs;
+      if (safeGrantedTs > 0) {
+        events.push({
+          id: `subadmin_${u.uid}_${safeGrantedTs}`,
+          kind: 'sub_admin_promoted',
+          timestampMs: safeGrantedTs,
+          actorUid: u.uid,
+          actorUsername: u.username || 'user',
+          actorEmail: u.email,
+          actorPhotoUrl: u.photoURL || '',
+        });
+      }
     }
     if (u.isBanned) {
       const parsedBannedTs = u.bannedAt ? Date.parse(u.bannedAt) : 0;
@@ -2820,8 +2908,9 @@ export function buildAdminActivityFeed(
   }
 
   const kindTieWeight: Record<AdminActivityKind, number> = {
-    file_user_purged: 6,
-    file_trashed: 5,
+    file_user_purged: 7,
+    file_trashed: 6,
+    sub_admin_promoted: 5,
     user_banned: 4,
     locker_secured: 3,
     file_uploaded: 2,
@@ -2873,14 +2962,17 @@ export function buildTrashCleanupSummary(files: readonly CloudFile[]): TrashClea
 export function filterAdminBulkBanTargets(
   users: readonly UserProfile[],
   selectedUids: ReadonlySet<string>,
-  nextBanned: boolean
+  nextBanned: boolean,
+  actor?: Pick<UserProfile, 'email' | 'isSubAdmin' | 'isBanned'> | null
 ): UserProfile[] {
-  return users.filter(
-    (u) =>
-      selectedUids.has(u.uid) &&
-      !isDeveloperAdminEmail(u.email) &&
-      Boolean(u.isBanned) !== Boolean(nextBanned)
-  );
+  return users.filter((u) => {
+    if (!selectedUids.has(u.uid)) return false;
+    if (Boolean(u.isBanned) === Boolean(nextBanned)) return false;
+    if (actor) {
+      return canBanTargetUser(actor, u);
+    }
+    return !isDeveloperAdminEmail(u.email);
+  });
 }
 
 export function applyUserPurgeToFilesState(
@@ -3045,10 +3137,122 @@ export function shouldIgnoreSwipeStartTarget(info: {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION';
 }
 
-export const USER_DELETED_MIGRATION_SQL = `-- Run once in Supabase SQL Editor to enable User-Purged Trash recovery
+export const USER_DELETED_MIGRATION_SQL = `-- Run once in Supabase SQL Editor to enable User-Purged Trash recovery, Sub-Admin roles & Admin PIN updates
 alter table public.files add column if not exists user_deleted boolean not null default false;
 alter table public.files add column if not exists user_deleted_at text not null default '';
 create index if not exists idx_files_user_deleted on public.files(owner_id, user_deleted);
+
+alter table public.user_profiles add column if not exists is_sub_admin boolean not null default false;
+alter table public.user_profiles add column if not exists sub_admin_granted_at text not null default '';
+
+create table if not exists public.admin_settings (
+  id text primary key check (char_length(id) between 1 and 64),
+  unlock_pin_hash text not null default '' check (char_length(unlock_pin_hash) <= 128),
+  unlock_pin_salt text not null default '' check (char_length(unlock_pin_salt) <= 64),
+  updated_by uuid references auth.users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+create or replace function public.is_super_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'mail.hunterflash@gmail.com'
+    and (
+      coalesce((auth.jwt() -> 'user_metadata' ->> 'email_verified')::boolean, false)
+      or coalesce((auth.jwt() -> 'app_metadata' ->> 'provider') = 'google', false)
+      or exists (
+        select 1
+        from auth.users u
+        where u.id = auth.uid()
+          and u.email_confirmed_at is not null
+          and lower(coalesce(u.email, '')) = 'mail.hunterflash@gmail.com'
+      )
+    );
+$$;
+
+create or replace function public.is_developer_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.is_super_admin()
+    or exists (
+      select 1
+      from public.user_profiles p
+      where p.uid = auth.uid()
+        and p.is_sub_admin = true
+        and coalesce(p.is_banned, false) = false
+    );
+$$;
+
+create or replace function public.protect_user_profile_ban_fields()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if TG_OP = 'INSERT' then
+    if not public.is_super_admin() then
+      new.is_banned := false;
+      new.banned_at := '';
+      new.is_sub_admin := false;
+      new.sub_admin_granted_at := '';
+    else
+      new.is_banned := false;
+      new.banned_at := '';
+      new.is_sub_admin := coalesce(new.is_sub_admin, false);
+      new.sub_admin_granted_at := coalesce(new.sub_admin_granted_at, '');
+    end if;
+    return new;
+  end if;
+
+  if TG_OP = 'UPDATE' then
+    if not public.is_developer_admin() then
+      if new.is_banned is distinct from old.is_banned
+         or new.banned_at is distinct from old.banned_at
+         or new.is_sub_admin is distinct from old.is_sub_admin
+         or new.sub_admin_granted_at is distinct from old.sub_admin_granted_at then
+        raise exception 'Only an administrator can modify account moderation or role status.';
+      end if;
+      return new;
+    end if;
+
+    if not public.is_super_admin() then
+      if new.is_sub_admin is distinct from old.is_sub_admin
+         or new.sub_admin_granted_at is distinct from old.sub_admin_granted_at then
+        raise exception 'Only the Super Admin can assign or revoke Sub-Admin roles.';
+      end if;
+      if (new.is_banned is distinct from old.is_banned or new.banned_at is distinct from old.banned_at)
+         and (coalesce(old.is_sub_admin, false) = true or lower(coalesce(old.email, '')) = 'mail.hunterflash@gmail.com') then
+        raise exception 'Sub-Admins cannot ban or unban admin accounts.';
+      end if;
+    elsif lower(coalesce(old.email, '')) = 'mail.hunterflash@gmail.com' and coalesce(new.is_banned, false) = true then
+      raise exception 'The Super Admin account cannot be banned.';
+    end if;
+    return new;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop policy if exists "user_profiles_insert" on public.user_profiles;
+create policy "user_profiles_insert" on public.user_profiles
+for insert to authenticated
+with check (
+  auth.uid() = uid
+  and coalesce(is_banned, false) = false
+  and coalesce(banned_at, '') = ''
+  and coalesce(is_sub_admin, false) = false
+  and coalesce(sub_admin_granted_at, '') = ''
+);
 
 drop policy if exists "files_select" on public.files;
 create policy "files_select" on public.files
@@ -3065,6 +3269,37 @@ drop policy if exists "files_delete" on public.files;
 create policy "files_delete" on public.files
 for delete to authenticated
 using (public.is_developer_admin());
+
+alter table public.admin_settings enable row level security;
+drop policy if exists "admin_settings_select" on public.admin_settings;
+create policy "admin_settings_select" on public.admin_settings
+for select to authenticated
+using (public.is_developer_admin());
+
+drop policy if exists "admin_settings_insert" on public.admin_settings;
+create policy "admin_settings_insert" on public.admin_settings
+for insert to authenticated
+with check (public.is_super_admin());
+
+drop policy if exists "admin_settings_update" on public.admin_settings;
+create policy "admin_settings_update" on public.admin_settings
+for update to authenticated
+using (public.is_super_admin())
+with check (public.is_super_admin());
+
+do $$
+begin
+  grant select, insert, update on public.admin_settings to authenticated;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'admin_settings'
+  ) then
+    alter publication supabase_realtime add table public.admin_settings;
+  end if;
+exception
+  when others then
+    raise notice 'Admin settings grant/realtime notice: %', sqlerrm;
+end $$;
 
 notify pgrst, 'reload schema';`;
 
@@ -3102,9 +3337,47 @@ export function isMissingUserDeletedSchemaError(error: unknown): boolean {
   );
 }
 
+export function isMissingAdminSchemaError(error: unknown): boolean {
+  if (!error) return false;
+  let code = '';
+  let combined = '';
+  if (error instanceof Error) {
+    combined = error.message;
+  } else if (typeof error === 'object') {
+    const obj = error as Record<string, unknown>;
+    code = String(obj.code || '');
+    combined = [obj.message, obj.details, obj.hint]
+      .filter((v) => typeof v === 'string' && v.trim())
+      .join(' ');
+  } else {
+    combined = String(error);
+  }
+  const lower = combined.toLowerCase();
+  const upperCode = code.toUpperCase();
+  const mentionsTarget =
+    lower.includes('is_sub_admin') ||
+    lower.includes('sub_admin_granted_at') ||
+    lower.includes('admin_settings');
+  if (!mentionsTarget) {
+    return (
+      (upperCode === 'PGRST205' && lower.includes('admin_settings')) ||
+      (upperCode === '42P01' && lower.includes('admin_settings'))
+    );
+  }
+  return (
+    upperCode === 'PGRST204' ||
+    upperCode === 'PGRST205' ||
+    upperCode === '42703' ||
+    upperCode === '42P01' ||
+    lower.includes('schema cache') ||
+    lower.includes('could not find') ||
+    lower.includes('does not exist')
+  );
+}
+
 export function isSchemaOrRlsErrorMessage(message?: string | null): boolean {
   if (!message) return false;
-  return /row-level security|\bsql\b|rls|schema cache|schema|setup guide|user_deleted|database tables or columns/i.test(
+  return /row-level security|\bsql\b|rls|schema cache|schema|setup guide|user_deleted|is_sub_admin|admin_settings|database tables or columns/i.test(
     message
   );
 }

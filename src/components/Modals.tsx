@@ -2859,7 +2859,7 @@ interface LockerPinModalProps {
   open: boolean;
   mode: 'setup' | 'unlock';
   contextMessage?: string;
-  onCheckDeveloperPin?: (pin: string) => boolean;
+  onCheckDeveloperPin?: (pin: string) => boolean | Promise<boolean>;
   onClose: () => void;
   onSubmitPin: (pin: string) => Promise<boolean | void>;
 }
@@ -2936,13 +2936,25 @@ export function LockerPinModal({
       return;
     }
 
-    if (onCheckDeveloperPin && onCheckDeveloperPin(pin)) {
-      setFailedAttempts(0);
-      setLockedUntilMs(0);
-      setPin('');
-      setConfirmPin('');
-      setActiveField('pin');
-      return;
+    if (onCheckDeveloperPin) {
+      setBusy(true);
+      setErrorMsg(null);
+      try {
+        const isDevUnlock = await onCheckDeveloperPin(pin);
+        if (isDevUnlock) {
+          setFailedAttempts(0);
+          setLockedUntilMs(0);
+          setPin('');
+          setConfirmPin('');
+          setActiveField('pin');
+          return;
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : t.unableToVerifyPin);
+        return;
+      } finally {
+        setBusy(false);
+      }
     }
 
     if (mode === 'setup' && pin !== confirmPin) {

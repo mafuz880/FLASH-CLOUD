@@ -21,8 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import type { CloudFile, CloudFolder, NavSection, UserProfile } from '../types/cloud';
-import type { ResolvedRecentItem } from '../utils/cloudLogic';
-import { FlashCloudLogoIcon, SidebarBottomWave, SidebarTopWave } from './BrandMark';
+import { isAdminUser, isDeveloperAdminEmail, type ResolvedRecentItem } from '../utils/cloudLogic';
+import { AdminVerifiedBadge, FlashCloudLogoIcon, SidebarBottomWave, SidebarTopWave } from './BrandMark';
 import { LanguageToggle, useLanguage } from '../i18n/LanguageContext';
 import type { SwipeDrawerVisualState } from '../hooks/useSwipeDrawer';
 
@@ -385,19 +385,33 @@ export function Sidebar({
               <LogOut className="w-5 h-5" />
             </button>
             <div className="h-9 w-px bg-[#D9CEFA]" aria-hidden="true" />
-            <div className="relative w-16 h-16 rounded-full p-0.5 ring-2 ring-[#6D38E8] bg-white shrink-0">
-              {profile.photoURL && !avatarFailed ? (
-                <img
-                  src={profile.photoURL}
-                  alt={`${profile.username} profile picture`}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarFailed(true)}
-                  className="w-full h-full rounded-full object-cover"
+            <div className="relative w-16 h-16 shrink-0">
+              <div className="w-full h-full rounded-full p-0.5 ring-2 ring-[#6D38E8] bg-white overflow-hidden">
+                {profile.photoURL && !avatarFailed ? (
+                  <img
+                    src={profile.photoURL}
+                    alt={`${profile.username} profile picture`}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                    className="w-full h-full rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full rounded-full bg-[#DDD6FE] text-[#4C1D95] font-bold text-lg flex items-center justify-center">
+                    {initials}
+                  </div>
+                )}
+              </div>
+              {isAdminUser(profile) && (
+                <AdminVerifiedBadge
+                  size="md"
+                  ringClassName="ring-[#F5F1FF]"
+                  title={
+                    isDeveloperAdminEmail(profile.email)
+                      ? t.adminVerifiedBadge
+                      : t.subAdminVerifiedBadge
+                  }
+                  testId="sidebar-admin-verified-badge"
                 />
-              ) : (
-                <div className="w-full h-full rounded-full bg-[#DDD6FE] text-[#4C1D95] font-bold text-lg flex items-center justify-center">
-                  {initials}
-                </div>
               )}
             </div>
           </div>

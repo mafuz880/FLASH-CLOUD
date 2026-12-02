@@ -272,6 +272,8 @@ export interface LiveSupabaseHealthReport {
   tables: SupabaseTableCheckResult[];
   allTablesReady: boolean;
   userDeletedColumnStatus: SupabaseTableProbeStatus;
+  subAdminColumnStatus: SupabaseTableProbeStatus;
+  adminSettingsTableStatus: SupabaseTableProbeStatus;
   schemaUpToDate: boolean;
   checkedAtMs: number;
 }
@@ -316,12 +318,19 @@ export async function runLiveSupabaseHealthCheck(): Promise<LiveSupabaseHealthRe
       tables: REQUIRED_TABLES.map((item) => ({ table: item.table, status: 'error' })),
       allTablesReady: false,
       userDeletedColumnStatus: 'error',
+      subAdminColumnStatus: 'error',
+      adminSettingsTableStatus: 'error',
       schemaUpToDate: false,
       checkedAtMs: Date.now(),
     };
   }
 
-  const [tables, userDeletedColumnStatus] = await Promise.all([
+  const [
+    tables,
+    userDeletedColumnStatus,
+    subAdminColumnStatus,
+    adminSettingsTableStatus,
+  ] = await Promise.all([
     Promise.all(
       REQUIRED_TABLES.map(async ({ table, col }): Promise<SupabaseTableCheckResult> => ({
         table,
@@ -329,6 +338,8 @@ export async function runLiveSupabaseHealthCheck(): Promise<LiveSupabaseHealthRe
       }))
     ),
     probeSupabaseSelect(config, 'files', 'user_deleted'),
+    probeSupabaseSelect(config, 'user_profiles', 'is_sub_admin'),
+    probeSupabaseSelect(config, 'admin_settings', 'id'),
   ]);
 
   const allTablesReady = tables.every((t) => t.status === 'ready');
@@ -337,7 +348,13 @@ export async function runLiveSupabaseHealthCheck(): Promise<LiveSupabaseHealthRe
     tables,
     allTablesReady,
     userDeletedColumnStatus,
-    schemaUpToDate: allTablesReady && userDeletedColumnStatus === 'ready',
+    subAdminColumnStatus,
+    adminSettingsTableStatus,
+    schemaUpToDate:
+      allTablesReady &&
+      userDeletedColumnStatus === 'ready' &&
+      subAdminColumnStatus === 'ready' &&
+      adminSettingsTableStatus === 'ready',
     checkedAtMs: Date.now(),
   };
 }

@@ -6,7 +6,7 @@ export type GalleryMediaFilter = 'all' | 'image' | 'video';
 
 export type FileSortOrder = 'newest' | 'oldest' | 'largest' | 'smallest';
 
-export type AdminUserFilter = 'all' | 'active' | 'banned';
+export type AdminUserFilter = 'all' | 'active' | 'admins' | 'banned';
 
 export type AdminUserSort = 'storage_desc' | 'newest' | 'username_asc';
 
@@ -23,10 +23,18 @@ export interface UserProfile {
   lockerPinSalt?: string;
   isBanned?: boolean;
   bannedAt?: string;
+  isSubAdmin?: boolean;
+  subAdminGrantedAt?: string;
   createdAtMs?: number;
   updatedAtMs?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface AdminSecurityConfig {
+  unlockPinHash: string;
+  unlockPinSalt: string;
+  updatedAtMs?: number;
 }
 
 export interface AdminUserSummary {

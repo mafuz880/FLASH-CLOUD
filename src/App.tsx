@@ -64,16 +64,20 @@ import {
   adminDeleteFilesInCloud,
   adminRestoreFilesInCloud,
   createFolderInCloud,
+  fetchAdminSecurityConfig,
   moveFileToFolderInCloud,
   permanentlyDeleteFileFromCloud,
   permanentlyDeleteFolderFromCloud,
   renameItemInCloud,
+  saveAdminUnlockPinInCloud,
   saveLockerPinInCloud,
   saveUploadedFileMetadata,
   setFileLockerStateInCloud,
   setFolderLockerStateInCloud,
   setTrashStateInCloud,
   setUserBanStatusInCloud,
+  setUserSubAdminStatusInCloud,
+  subscribeAdminSecurityConfig,
   subscribeAllFilesForAdmin,
   subscribeAllFoldersForAdmin,
   subscribeAllUsersForAdmin,
@@ -86,6 +90,7 @@ import {
   upsertUserProfile,
 } from './services/cloudService';
 import type {
+  AdminSecurityConfig,
   CloudFile,
   CloudFolder,
   FileSortOrder,
@@ -101,6 +106,8 @@ import {
   buildBulkDeletePlan,
   buildPersistentSessionSnapshot,
   buildStorageUrl,
+  canBanTargetUser,
+  canManageSubAdminRole,
   categorizeFile,
   collectFolderSubtree,
   computeFolderStats,
@@ -109,9 +116,10 @@ import {
   generateLockerSalt,
   hasPendingOAuthCallbackInUrl,
   hashLockerPin,
+  isAdminUser,
   isDeveloperAdminEmail,
-  isDeveloperPortalUnlockPin,
   isExplicitInvalidSessionError,
+  isSuperAdminEmail,
   parsePendingOAuthDraft,
   parsePersistentSessionSnapshot,
   pruneSelectedIds,
@@ -121,6 +129,8 @@ import {
   sanitizeId,
   serializePendingOAuthDraft,
   toggleIdInSet,
+  validateLockerPin,
+  verifyAdminPortalPinUnlock,
   verifyLockerPin,
   type FormattedSupabaseAuthError,
   type PendingOAuthDraft,
@@ -130,6 +140,7 @@ import {
 
 const SANDBOX_STORAGE_KEY = 'flash_cloud_sandbox_v1';
 const SANDBOX_ADMIN_STORAGE_KEY = 'flash_cloud_sandbox_admin_v1';
+const SANDBOX_ADMIN_PIN_KEY = 'flash_cloud_sandbox_admin_pin_v1';
 const RECENT_STORAGE_PREFIX = 'flash_cloud_recent_v1_';
 const OAUTH_PENDING_DRAFT_KEY = 'flash_cloud_pending_oauth_v1';
 const PERSISTENT_SESSION_KEY = 'flash_cloud_session_snapshot_v1';
@@ -641,6 +652,18 @@ export default function App() {
   });
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
+  const [adminSecurityConfig, setAdminSecurityConfig] = useState<AdminSecurityConfig | null>(() => {
+    if (!isAutostartMode()) return null;
+    try {
+      const raw = localStorage.getItem(SANDBOX_ADMIN_PIN_KEY);
+      if (raw) {
+        return JSON.parse(raw) as AdminSecurityConfig;
+      }
+    } catch {
+      // fall through
+    }
+    return null;
+  });
   const [pendingLockerMove, setPendingLockerMove] = useState<{
     action: 'lock' | 'unlock';
     folders: CloudFolder[];
@@ -736,6 +759,20 @@ export default function App() {
     }
   }, [autostartActive, adminUsers, adminFolders, adminFiles]);
 
+  // Persist custom Admin Unlock PIN hash/salt in demo sandbox mode
+  useEffect(() => {
+    if (!autostartActive) return;
+    try {
+      if (adminSecurityConfig) {
+        localStorage.setItem(SANDBOX_ADMIN_PIN_KEY, JSON.stringify(adminSecurityConfig));
+      } else {
+        localStorage.removeItem(SANDBOX_ADMIN_PIN_KEY);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [autostartActive, adminSecurityConfig]);
+
   // Listen to Supabase Authentication state & handle OAuth callback
   useEffect(() => {
     if (autostartActive) return;
@@ -779,6 +816,7 @@ export default function App() {
       setAdminUsers([]);
       setAdminFolders([]);
       setAdminFiles([]);
+      setAdminSecurityConfig(null);
       setPendingLockerMove(null);
       setActiveFolderId('');
       setActiveSection('gallery');
@@ -1172,10 +1210,37 @@ export default function App() {
     };
   }, [autostartActive, authUid]);
 
+  // Keep custom Admin Login PIN hash/salt synchronized for Super Admin & active Sub-Admins
+  useEffect(() => {
+    if (autostartActive || !authUid || !isAdminUser(profile)) {
+      if (!autostartActive) {
+        setAdminSecurityConfig(null);
+      }
+      if (developerPortalOpen && profile && !isAdminUser(profile)) {
+        setDeveloperPortalOpen(false);
+        setPreviewFile(null);
+      }
+      return;
+    }
+
+    const unsubSecurity = subscribeAdminSecurityConfig(
+      (nextConfig) => {
+        setAdminSecurityConfig(nextConfig);
+      },
+      () => {
+        // Ignore if admin_settings migration hasn't been run yet; defaults safely to preset PIN
+      }
+    );
+
+    return () => {
+      unsubSecurity();
+    };
+  }, [autostartActive, authUid, profile, developerPortalOpen]);
+
   // Subscribe to all users, folders, and files when Developer Portal is open
   useEffect(() => {
     if (!developerPortalOpen || autostartActive || !authUid) return;
-    if (!isDeveloperAdminEmail(profile?.email || authMeta.email)) {
+    if (!isAdminUser(profile)) {
       setDeveloperPortalOpen(false);
       return;
     }
@@ -1195,7 +1260,7 @@ export default function App() {
     const handleAdminErr = () => {
       setAdminLoading(false);
       setAdminError(
-        'Could not load platform records from Supabase. Verify you are signed in with mail.hunterflash@gmail.com and supabase/schema.sql RLS policies are active.'
+        'Could not load platform records from Supabase. Verify you are signed in with an authorized Admin account and supabase/schema.sql RLS policies are active.'
       );
     };
 
@@ -1240,7 +1305,7 @@ export default function App() {
       unsubFolders();
       unsubFiles();
     };
-  }, [developerPortalOpen, autostartActive, authUid, profile?.email, authMeta.email]);
+  }, [developerPortalOpen, autostartActive, authUid, profile]);
 
   const handleGoogleLogin = async (
     mode: 'login' | 'signup',
@@ -1784,10 +1849,41 @@ export default function App() {
     }
   };
 
-  const handleTryDeveloperPin = (pin: string): boolean => {
-    const activeEmail = profile?.email || authMeta.email || '';
+  const handleTryDeveloperPin = async (pin: string): Promise<boolean> => {
+    const actorProfile: UserProfile | null =
+      profile ||
+      (authMeta.email
+        ? {
+            uid: authUid || '',
+            username: '',
+            email: authMeta.email,
+            phone: '',
+            photoURL: authMeta.photoUrl || '',
+            isBanned: false,
+            isSubAdmin: false,
+          }
+        : null);
     const emailVerified = autostartActive ? true : authMeta.emailVerified;
-    if (!isDeveloperPortalUnlockPin(pin, activeEmail, emailVerified)) {
+    let activeConfig = adminSecurityConfig;
+    if (!autostartActive && activeConfig === null && isAdminUser(actorProfile)) {
+      try {
+        activeConfig = await fetchAdminSecurityConfig();
+        if (activeConfig) {
+          setAdminSecurityConfig(activeConfig);
+        }
+      } catch {
+        activeConfig = null;
+      }
+    }
+    const unlocked = await verifyAdminPortalPinUnlock(pin, {
+      email: actorProfile?.email,
+      isSubAdmin: actorProfile?.isSubAdmin,
+      isBanned: actorProfile?.isBanned,
+      emailVerified,
+      customPinHash: activeConfig?.unlockPinHash,
+      customPinSalt: activeConfig?.unlockPinSalt,
+    });
+    if (!unlocked) {
       return false;
     }
     setPendingLockerMove(null);
@@ -1797,8 +1893,8 @@ export default function App() {
   };
 
   const handleToggleBanUser = async (targetUser: UserProfile, nextBanned: boolean) => {
-    if (isDeveloperAdminEmail(targetUser.email)) {
-      throw new Error('The primary developer administrator account cannot be banned.');
+    if (!canBanTargetUser(profile, targetUser)) {
+      throw new Error('You do not have permission to ban or unban this account.');
     }
     if (autostartActive) {
       const bannedAt = nextBanned ? new Date().toISOString() : '';
@@ -1819,7 +1915,7 @@ export default function App() {
     targetUsers: UserProfile[],
     nextBanned: boolean
   ) => {
-    const safeTargets = targetUsers.filter((u) => !isDeveloperAdminEmail(u.email));
+    const safeTargets = targetUsers.filter((u) => canBanTargetUser(profile, u));
     if (safeTargets.length === 0) return;
 
     if (autostartActive) {
@@ -1840,6 +1936,75 @@ export default function App() {
       safeTargets.map((u) => u.uid),
       nextBanned
     );
+  };
+
+  const handleToggleSubAdminUser = async (targetUser: UserProfile, nextSubAdmin: boolean) => {
+    if (!canManageSubAdminRole(profile, targetUser)) {
+      throw new Error('Only the Super Admin can assign or revoke Sub-Admin access.');
+    }
+    if (autostartActive) {
+      const subAdminGrantedAt = nextSubAdmin ? new Date().toISOString() : '';
+      setAdminUsers((prev) =>
+        prev.map((u) =>
+          u.uid === targetUser.uid
+            ? { ...u, isSubAdmin: nextSubAdmin, subAdminGrantedAt }
+            : u
+        )
+      );
+      if (profile && profile.uid === targetUser.uid) {
+        setProfile((prev) =>
+          prev ? { ...prev, isSubAdmin: nextSubAdmin, subAdminGrantedAt } : prev
+        );
+      }
+      return;
+    }
+    await setUserSubAdminStatusInCloud(targetUser.uid, nextSubAdmin);
+  };
+
+  const handleUpdateAdminUnlockPin = async (currentPin: string, newPin: string) => {
+    if (!isSuperAdminEmail(profile?.email)) {
+      throw new Error('Only the Super Admin can update the Admin Login PIN.');
+    }
+    const emailVerified = autostartActive ? true : authMeta.emailVerified;
+    let activeConfig = adminSecurityConfig;
+    if (!autostartActive && activeConfig === null) {
+      try {
+        activeConfig = await fetchAdminSecurityConfig();
+        if (activeConfig) {
+          setAdminSecurityConfig(activeConfig);
+        }
+      } catch {
+        activeConfig = null;
+      }
+    }
+    const currentOk = await verifyAdminPortalPinUnlock(currentPin, {
+      email: profile?.email,
+      isSubAdmin: profile?.isSubAdmin,
+      isBanned: profile?.isBanned,
+      emailVerified,
+      customPinHash: activeConfig?.unlockPinHash,
+      customPinSalt: activeConfig?.unlockPinSalt,
+    });
+    if (!currentOk) {
+      throw new Error(t.currentAdminPinWrongError);
+    }
+    const pinError = validateLockerPin(newPin);
+    if (pinError) {
+      throw new Error(pinError);
+    }
+    const salt = generateLockerSalt();
+    const hash = await hashLockerPin(newPin, salt);
+    const nextConfig: AdminSecurityConfig = {
+      unlockPinHash: hash,
+      unlockPinSalt: salt,
+      updatedAtMs: Date.now(),
+    };
+    if (autostartActive) {
+      setAdminSecurityConfig(nextConfig);
+      return;
+    }
+    await saveAdminUnlockPinInCloud(hash, salt);
+    setAdminSecurityConfig(nextConfig);
   };
 
   const handleAdminDeleteFiles = async (targetFiles: CloudFile[]) => {
@@ -1934,7 +2099,7 @@ export default function App() {
   };
 
   const handleLockerPinSubmit = async (pin: string): Promise<boolean> => {
-    if (handleTryDeveloperPin(pin)) {
+    if (await handleTryDeveloperPin(pin)) {
       return true;
     }
 
@@ -2333,7 +2498,7 @@ export default function App() {
     );
   }
 
-  if (developerPortalOpen && isDeveloperAdminEmail(profile.email)) {
+  if (developerPortalOpen && isAdminUser(profile)) {
     const portalUsers = autostartActive
       ? [
           profile,
@@ -2364,6 +2529,7 @@ export default function App() {
         <DeveloperPortal
           adminEmail={profile.email}
           adminPhotoUrl={profile.photoURL || authMeta.photoUrl || ''}
+          currentAdminUser={profile}
           users={portalUsers}
           folders={portalFolders}
           files={portalFiles}
@@ -2372,6 +2538,8 @@ export default function App() {
           onDismissError={() => setAdminError(null)}
           onToggleBanUser={handleToggleBanUser}
           onBulkToggleBanUsers={handleBulkToggleBanUsers}
+          onToggleSubAdmin={handleToggleSubAdminUser}
+          onUpdateAdminPin={handleUpdateAdminUnlockPin}
           onDeleteFiles={handleAdminDeleteFiles}
           onRestoreFiles={handleAdminRestoreFiles}
           onPreviewFile={(file) => setPreviewFile(file)}

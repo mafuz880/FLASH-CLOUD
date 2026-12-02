@@ -129,3 +129,55 @@ export function CornerUploadWave() {
     </svg>
   );
 }
+
+export type VerifiedBadgeSize = 'xs' | 'sm' | 'md' | 'lg';
+
+const VERIFIED_BADGE_SIZE_CLASS: Record<VerifiedBadgeSize, string> = {
+  xs: 'w-3.5 h-3.5 -bottom-0.5 -right-0.5',
+  sm: 'w-4 h-4 -bottom-0.5 -right-0.5',
+  md: 'w-5 h-5 -bottom-0.5 -right-0.5',
+  lg: 'w-5 h-5 -bottom-0.5 -right-0.5',
+};
+
+export function AdminVerifiedBadge({
+  size = 'sm',
+  ringClassName = 'ring-white',
+  title = 'Verified Admin',
+  className = '',
+  testId,
+}: {
+  size?: VerifiedBadgeSize;
+  ringClassName?: string;
+  title?: string;
+  className?: string;
+  testId?: string;
+}) {
+  return (
+    <span
+      data-testid={testId}
+      title={title}
+      aria-label={title}
+      className={`absolute inline-flex items-center justify-center rounded-full ring-2 ${ringClassName} bg-white pointer-events-none select-none shadow-xs ${VERIFIED_BADGE_SIZE_CLASS[size]} ${className}`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="w-full h-full"
+        aria-hidden="true"
+      >
+        <path
+          d="M12 1.75L14.62 3.38L17.68 3.22L18.92 6.02L21.48 7.66L20.92 10.67L22.25 13.43L20.12 15.65L19.72 18.69L16.74 19.35L14.63 21.58L12 20.43L9.37 21.58L7.26 19.35L4.28 18.69L3.88 15.65L1.75 13.43L3.08 10.67L2.52 7.66L5.08 6.02L6.32 3.22L9.38 3.38L12 1.75Z"
+          fill="#1D9BF0"
+        />
+        <path
+          d="M8.6 12.25L10.85 14.5L15.6 9.75"
+          stroke="#FFFFFF"
+          strokeWidth="2.35"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+}

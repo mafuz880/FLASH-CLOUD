@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -11,14 +11,17 @@ import {
   Command,
   Copy,
   Database,
+  Delete,
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   File as FileIcon,
   FileText,
   Files,
   Film,
   Image as ImageIcon,
+  KeyRound,
   Languages,
   Lock,
   LogOut,
@@ -34,11 +37,13 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  UserCheck,
+  UserMinus,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import { useLanguage } from '../i18n/LanguageContext';
+import { localizeLockerPinError, useLanguage } from '../i18n/LanguageContext';
 import type {
   AdminUserFilter,
   AdminUserSort,
@@ -49,6 +54,7 @@ import type {
   UserProfile,
 } from '../types/cloud';
 import {
+  SCHEMA_LIMITS,
   USER_DELETED_MIGRATION_SQL,
   buildAdminActivityFeed,
   buildAdminUsersCsv,
@@ -56,6 +62,8 @@ import {
   buildStorageUrl,
   buildSupabaseDashboardLinks,
   buildTrashCleanupSummary,
+  canBanTargetUser,
+  canManageSubAdminRole,
   computeAdminUserSummaries,
   computePlatformStorageBreakdown,
   computeStorageGrowthSeries,
@@ -64,13 +72,15 @@ import {
   formatFileSize,
   formatShortDate,
   isAdminTrashFile,
+  isAdminUser,
   isDeveloperAdminEmail,
   isSchemaOrRlsErrorMessage,
   isUserPurgedFile,
+  validateLockerPin,
   type AdminActivityKind,
 } from '../utils/cloudLogic';
 import type { LiveSupabaseHealthReport } from '../lib/supabase';
-import { FlashCloudLogoIcon } from './BrandMark';
+import { AdminVerifiedBadge, FlashCloudLogoIcon } from './BrandMark';
 import { InspectUserWorkspace } from './InspectUserWorkspace';
 
 type ConsoleTab = 'users' | 'analytics' | 'activity' | 'files';
@@ -83,6 +93,7 @@ const ADMIN_THEME_STORAGE_KEY = 'flash_cloud_admin_theme_v1';
 interface DeveloperPortalProps {
   adminEmail: string;
   adminPhotoUrl?: string;
+  currentAdminUser?: UserProfile;
   users: UserProfile[];
   folders: CloudFolder[];
   files: CloudFile[];
@@ -91,6 +102,8 @@ interface DeveloperPortalProps {
   onDismissError: () => void;
   onToggleBanUser: (targetUser: UserProfile, nextBanned: boolean) => Promise<void>;
   onBulkToggleBanUsers?: (targetUsers: UserProfile[], nextBanned: boolean) => Promise<void>;
+  onToggleSubAdmin?: (targetUser: UserProfile, nextSubAdmin: boolean) => Promise<void>;
+  onUpdateAdminPin?: (currentPin: string, newPin: string) => Promise<void>;
   onDeleteFiles?: (targetFiles: CloudFile[]) => Promise<void>;
   onRestoreFiles?: (targetFiles: CloudFile[]) => Promise<void>;
   onPreviewFile: (file: CloudFile) => void;
@@ -133,12 +146,18 @@ function UserAvatar({
   username,
   email,
   size = 'sm',
+  verified = false,
+  verifiedTitle = 'Verified Admin',
+  badgeRingClassName = 'ring-white dark:ring-[#0F131C]',
   className = '',
 }: {
   photoURL?: string;
   username?: string;
   email?: string;
   size?: AvatarSize;
+  verified?: boolean;
+  verifiedTitle?: string;
+  badgeRingClassName?: string;
   className?: string;
 }) {
   const cleanUrl = (photoURL || '').trim();
@@ -152,19 +171,28 @@ function UserAvatar({
   const sizeClass = AVATAR_SIZE_CLASS[size];
 
   return (
-    <div
-      className={`${sizeClass} rounded-full overflow-hidden bg-violet-100 dark:bg-[#7C3AED]/25 border border-violet-300 dark:border-[#7C3AED]/40 text-violet-800 dark:text-violet-200 font-bold flex items-center justify-center shrink-0 ${className}`}
-    >
-      {cleanUrl && !imgFailed ? (
-        <img
-          src={cleanUrl}
-          alt={`${displayLabel} profile`}
-          referrerPolicy="no-referrer"
-          onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover"
+    <div className={`relative inline-flex shrink-0 ${className}`}>
+      <div
+        className={`${sizeClass} rounded-full overflow-hidden bg-violet-100 dark:bg-[#7C3AED]/25 border border-violet-300 dark:border-[#7C3AED]/40 text-violet-800 dark:text-violet-200 font-bold flex items-center justify-center`}
+      >
+        {cleanUrl && !imgFailed ? (
+          <img
+            src={cleanUrl}
+            alt={`${displayLabel} profile`}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <span>{getInitials(username || '', email || '')}</span>
+        )}
+      </div>
+      {verified && (
+        <AdminVerifiedBadge
+          size={size}
+          ringClassName={badgeRingClassName}
+          title={verifiedTitle}
         />
-      ) : (
-        <span>{getInitials(username || '', email || '')}</span>
       )}
     </div>
   );
@@ -302,9 +330,554 @@ function StorageDonutChart({
   );
 }
 
+const PIN_NUM_ROWS = [
+  ['1', '2', '3'],
+  ['4', '5', '6'],
+  ['7', '8', '9'],
+];
+const PIN_SIDE_SYMBOLS = ['+', '-', '*', '/', '=', ':'];
+const PIN_ALPHA_ROW_1 = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'];
+const PIN_ALPHA_ROW_2 = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
+const PIN_ALPHA_ROW_3 = ['z', 'x', 'c', 'v', 'b', 'n', 'm'];
+
+function ChangeAdminPinModal({
+  open,
+  theme,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  theme: AdminTheme;
+  onClose: () => void;
+  onSave: (currentPin: string, newPin: string) => Promise<void>;
+}) {
+  const { lang, t } = useLanguage();
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [activeField, setActiveField] = useState<'current' | 'new' | 'confirm'>('current');
+  const [keypadMode, setKeypadMode] = useState<'num' | 'abc'>('num');
+  const [shiftActive, setShiftActive] = useState(false);
+  const [showPin, setShowPin] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const maxLen = SCHEMA_LIMITS.LOCKER_PIN_LENGTH;
+
+  useEffect(() => {
+    if (!open) {
+      setCurrentPin('');
+      setNewPin('');
+      setConfirmNewPin('');
+      setActiveField('current');
+      setKeypadMode('num');
+      setShiftActive(false);
+      setShowPin(false);
+      setErrorMsg(null);
+      setBusy(false);
+    }
+  }, [open]);
+
+  const handleAppendChar = useCallback(
+    (rawChar: string) => {
+      if (busy || !rawChar || /\s/.test(rawChar)) return;
+      setErrorMsg(null);
+      if (activeField === 'current') {
+        setCurrentPin((prev) => {
+          if (Array.from(prev).length >= maxLen) return prev;
+          const next = `${prev}${rawChar}`;
+          if (Array.from(next).length === maxLen) setActiveField('new');
+          return next;
+        });
+        return;
+      }
+      if (activeField === 'new') {
+        setNewPin((prev) => {
+          if (Array.from(prev).length >= maxLen) return prev;
+          const next = `${prev}${rawChar}`;
+          if (Array.from(next).length === maxLen) setActiveField('confirm');
+          return next;
+        });
+        return;
+      }
+      setConfirmNewPin((prev) =>
+        Array.from(prev).length < maxLen ? `${prev}${rawChar}` : prev
+      );
+    },
+    [activeField, busy, maxLen]
+  );
+
+  const handleBackspace = useCallback(() => {
+    if (busy) return;
+    setErrorMsg(null);
+    if (activeField === 'confirm') {
+      setConfirmNewPin((prev) => {
+        const chars = Array.from(prev);
+        if (chars.length === 0) {
+          setActiveField('new');
+          return prev;
+        }
+        return chars.slice(0, -1).join('');
+      });
+      return;
+    }
+    if (activeField === 'new') {
+      setNewPin((prev) => {
+        const chars = Array.from(prev);
+        if (chars.length === 0) {
+          setActiveField('current');
+          return prev;
+        }
+        return chars.slice(0, -1).join('');
+      });
+      return;
+    }
+    setCurrentPin((prev) => Array.from(prev).slice(0, -1).join(''));
+  }, [activeField, busy]);
+
+  const handleClearActive = useCallback(() => {
+    if (busy) return;
+    setErrorMsg(null);
+    if (activeField === 'current') setCurrentPin('');
+    else if (activeField === 'new') setNewPin('');
+    else setConfirmNewPin('');
+  }, [activeField, busy]);
+
+  const submitPinRotation = useCallback(async () => {
+    if (busy) return;
+    if (Array.from(currentPin).length !== maxLen) {
+      setErrorMsg(t.currentAdminPinWrongError);
+      setActiveField('current');
+      return;
+    }
+    const newErr = validateLockerPin(newPin);
+    if (newErr) {
+      setErrorMsg(localizeLockerPinError(lang, newErr));
+      setActiveField('new');
+      return;
+    }
+    if (newPin !== confirmNewPin) {
+      setErrorMsg(t.pinMismatchError);
+      setActiveField('confirm');
+      return;
+    }
+
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await onSave(currentPin, newPin);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : t.unableToVerifyPin);
+    } finally {
+      setBusy(false);
+    }
+  }, [
+    busy,
+    confirmNewPin,
+    currentPin,
+    lang,
+    maxLen,
+    newPin,
+    onClose,
+    onSave,
+    t.currentAdminPinWrongError,
+    t.pinMismatchError,
+    t.unableToVerifyPin,
+  ]);
+
+  useEffect(() => {
+    if (!open || busy) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleBackspace();
+        return;
+      }
+      if (e.key === 'Enter') {
+        const target = e.target as HTMLElement | null;
+        if (target?.tagName !== 'BUTTON') {
+          e.preventDefault();
+          void submitPinRotation();
+        }
+        return;
+      }
+      if (e.key.length === 1 && /^[a-zA-Z0-9!+\-*/=.:_%#@]$/.test(e.key)) {
+        e.preventDefault();
+        handleAppendChar(e.key);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, busy, onClose, handleBackspace, handleAppendChar, submitPinRotation]);
+
+  if (!open) return null;
+
+  const renderField = (
+    key: 'current' | 'new' | 'confirm',
+    value: string,
+    label: string,
+    showEye = false
+  ) => {
+    const chars = Array.from(value);
+    const isFocused = activeField === key;
+    return (
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+            {label}
+          </span>
+          <span className="text-[11px] font-mono font-semibold text-violet-600 dark:text-violet-300 tabular-nums">
+            {chars.length}/{maxLen}
+          </span>
+        </div>
+        <div
+          role="group"
+          aria-label={label}
+          data-testid={`admin-pin-field-${key}`}
+          onClick={() => setActiveField(key)}
+          className={`flex items-center gap-1.5 p-1.5 rounded-xl border transition-colors cursor-pointer ${
+            isFocused
+              ? 'border-[#7C3AED] bg-violet-50/70 dark:bg-[#17122B] ring-2 ring-[#7C3AED]/20'
+              : 'border-slate-200 dark:border-[#232B3D] bg-slate-50 dark:bg-[#090B10]'
+          }`}
+        >
+          <KeyRound className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0 ml-1" aria-hidden="true" />
+          <div className="flex-1 grid grid-cols-6 gap-1">
+            {Array.from({ length: maxLen }).map((_, idx) => {
+              const ch = chars[idx];
+              const isCursor = isFocused && idx === chars.length;
+              return (
+                <div
+                  key={idx}
+                  className={`h-8 rounded-md border flex items-center justify-center text-xs font-bold select-none ${
+                    ch
+                      ? 'border-violet-400/70 bg-white dark:bg-[#141925] text-slate-900 dark:text-white'
+                      : isCursor
+                      ? 'border-violet-500 bg-violet-100/70 dark:bg-violet-500/15'
+                      : 'border-slate-200 dark:border-[#1D2433] bg-white/60 dark:bg-[#0C0F16] text-slate-300 dark:text-slate-600'
+                  }`}
+                >
+                  {ch ? (showPin ? ch : '•') : isCursor ? '_' : ''}
+                </div>
+              );
+            })}
+          </div>
+          {showEye && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowPin((v) => !v);
+              }}
+              aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+              className="p-1 rounded-md text-slate-500 hover:text-violet-600 dark:hover:text-violet-300 cursor-pointer shrink-0"
+            >
+              {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      data-testid="change-admin-pin-modal"
+      className={`${theme === 'dark' ? 'dark ' : ''}fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-3 sm:p-4`}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="change-admin-pin-title"
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submitPinRotation();
+        }}
+        className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#0F131C] shadow-2xl overflow-hidden flex flex-col max-h-[94vh]"
+      >
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-[#1D2433] flex items-center justify-between gap-3 bg-slate-50 dark:bg-[#0C0F16]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <KeyRound className="w-4 h-4 text-[#7C3AED] shrink-0" aria-hidden="true" />
+            <h2
+              id="change-admin-pin-title"
+              className="text-sm font-bold text-slate-900 dark:text-white truncate"
+            >
+              {t.changeAdminPinTitle}
+            </h2>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            aria-label={t.close}
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#191F2E] cursor-pointer disabled:opacity-50"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-3 overflow-y-auto">
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            {t.changeAdminPinDesc}
+          </p>
+
+          {renderField('current', currentPin, t.currentAdminPinLabel, true)}
+          {renderField('new', newPin, t.newAdminPinLabel)}
+          {renderField('confirm', confirmNewPin, t.confirmNewAdminPinLabel)}
+
+          {errorMsg && (
+            <p
+              role="alert"
+              className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200"
+            >
+              {errorMsg}
+            </p>
+          )}
+
+          {/* Compact 6-char Keypad */}
+          <div
+            data-testid="admin-pin-keypad"
+            className="rounded-xl border border-slate-200 dark:border-[#232B3D] bg-slate-100/80 dark:bg-[#090B10] p-2 space-y-1.5 select-none"
+          >
+            <div className="flex items-center justify-between px-1 pb-0.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-violet-700 dark:text-violet-300">
+                {t.keypadBrand}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleClearActive}
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-violet-600 dark:hover:text-violet-300 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{t.clearBtn}</span>
+              </button>
+            </div>
+
+            {keypadMode === 'num' ? (
+              <div className="grid grid-cols-5 gap-1.5">
+                <div className="row-span-3 rounded-lg bg-[#5423B8] text-white flex flex-col justify-between py-0.5 px-0.5">
+                  {PIN_SIDE_SYMBOLS.map((sym) => (
+                    <button
+                      key={sym}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleAppendChar(sym)}
+                      className="flex-1 w-full rounded text-xs font-bold hover:bg-white/20 cursor-pointer"
+                    >
+                      {sym}
+                    </button>
+                  ))}
+                </div>
+                {PIN_NUM_ROWS[0].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleAppendChar(d)}
+                    className="h-9 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-sm font-bold text-slate-900 dark:text-white hover:border-violet-500 cursor-pointer"
+                  >
+                    {d}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleAppendChar('%')}
+                  className="h-9 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  %
+                </button>
+                {PIN_NUM_ROWS[1].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleAppendChar(d)}
+                    className="h-9 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-sm font-bold text-slate-900 dark:text-white hover:border-violet-500 cursor-pointer"
+                  >
+                    {d}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleAppendChar('@')}
+                  className="h-9 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  @
+                </button>
+                {PIN_NUM_ROWS[2].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleAppendChar(d)}
+                    className="h-9 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-sm font-bold text-slate-900 dark:text-white hover:border-violet-500 cursor-pointer"
+                  >
+                    {d}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleBackspace}
+                  aria-label="Backspace"
+                  className="h-9 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                >
+                  <Delete className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setKeypadMode('abc')}
+                  className="h-9 rounded-lg bg-[#5423B8] text-white text-xs font-bold cursor-pointer"
+                >
+                  ABC
+                </button>
+                {['!', '0', '_', '.'].map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleAppendChar(k)}
+                    className="h-9 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-sm font-bold text-slate-900 dark:text-white cursor-pointer"
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <div className="grid grid-cols-10 gap-1">
+                  {PIN_ALPHA_ROW_1.map((letter) => {
+                    const ch = shiftActive ? letter.toUpperCase() : letter;
+                    return (
+                      <button
+                        key={letter}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleAppendChar(ch)}
+                        className="h-8 rounded border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        {ch}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-9 gap-1 px-2">
+                  {PIN_ALPHA_ROW_2.map((letter) => {
+                    const ch = shiftActive ? letter.toUpperCase() : letter;
+                    return (
+                      <button
+                        key={letter}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleAppendChar(ch)}
+                        className="h-8 rounded border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        {ch}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-10 gap-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setShiftActive((v) => !v)}
+                    className={`col-span-2 h-8 rounded text-[11px] font-bold cursor-pointer ${
+                      shiftActive
+                        ? 'bg-[#5423B8] text-white'
+                        : 'border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    SHIFT
+                  </button>
+                  {PIN_ALPHA_ROW_3.map((letter) => {
+                    const ch = shiftActive ? letter.toUpperCase() : letter;
+                    return (
+                      <button
+                        key={letter}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleAppendChar(ch)}
+                        className="h-8 rounded border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        {ch}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleBackspace}
+                    aria-label="Backspace"
+                    className="h-8 rounded border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                  >
+                    <Delete className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setKeypadMode('num')}
+                    className="h-8 rounded bg-[#5423B8] text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    123
+                  </button>
+                  {['!', '@', '#', '.'].map((sym) => (
+                    <button
+                      key={sym}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleAppendChar(sym)}
+                      className="h-8 rounded border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer"
+                    >
+                      {sym}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100 dark:bg-[#151A26] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+            >
+              {t.cancel}
+            </button>
+            <button
+              type="submit"
+              data-testid="save-admin-pin-btn"
+              disabled={busy}
+              className="px-4 py-2 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {busy ? t.saving : t.saveAdminPinBtn}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export function DeveloperPortal({
   adminEmail,
   adminPhotoUrl = '',
+  currentAdminUser,
   users,
   folders,
   files,
@@ -313,6 +886,8 @@ export function DeveloperPortal({
   onDismissError,
   onToggleBanUser,
   onBulkToggleBanUsers,
+  onToggleSubAdmin,
+  onUpdateAdminPin,
   onDeleteFiles,
   onRestoreFiles,
   onPreviewFile,
@@ -329,6 +904,21 @@ export function DeveloperPortal({
   const [migrationSqlCopied, setMigrationSqlCopied] = useState(false);
   const [recheckingSchema, setRecheckingSchema] = useState(false);
   const autoCheckedSchemaRef = useRef(false);
+
+  const isSuperAdmin = isDeveloperAdminEmail(adminEmail);
+  const actorProfile = useMemo<UserProfile>(
+    () =>
+      currentAdminUser || {
+        uid: 'current_admin',
+        username: isSuperAdmin ? 'Admin' : 'Sub-Admin',
+        email: adminEmail,
+        phone: '',
+        photoURL: adminPhotoUrl,
+        isSubAdmin: !isSuperAdmin,
+        isBanned: false,
+      },
+    [currentAdminUser, isSuperAdmin, adminEmail, adminPhotoUrl]
+  );
 
   // Directory filters & multi-select
   const [searchQuery, setSearchQuery] = useState('');
@@ -361,13 +951,23 @@ export function DeveloperPortal({
   const [commandCursor, setCommandCursor] = useState(0);
   const commandInputRef = useRef<HTMLInputElement>(null);
 
-  // Confirm dialogs
+  // Confirm dialogs & PIN rotation modal
   const [banConfirmTarget, setBanConfirmTarget] = useState<{
     users: UserProfile[];
     nextBanned: boolean;
   } | null>(null);
   const [banBusy, setBanBusy] = useState(false);
   const [banActionError, setBanActionError] = useState<string | null>(null);
+
+  const [subAdminConfirmTarget, setSubAdminConfirmTarget] = useState<{
+    user: UserProfile;
+    nextSubAdmin: boolean;
+  } | null>(null);
+  const [subAdminBusy, setSubAdminBusy] = useState(false);
+  const [subAdminActionError, setSubAdminActionError] = useState<string | null>(null);
+
+  const [changePinModalOpen, setChangePinModalOpen] = useState(false);
+  const [pinUpdatedBanner, setPinUpdatedBanner] = useState(false);
 
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{
     files: CloudFile[];
@@ -390,7 +990,12 @@ export function DeveloperPortal({
 
   useEffect(() => {
     if (!isLiveDatabase || !onRecheckDatabaseSchema || autoCheckedSchemaRef.current) return;
-    if (!supabaseHealth || supabaseHealth.userDeletedColumnStatus !== 'ready') {
+    if (
+      !supabaseHealth ||
+      supabaseHealth.userDeletedColumnStatus !== 'ready' ||
+      supabaseHealth.subAdminColumnStatus !== 'ready' ||
+      supabaseHealth.adminSettingsTableStatus !== 'ready'
+    ) {
       autoCheckedSchemaRef.current = true;
       void onRecheckDatabaseSchema();
     }
@@ -419,7 +1024,9 @@ export function DeveloperPortal({
   const showSchemaUpgradeBanner =
     isLiveDatabase &&
     Boolean(supabaseHealth?.config.configured) &&
-    supabaseHealth?.userDeletedColumnStatus === 'missing';
+    (supabaseHealth?.userDeletedColumnStatus === 'missing' ||
+      supabaseHealth?.subAdminColumnStatus === 'missing' ||
+      supabaseHealth?.adminSettingsTableStatus === 'missing');
   const sqlEditorUrl = buildSupabaseDashboardLinks(
     supabaseHealth?.config.url || ''
   ).sqlEditorUrl;
@@ -432,6 +1039,8 @@ export function DeveloperPortal({
       } else if (e.key === 'Escape') {
         if (commandOpen) {
           setCommandOpen(false);
+        } else if (subAdminConfirmTarget && !subAdminBusy) {
+          setSubAdminConfirmTarget(null);
         } else if (banConfirmTarget && !banBusy) {
           setBanConfirmTarget(null);
         } else if (deleteConfirmTarget && !deleteBusy) {
@@ -447,6 +1056,8 @@ export function DeveloperPortal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     commandOpen,
+    subAdminConfirmTarget,
+    subAdminBusy,
     banConfirmTarget,
     banBusy,
     deleteConfirmTarget,
@@ -578,13 +1189,16 @@ export function DeveloperPortal({
     return activityItems.filter((item) => {
       if (activityFilter === 'all') return true;
       if (activityFilter === 'uploads') return item.kind === 'file_uploaded';
-      if (activityFilter === 'users') return item.kind === 'user_joined';
+      if (activityFilter === 'users') {
+        return item.kind === 'user_joined' || item.kind === 'sub_admin_promoted';
+      }
       if (activityFilter === 'locker') return item.kind === 'locker_secured';
       if (activityFilter === 'moderation') {
         return (
           item.kind === 'file_trashed' ||
           item.kind === 'file_user_purged' ||
-          item.kind === 'user_banned'
+          item.kind === 'user_banned' ||
+          item.kind === 'sub_admin_promoted'
         );
       }
       return true;
@@ -648,12 +1262,12 @@ export function DeveloperPortal({
   }, [files]);
 
   const bulkBanTargets = useMemo(
-    () => filterAdminBulkBanTargets(users, selectedUserIds, true),
-    [users, selectedUserIds]
+    () => filterAdminBulkBanTargets(users, selectedUserIds, true, actorProfile),
+    [users, selectedUserIds, actorProfile]
   );
   const bulkUnbanTargets = useMemo(
-    () => filterAdminBulkBanTargets(users, selectedUserIds, false),
-    [users, selectedUserIds]
+    () => filterAdminBulkBanTargets(users, selectedUserIds, false, actorProfile),
+    [users, selectedUserIds, actorProfile]
   );
 
   const selectedAuditedFiles = useMemo(
@@ -786,6 +1400,20 @@ export function DeveloperPortal({
     }
   };
 
+  const handleConfirmSubAdmin = async () => {
+    if (!subAdminConfirmTarget || !onToggleSubAdmin) return;
+    setSubAdminBusy(true);
+    setSubAdminActionError(null);
+    try {
+      await onToggleSubAdmin(subAdminConfirmTarget.user, subAdminConfirmTarget.nextSubAdmin);
+      setSubAdminConfirmTarget(null);
+    } catch (err) {
+      setSubAdminActionError(err instanceof Error ? err.message : 'Failed to update Sub-Admin role.');
+    } finally {
+      setSubAdminBusy(false);
+    }
+  };
+
   const handleConfirmDeleteFiles = async () => {
     if (!deleteConfirmTarget || deleteConfirmTarget.files.length === 0 || !onDeleteFiles) return;
     setDeleteBusy(true);
@@ -865,6 +1493,16 @@ export function DeveloperPortal({
       },
     ];
 
+    if (isSuperAdmin && onUpdateAdminPin) {
+      list.push({
+        id: 'act-admin-pin',
+        section: t.adminCmdSectionActions,
+        title: t.changeAdminPinBtn,
+        subtitle: t.changeAdminPinTitle,
+        run: () => setChangePinModalOpen(true),
+      });
+    }
+
     if (trashSummary.count > 0 && onDeleteFiles) {
       list.push({
         id: 'act-trash',
@@ -931,6 +1569,8 @@ export function DeveloperPortal({
     lang,
     setLang,
     filteredDirectory,
+    isSuperAdmin,
+    onUpdateAdminPin,
     trashSummary,
     onDeleteFiles,
     platformMetrics.totalUsers,
@@ -1051,6 +1691,12 @@ export function DeveloperPortal({
           label: t.adminEventJoined,
           icon: UserPlus,
           tone: 'text-emerald-600 dark:text-emerald-400',
+        };
+      case 'sub_admin_promoted':
+        return {
+          label: t.adminEventSubAdminPromoted,
+          icon: ShieldCheck,
+          tone: 'text-sky-600 dark:text-sky-400',
         };
       case 'user_banned':
         return {
@@ -1332,6 +1978,115 @@ export function DeveloperPortal({
           </div>
         </div>
       )}
+
+      {/* Sub-Admin Grant / Revoke Confirmation Modal */}
+      {subAdminConfirmTarget && (
+        <div
+          className={`${theme === 'dark' ? 'dark ' : ''}fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-subadmin-modal-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#0F131C] p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              {subAdminConfirmTarget.nextSubAdmin ? (
+                <UserCheck className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
+              ) : (
+                <UserMinus className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+              )}
+              <h3 id="admin-subadmin-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
+                {subAdminConfirmTarget.nextSubAdmin
+                  ? t.confirmMakeSubAdminTitle
+                  : t.confirmRevokeSubAdminTitle}{' '}
+                @{subAdminConfirmTarget.user.username || 'user'}?
+              </h3>
+            </div>
+
+            <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="font-mono text-slate-700 dark:text-slate-200 truncate">
+                {subAdminConfirmTarget.user.email}
+              </p>
+              <p>
+                {subAdminConfirmTarget.nextSubAdmin
+                  ? t.confirmMakeSubAdminDesc
+                  : t.confirmRevokeSubAdminDesc}
+              </p>
+            </div>
+
+            {subAdminActionError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200 space-y-2"
+              >
+                <p>{subAdminActionError}</p>
+                {isSchemaOrRlsErrorMessage(subAdminActionError) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMigrationSql()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-red-300 dark:border-red-500/40 bg-white dark:bg-[#151A26] text-[11px] font-semibold text-red-800 dark:text-red-200 cursor-pointer whitespace-nowrap"
+                    >
+                      {migrationSqlCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{migrationSqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
+                    </button>
+                    {onOpenSetupGuide && (
+                      <button
+                        type="button"
+                        onClick={onOpenSetupGuide}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-700 hover:bg-violet-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <Database className="w-3 h-3" />
+                        <span>{t.setupGuideButton}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={subAdminBusy}
+                onClick={() => setSubAdminConfirmTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-slate-100 dark:bg-[#151A26] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1C2333] cursor-pointer disabled:opacity-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-subadmin-action"
+                disabled={subAdminBusy}
+                onClick={() => void handleConfirmSubAdmin()}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
+                  subAdminConfirmTarget.nextSubAdmin
+                    ? 'bg-sky-600 hover:bg-sky-500'
+                    : 'bg-amber-600 hover:bg-amber-500'
+                }`}
+              >
+                {subAdminBusy
+                  ? t.subAdminApplying
+                  : subAdminConfirmTarget.nextSubAdmin
+                  ? t.makeSubAdminBtn
+                  : t.revokeSubAdminBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isSuperAdmin && onUpdateAdminPin && (
+        <ChangeAdminPinModal
+          open={changePinModalOpen}
+          theme={theme}
+          onClose={() => setChangePinModalOpen(false)}
+          onSave={async (currentPin, newPin) => {
+            await onUpdateAdminPin(currentPin, newPin);
+            setPinUpdatedBanner(true);
+            window.setTimeout(() => setPinUpdatedBanner(false), 6000);
+          }}
+        />
+      )}
     </>
   );
 
@@ -1506,6 +2261,8 @@ export function DeveloperPortal({
                 username={drawerSummary.user.username}
                 email={drawerSummary.user.email}
                 size="xs"
+                verified={isAdminUser(drawerSummary.user)}
+                badgeRingClassName="ring-white dark:ring-[#0C0F16]"
               />
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
@@ -1524,28 +2281,51 @@ export function DeveloperPortal({
       </nav>
 
       {/* Admin Identity Footer */}
-      <div className="p-4 border-t border-slate-200 dark:border-[#1B2230] space-y-3 shrink-0">
+      <div className="p-4 border-t border-slate-200 dark:border-[#1B2230] space-y-2.5 shrink-0">
         <div className="flex items-center gap-2.5">
           <UserAvatar
             photoURL={
               adminPhotoUrl ||
-              users.find((u) => isDeveloperAdminEmail(u.email))?.photoURL ||
+              users.find((u) => u.email.toLowerCase() === adminEmail.toLowerCase())?.photoURL ||
               ''
             }
             username={
-              users.find((u) => isDeveloperAdminEmail(u.email))?.username || 'Admin'
+              users.find((u) => u.email.toLowerCase() === adminEmail.toLowerCase())?.username ||
+              actorProfile.username ||
+              'Admin'
             }
             email={adminEmail}
             size="sm"
+            verified={isAdminUser(actorProfile)}
+            verifiedTitle={isSuperAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
+            badgeRingClassName="ring-white dark:ring-[#0C0F16]"
           />
           <div className="min-w-0 flex-1">
             <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-              <ShieldCheck className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" aria-hidden="true" />
-              <span>{t.adminVerifiedBadge}</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {isSuperAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
+              </span>
             </p>
             <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">{adminEmail}</p>
           </div>
         </div>
+
+        {isSuperAdmin && onUpdateAdminPin && (
+          <button
+            type="button"
+            data-testid="open-change-admin-pin"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setChangePinModalOpen(true);
+            }}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-violet-200 dark:border-violet-500/35 bg-violet-50 dark:bg-violet-500/10 hover:bg-violet-100 dark:hover:bg-violet-500/20 text-xs font-semibold text-violet-700 dark:text-violet-300 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{t.changeAdminPinBtn}</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onExit}
@@ -1719,6 +2499,27 @@ export function DeveloperPortal({
                 )}
               </div>
             </section>
+          )}
+
+          {pinUpdatedBanner && (
+            <div
+              role="status"
+              data-testid="admin-pin-updated-banner"
+              className="rounded-xl border border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-950/35 px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-200"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <p className="leading-relaxed">{t.adminPinUpdatedMsg}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPinUpdatedBanner(false)}
+                aria-label={t.close}
+                className="p-1 rounded-md text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200/50 dark:hover:bg-emerald-500/20 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           )}
 
           {errorMsg && (
@@ -2192,6 +2993,7 @@ export function DeveloperPortal({
                               username={entry.user.username}
                               email={entry.user.email}
                               size="sm"
+                              verified={isAdminUser(entry.user)}
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-3">
@@ -2608,6 +3410,7 @@ export function DeveloperPortal({
                                       username={owner.username}
                                       email={owner.email}
                                       size="xs"
+                                      verified={isAdminUser(owner)}
                                     />
                                     <div className="min-w-0">
                                       <span className="font-semibold text-violet-700 dark:text-violet-300 block truncate">
@@ -2826,6 +3629,7 @@ export function DeveloperPortal({
                         [
                           { id: 'all', label: t.adminFilterAll },
                           { id: 'active', label: t.adminFilterActive },
+                          { id: 'admins', label: t.adminFilterAdmins },
                           { id: 'banned', label: t.adminFilterBanned },
                         ] as const
                       ).map((tab) => (
@@ -2917,7 +3721,12 @@ export function DeveloperPortal({
                         <tbody className="divide-y divide-slate-200 dark:divide-[#1D2433] text-xs">
                           {filteredDirectory.map((entry) => {
                             const isSelfAdmin = isDeveloperAdminEmail(entry.user.email);
+                            const isVerifiedAdmin = isAdminUser(entry.user);
                             const isBanned = Boolean(entry.user.isBanned);
+                            const canBan = canBanTargetUser(actorProfile, entry.user);
+                            const canToggleSubAdmin =
+                              Boolean(onToggleSubAdmin) &&
+                              canManageSubAdminRole(actorProfile, entry.user);
                             const isChecked = selectedUserIds.has(entry.user.uid);
                             const relativePct =
                               maxUserBytes > 0
@@ -2951,10 +3760,18 @@ export function DeveloperPortal({
                                       username={entry.user.username}
                                       email={entry.user.email}
                                       size="sm"
+                                      verified={isVerifiedAdmin}
                                     />
                                     <div className="min-w-0">
-                                      <div className="font-semibold text-slate-900 dark:text-white truncate max-w-[180px]">
-                                        {entry.user.username || 'Unnamed User'}
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[160px]">
+                                          {entry.user.username || 'Unnamed User'}
+                                        </span>
+                                        {isVerifiedAdmin && (
+                                          <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 whitespace-nowrap shrink-0">
+                                            · {isSelfAdmin ? t.superAdminRoleLabel : t.subAdminRoleLabel}
+                                          </span>
+                                        )}
                                       </div>
                                       <button
                                         type="button"
@@ -3028,19 +3845,41 @@ export function DeveloperPortal({
                                   className="py-3.5 px-4 text-right"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex items-center gap-2">
+                                  <div className="inline-flex items-center gap-1.5">
                                     <button
                                       type="button"
                                       data-testid={`admin-inspect-user-${entry.user.uid}`}
                                       onClick={() => handleInspectFullWorkspace(entry.user.uid)}
-                                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] hover:bg-slate-100 dark:hover:bg-[#1C2333] text-slate-800 dark:text-slate-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] hover:bg-slate-100 dark:hover:bg-[#1C2333] text-slate-800 dark:text-slate-100 font-semibold transition-colors cursor-pointer whitespace-nowrap"
                                     >
                                       {t.adminInspectBtn}
                                     </button>
+                                    {canToggleSubAdmin && (
+                                      <button
+                                        type="button"
+                                        data-testid={`admin-subadmin-toggle-${entry.user.uid}`}
+                                        onClick={() => {
+                                          setSubAdminActionError(null);
+                                          setSubAdminConfirmTarget({
+                                            user: entry.user,
+                                            nextSubAdmin: !entry.user.isSubAdmin,
+                                          });
+                                        }}
+                                        className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                          entry.user.isSubAdmin
+                                            ? 'border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                                            : 'border border-sky-300 dark:border-sky-500/35 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-sky-700 dark:text-sky-300'
+                                        }`}
+                                      >
+                                        {entry.user.isSubAdmin
+                                          ? t.revokeSubAdminBtn
+                                          : t.makeSubAdminBtn}
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       data-testid={`admin-ban-toggle-${entry.user.uid}`}
-                                      disabled={isSelfAdmin}
+                                      disabled={!canBan}
                                       onClick={() => {
                                         setBanActionError(null);
                                         setBanConfirmTarget({
@@ -3048,16 +3887,18 @@ export function DeveloperPortal({
                                           nextBanned: !isBanned,
                                         });
                                       }}
-                                      className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
-                                        isSelfAdmin
+                                      className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+                                        !canBan
                                           ? 'border border-slate-200 dark:border-[#1D2433] bg-slate-100 dark:bg-[#0B0E14] text-slate-400 dark:text-slate-500 cursor-not-allowed'
                                           : isBanned
                                           ? 'border border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 cursor-pointer'
                                           : 'border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-700 dark:text-red-300 cursor-pointer'
                                       }`}
                                     >
-                                      {isSelfAdmin
-                                        ? t.adminSelfBadge
+                                      {!canBan
+                                        ? isSelfAdmin
+                                          ? t.adminSelfBadge
+                                          : t.subAdminRoleLabel
                                         : isBanned
                                         ? t.adminUnbanBtn
                                         : t.adminBanBtn}
@@ -3075,7 +3916,12 @@ export function DeveloperPortal({
                     <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1D2433]">
                       {filteredDirectory.map((entry) => {
                         const isSelfAdmin = isDeveloperAdminEmail(entry.user.email);
+                        const isVerifiedAdmin = isAdminUser(entry.user);
                         const isBanned = Boolean(entry.user.isBanned);
+                        const canBan = canBanTargetUser(actorProfile, entry.user);
+                        const canToggleSubAdmin =
+                          Boolean(onToggleSubAdmin) &&
+                          canManageSubAdminRole(actorProfile, entry.user);
                         const isChecked = selectedUserIds.has(entry.user.uid);
                         const relativePct =
                           maxUserBytes > 0
@@ -3105,12 +3951,20 @@ export function DeveloperPortal({
                                   username={entry.user.username}
                                   email={entry.user.email}
                                   size="sm"
+                                  verified={isVerifiedAdmin}
                                   className="mt-0.5"
                                 />
                                 <div className="min-w-0">
-                                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                                    {entry.user.username || 'Unnamed User'}
-                                  </p>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                      {entry.user.username || 'Unnamed User'}
+                                    </p>
+                                    {isVerifiedAdmin && (
+                                      <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 whitespace-nowrap shrink-0">
+                                        · {isSelfAdmin ? t.superAdminRoleLabel : t.subAdminRoleLabel}
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="text-xs font-mono text-slate-600 dark:text-slate-300 truncate">
                                     {entry.user.email}
                                   </p>
@@ -3139,7 +3993,7 @@ export function DeveloperPortal({
                             </div>
 
                             <div
-                              className="flex items-center justify-between gap-2 pt-0.5"
+                              className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
                               onClick={(e) => e.stopPropagation()}
                             >
                               {isBanned ? (
@@ -3154,17 +4008,38 @@ export function DeveloperPortal({
                                 </span>
                               )}
 
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => handleInspectFullWorkspace(entry.user.uid)}
-                                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#232B3D] bg-white dark:bg-[#141925] text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
                                 >
                                   {t.adminInspectDataBtn}
                                 </button>
+                                {canToggleSubAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSubAdminActionError(null);
+                                      setSubAdminConfirmTarget({
+                                        user: entry.user,
+                                        nextSubAdmin: !entry.user.isSubAdmin,
+                                      });
+                                    }}
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                                      entry.user.isSubAdmin
+                                        ? 'border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                                        : 'border border-sky-300 dark:border-sky-500/35 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                                    }`}
+                                  >
+                                    {entry.user.isSubAdmin
+                                      ? t.revokeSubAdminBtn
+                                      : t.makeSubAdminBtn}
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  disabled={isSelfAdmin}
+                                  disabled={!canBan}
                                   onClick={() => {
                                     setBanActionError(null);
                                     setBanConfirmTarget({
@@ -3172,16 +4047,18 @@ export function DeveloperPortal({
                                       nextBanned: !isBanned,
                                     });
                                   }}
-                                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                                    isSelfAdmin
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                                    !canBan
                                       ? 'border border-slate-200 dark:border-[#1D2433] bg-slate-100 dark:bg-[#0B0E14] text-slate-400 dark:text-slate-500 cursor-not-allowed'
                                       : isBanned
                                       ? 'border border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 cursor-pointer'
                                       : 'border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 cursor-pointer'
                                   }`}
                                 >
-                                  {isSelfAdmin
-                                    ? t.adminSelfBadge
+                                  {!canBan
+                                    ? isSelfAdmin
+                                      ? t.adminSelfBadge
+                                      : t.subAdminRoleLabel
                                     : isBanned
                                     ? t.adminUnbanBtn
                                     : t.adminBanBtn}
@@ -3234,12 +4111,23 @@ export function DeveloperPortal({
                   username={drawerSummary.user.username}
                   email={drawerSummary.user.email}
                   size="lg"
+                  verified={isAdminUser(drawerSummary.user)}
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
-                      @{drawerSummary.user.username || 'user'}
-                    </h3>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                        @{drawerSummary.user.username || 'user'}
+                      </h3>
+                      {isAdminUser(drawerSummary.user) && (
+                        <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 whitespace-nowrap shrink-0">
+                          ·{' '}
+                          {isDeveloperAdminEmail(drawerSummary.user.email)
+                            ? t.superAdminRoleLabel
+                            : t.subAdminRoleLabel}
+                        </span>
+                      )}
+                    </div>
                     {drawerSummary.user.isBanned ? (
                       <span className="inline-flex items-center gap-1 font-semibold text-red-600 dark:text-red-400 shrink-0">
                         <Ban className="w-3.5 h-3.5" aria-hidden="true" />
@@ -3284,9 +4172,31 @@ export function DeveloperPortal({
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{t.adminDrawerOpenWorkspace}</span>
                 </button>
+                {onToggleSubAdmin && canManageSubAdminRole(actorProfile, drawerSummary.user) && (
+                  <button
+                    type="button"
+                    data-testid="drawer-subadmin-toggle"
+                    onClick={() => {
+                      setSubAdminActionError(null);
+                      setSubAdminConfirmTarget({
+                        user: drawerSummary.user,
+                        nextSubAdmin: !drawerSummary.user.isSubAdmin,
+                      });
+                    }}
+                    className={`px-3 py-2 rounded-lg font-semibold cursor-pointer whitespace-nowrap ${
+                      drawerSummary.user.isSubAdmin
+                        ? 'border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                        : 'border border-sky-300 dark:border-sky-500/35 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                    }`}
+                  >
+                    {drawerSummary.user.isSubAdmin
+                      ? t.revokeSubAdminBtn
+                      : t.makeSubAdminBtn}
+                  </button>
+                )}
                 <button
                   type="button"
-                  disabled={isDeveloperAdminEmail(drawerSummary.user.email)}
+                  disabled={!canBanTargetUser(actorProfile, drawerSummary.user)}
                   onClick={() => {
                     setBanActionError(null);
                     setBanConfirmTarget({
@@ -3300,8 +4210,10 @@ export function DeveloperPortal({
                       : 'border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300'
                   }`}
                 >
-                  {isDeveloperAdminEmail(drawerSummary.user.email)
-                    ? t.adminSelfBadge
+                  {!canBanTargetUser(actorProfile, drawerSummary.user)
+                    ? isDeveloperAdminEmail(drawerSummary.user.email)
+                      ? t.adminSelfBadge
+                      : t.subAdminRoleLabel
                     : drawerSummary.user.isBanned
                     ? t.adminUnbanBtn
                     : t.adminBanBtn}

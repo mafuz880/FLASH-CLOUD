@@ -5,7 +5,7 @@ import {
   requireSupabaseClient,
   resolveLiveSupabaseSession,
 } from '../lib/supabase';
-import type { CloudFile, CloudFolder, UserProfile } from '../types/cloud';
+import type { AdminSecurityConfig, CloudFile, CloudFolder, UserProfile } from '../types/cloud';
 import {
   DEFAULT_SERVERLESS_UPLOAD_CAPABILITIES,
   MAX_UPLOAD_FILE_BYTES,
@@ -18,6 +18,7 @@ import {
   computeUploadChunks,
   formatSupabaseAuthError,
   hashUsernameKey,
+  isMissingAdminSchemaError,
   isMissingUserDeletedSchemaError,
   normalizeTelegramUploadCapabilities,
   parseJsonApiResponse,
@@ -64,7 +65,17 @@ interface DbUserProfileRow {
   locker_pin_salt: string;
   is_banned: boolean;
   banned_at: string;
+  is_sub_admin?: boolean;
+  sub_admin_granted_at?: string;
   created_at: string;
+  updated_at: string;
+}
+
+interface DbAdminSettingsRow {
+  id: string;
+  unlock_pin_hash: string;
+  unlock_pin_salt: string;
+  updated_by?: string;
   updated_at: string;
 }
 
@@ -102,11 +113,12 @@ interface DbFileRow {
 }
 
 // Local immediate refresh listeners so UI updates instantaneously alongside Supabase Realtime
-type RefreshTopic = 'user_profiles' | 'folders' | 'files';
+type RefreshTopic = 'user_profiles' | 'folders' | 'files' | 'admin_settings';
 const localRefreshListeners: Record<RefreshTopic, Set<() => void>> = {
   user_profiles: new Set(),
   folders: new Set(),
   files: new Set(),
+  admin_settings: new Set(),
 };
 
 function registerLocalRefresh(topic: RefreshTopic, fn: () => void): () => void {
@@ -204,7 +216,18 @@ function mapUserProfileRow(row: Partial<DbUserProfileRow>, fallbackUid = ''): Us
     lockerPinSalt: typeof row.locker_pin_salt === 'string' ? row.locker_pin_salt : '',
     isBanned: Boolean(row.is_banned),
     bannedAt: typeof row.banned_at === 'string' ? row.banned_at : '',
+    isSubAdmin: Boolean(row.is_sub_admin),
+    subAdminGrantedAt:
+      typeof row.sub_admin_granted_at === 'string' ? row.sub_admin_granted_at : '',
     createdAtMs: toMillis(row.created_at),
+    updatedAtMs: toMillis(row.updated_at),
+  };
+}
+
+function mapAdminSecurityConfigRow(row: Partial<DbAdminSettingsRow>): AdminSecurityConfig {
+  return {
+    unlockPinHash: typeof row.unlock_pin_hash === 'string' ? row.unlock_pin_hash : '',
+    unlockPinSalt: typeof row.unlock_pin_salt === 'string' ? row.unlock_pin_salt : '',
     updatedAtMs: toMillis(row.updated_at),
   };
 }
@@ -1949,4 +1972,134 @@ export async function adminRestoreFilesInCloud(
   notifyLocalRefresh('files');
 }
 
+export const ADMIN_SETTINGS_DOC_ID = 'developer_portal';
 
+export async function fetchAdminSecurityConfig(): Promise<AdminSecurityConfig | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+
+  const { data, error } = await client
+    .from('admin_settings')
+    .select('*')
+    .eq('id', ADMIN_SETTINGS_DOC_ID)
+    .maybeSingle<DbAdminSettingsRow>();
+
+  if (error) {
+    if (isMissingAdminSchemaError(error)) {
+      return null;
+    }
+    return null;
+  }
+
+  return data ? mapAdminSecurityConfigRow(data) : null;
+}
+
+export function subscribeAdminSecurityConfig(
+  onData: (config: AdminSecurityConfig | null) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const client = getSupabaseClient();
+  if (!client) {
+    onData(null);
+    return () => {};
+  }
+
+  let active = true;
+  const load = async () => {
+    const { data, error } = await client
+      .from('admin_settings')
+      .select('*')
+      .eq('id', ADMIN_SETTINGS_DOC_ID)
+      .maybeSingle<DbAdminSettingsRow>();
+
+    if (!active) return;
+    if (error) {
+      if (isMissingAdminSchemaError(error)) {
+        onData(null);
+        return;
+      }
+      onError?.(new Error(error.message));
+      return;
+    }
+    onData(data ? mapAdminSecurityConfigRow(data) : null);
+  };
+
+  void load();
+  const unsubLocal = registerLocalRefresh('admin_settings', () => void load());
+  const channel = client
+    .channel(`admin_settings_${Math.random().toString(36).slice(2, 7)}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'admin_settings',
+        filter: `id=eq.${ADMIN_SETTINGS_DOC_ID}`,
+      },
+      () => {
+        void load();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    active = false;
+    unsubLocal();
+    void client.removeChannel(channel);
+  };
+}
+
+export async function setUserSubAdminStatusInCloud(
+  targetUid: string,
+  nextSubAdmin: boolean
+): Promise<void> {
+  const client = requireSupabaseClient();
+  await requireAuthenticatedSessionUid();
+  const nowIso = new Date().toISOString();
+  const grantedAt = nextSubAdmin
+    ? clampString(nowIso, SCHEMA_LIMITS.BANNED_AT_MAX)
+    : '';
+
+  const { error } = await client
+    .from('user_profiles')
+    .update({
+      is_sub_admin: Boolean(nextSubAdmin),
+      sub_admin_granted_at: grantedAt,
+      updated_at: nowIso,
+    })
+    .eq('uid', targetUid);
+
+  if (error) {
+    throw formatCloudWriteError(error, 'Could not update Sub-Admin role.');
+  }
+  notifyLocalRefresh('user_profiles');
+}
+
+export async function saveAdminUnlockPinInCloud(
+  unlockPinHash: string,
+  unlockPinSalt: string
+): Promise<void> {
+  const client = requireSupabaseClient();
+  const activeUid = await requireAuthenticatedSessionUid();
+  const cleanHash = clampString(unlockPinHash, SCHEMA_LIMITS.LOCKER_PIN_HASH_MAX);
+  const cleanSalt = clampString(unlockPinSalt, SCHEMA_LIMITS.LOCKER_PIN_SALT_MAX);
+  const nowIso = new Date().toISOString();
+
+  const { error } = await client
+    .from('admin_settings')
+    .upsert(
+      {
+        id: ADMIN_SETTINGS_DOC_ID,
+        unlock_pin_hash: cleanHash,
+        unlock_pin_salt: cleanSalt,
+        updated_by: activeUid,
+        updated_at: nowIso,
+      },
+      { onConflict: 'id' }
+    );
+
+  if (error) {
+    throw formatCloudWriteError(error, 'Could not update Admin Login PIN.');
+  }
+  notifyLocalRefresh('admin_settings');
+}

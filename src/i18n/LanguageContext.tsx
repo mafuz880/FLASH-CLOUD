@@ -76,6 +76,26 @@ interface Translations {
   setupSqlMissingShort: string;
   setupGuideButton: string;
   copyUrlButton: string;
+  vercelRedirectHelpBtn: string;
+  previewOauthNotice: string;
+  openMainSiteBtn: string;
+  setupModalTitle: string;
+  setupStep3Title: string;
+  setupStep3Subtitle: string;
+  setupOpenGoogleProviderBtn: string;
+  setupOpenUrlConfigBtn: string;
+  setupCurrentOriginLabel: string;
+  setupOAuthTargetLabel: string;
+  setupPreviewBadge: string;
+  setupProdBadge: string;
+  setupSiteUrlLabel: string;
+  setupRedirectWildcardLabel: string;
+  setupRedirectExactLabel: string;
+  setupVercelFixTitle: string;
+  setupVercelFixDesc: string;
+  setupVercelStep1: string;
+  setupVercelStep2: string;
+  setupVercelStep3: string;
 
   // Navigation & Sidebar
   navGallery: string;
@@ -367,6 +387,32 @@ const EN: Translations = {
   setupSqlMissingShort: 'Database SQL tables are not created yet.',
   setupGuideButton: 'Setup Guide & SQL',
   copyUrlButton: 'Copy URL',
+  vercelRedirectHelpBtn: 'Login sends to Vercel?',
+  previewOauthNotice:
+    'You are on a Vercel preview URL. Gmail sign-in will return directly to https://flash-cloud.vercel.app so other devices are not asked for Vercel login.',
+  openMainSiteBtn: 'Open Main Site',
+  setupModalTitle: 'Supabase Setup & OAuth Check',
+  setupStep3Title: '03. Google Provider & Vercel Redirect Fix',
+  setupStep3Subtitle:
+    'To stop Gmail login from sending other devices to vercel.com/login, keep your Site URL and Redirect URLs on your main production domain.',
+  setupOpenGoogleProviderBtn: 'Google Provider',
+  setupOpenUrlConfigBtn: 'URL Config',
+  setupCurrentOriginLabel: 'Opened Browser URL',
+  setupOAuthTargetLabel: 'OAuth Return URL (Active)',
+  setupPreviewBadge: 'Vercel Preview',
+  setupProdBadge: 'Main Domain',
+  setupSiteUrlLabel: 'Supabase Site URL (Replace any -xxx.vercel.app preview URL)',
+  setupRedirectWildcardLabel: 'Supabase Redirect URLs — Entry 1 (Wildcard)',
+  setupRedirectExactLabel: 'Supabase Redirect URLs — Entry 2 (Exact Trailing Slash)',
+  setupVercelFixTitle: 'Why other devices see vercel.com/login after Gmail Sign-In:',
+  setupVercelFixDesc:
+    'Supabase creates the account first, then falls back to Site URL if Redirect URLs does not match. If Site URL points to a Vercel preview URL, Vercel Deployment Protection blocks other devices.',
+  setupVercelStep1:
+    'Open Supabase URL Config above and set Site URL to https://flash-cloud.vercel.app (never a preview URL with random letters).',
+  setupVercelStep2:
+    'Under Redirect URLs, add BOTH https://flash-cloud.vercel.app/** and https://flash-cloud.vercel.app/ then click Save.',
+  setupVercelStep3:
+    'Always share https://flash-cloud.vercel.app (or disable Vercel Deployment Protection on preview builds in Vercel Settings).',
 
   navGallery: 'Gallery',
   navFiles: 'Files',
@@ -645,6 +691,32 @@ const BN: Translations = {
   setupSqlMissingShort: 'ডাটাবেস SQL টেবিল এখনো তৈরি করা হয়নি।',
   setupGuideButton: 'সেটআপ গাইড ও SQL',
   copyUrlButton: 'URL কপি করুন',
+  vercelRedirectHelpBtn: 'লগইনে Vercel পেজে নিয়ে যাচ্ছে?',
+  previewOauthNotice:
+    'আপনি একটি Vercel প্রিভিউ লিংক খুলেছেন। অন্য ডিভাইসে যেন Vercel লগইন না চায়, তাই Gmail সাইন ইন সরাসরি https://flash-cloud.vercel.app-এ ফিরে যাবে।',
+  openMainSiteBtn: 'মূল সাইটে যান',
+  setupModalTitle: 'Supabase সেটআপ ও OAuth লগইন চেক',
+  setupStep3Title: '০৩. Google প্রোভাইডার ও Vercel লগইন সমাধান',
+  setupStep3Subtitle:
+    'অন্য ডিভাইস থেকে Gmail লগইন বা অ্যাকাউন্ট খোলার সময় যেন vercel.com/login পেজে না যায়, তার জন্য Supabase-এ নিচের মূল ডোমেইন সেট করুন।',
+  setupOpenGoogleProviderBtn: 'Google প্রোভাইডার',
+  setupOpenUrlConfigBtn: 'URL কনফিগ খুলুন',
+  setupCurrentOriginLabel: 'বর্তমান ব্রাউজার URL',
+  setupOAuthTargetLabel: 'OAuth রিটার্ন URL (সক্রিয়)',
+  setupPreviewBadge: 'Vercel প্রিভিউ',
+  setupProdBadge: 'মূল ডোমেইন',
+  setupSiteUrlLabel: 'Supabase Site URL (পুরোনো -xxx.vercel.app প্রিভিউ লিংক সরিয়ে এটি দিন)',
+  setupRedirectWildcardLabel: 'Supabase Redirect URLs — ধাপ ১ (ওয়াইল্ডকার্ড)',
+  setupRedirectExactLabel: 'Supabase Redirect URLs — ধাপ ২ (ট্রেইলিং স্ল্যাশ)',
+  setupVercelFixTitle: 'অন্য ডিভাইসে লগইন করলে কেন vercel.com/login আসে?',
+  setupVercelFixDesc:
+    'Gmail দিয়ে লগইনে Supabase আগে অ্যাকাউন্ট তৈরি করে, তারপর Redirect URL না মিললে Site URL-এ পাঠায়। সেখানে Vercel প্রিভিউ লিংক থাকলে অন্য ডিভাইসে Vercel পাসওয়ার্ড চায়।',
+  setupVercelStep1:
+    'উপরের "URL কনফিগ খুলুন" বাটনে গিয়ে Supabase-এর Site URL-এ https://flash-cloud.vercel.app বসান (প্রিভিউ লিংক নয়)।',
+  setupVercelStep2:
+    'Redirect URLs-এ https://flash-cloud.vercel.app/** এবং https://flash-cloud.vercel.app/ — এই দুটিই যোগ করে Save করুন।',
+  setupVercelStep3:
+    'সবসময় সবাইকে https://flash-cloud.vercel.app লিংক দিন (অথবা Vercel Settings থেকে Deployment Protection বন্ধ রাখুন)।',
 
   navGallery: 'গ্যালারি',
   navFiles: 'ফাইলস',

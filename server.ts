@@ -148,11 +148,21 @@ app.get('/api/public-config', (_req, res) => {
     SUPABASE_ANON_KEY: cleanEnvValue(process.env.SUPABASE_ANON_KEY),
     SUPABASE_PUBLISHABLE_KEY: cleanEnvValue(process.env.SUPABASE_PUBLISHABLE_KEY),
     SUPABASE_STORAGE_BUCKET: cleanEnvValue(process.env.SUPABASE_STORAGE_BUCKET),
+    VITE_PUBLIC_SITE_URL: cleanEnvValue(process.env.VITE_PUBLIC_SITE_URL),
+    VITE_SITE_URL: cleanEnvValue(process.env.VITE_SITE_URL),
+    VITE_PUBLIC_APP_URL: cleanEnvValue(process.env.VITE_PUBLIC_APP_URL),
+    PUBLIC_SITE_URL: cleanEnvValue(process.env.PUBLIC_SITE_URL),
+    PUBLIC_APP_URL: cleanEnvValue(process.env.PUBLIC_APP_URL),
+    NEXT_PUBLIC_SITE_URL: cleanEnvValue(process.env.NEXT_PUBLIC_SITE_URL),
+    VERCEL_PROJECT_PRODUCTION_URL: cleanEnvValue(process.env.VERCEL_PROJECT_PRODUCTION_URL),
+    VERCEL_ENV: cleanEnvValue(process.env.VERCEL_ENV),
   });
   res.json({
     url: config.url,
     anonKey: config.anonKey,
     storageBucket: config.storageBucket,
+    publicSiteUrl: config.publicSiteUrl || '',
+    vercelEnv: config.vercelEnv || '',
     configured: config.configured,
   });
 });

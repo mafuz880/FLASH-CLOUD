@@ -27,10 +27,12 @@ import {
   formatItemCount,
   formatShortDate,
   hashUsernameKey,
+  isFlashCloudVercelPreviewOrigin,
   normalizeAngleDeltaDeg,
   normalizeTelegramUploadCapabilities,
   normalizeUsername,
   parseUploadServerResponse,
+  resolveCanonicalOAuthRedirect,
   resolveCarouselPagerSlots,
   resolveTargetSlideDirection,
   resolveTelegramUploadPlan,
@@ -1539,4 +1541,47 @@ test('two-finger touch rotation helpers handle wrap-around, deadzone, live twist
   assert.equal(snapRotationToQuarterTurn(142), 180);
   assert.equal(snapRotationToQuarterTurn(-48), -90);
   assert.equal(snapRotationToQuarterTurn(-12), 0);
+});
+
+test('resolveCanonicalOAuthRedirect canonicalizes Vercel preview URLs to https://flash-cloud.vercel.app/ while preserving localhost and custom domains', () => {
+  assert.equal(
+    isFlashCloudVercelPreviewOrigin('https://flash-cloud-abc123-hunter.vercel.app'),
+    true
+  );
+  assert.equal(isFlashCloudVercelPreviewOrigin('https://flash-cloud.vercel.app'), false);
+
+  // Opening a Vercel preview deployment forces OAuth return to main production domain
+  assert.deepEqual(
+    resolveCanonicalOAuthRedirect('https://flash-cloud-9x8y7z-team.vercel.app'),
+    {
+      redirectTo: 'https://flash-cloud.vercel.app/',
+      canonicalOrigin: 'https://flash-cloud.vercel.app',
+      isPreviewOrigin: true,
+    }
+  );
+
+  // VERCEL_ENV=preview + VERCEL_PROJECT_PRODUCTION_URL also canonicalizes arbitrary Vercel preview URLs
+  assert.deepEqual(
+    resolveCanonicalOAuthRedirect('https://flashcloud-git-feat-hunter.vercel.app', {
+      publicSiteUrl: 'flash-cloud.vercel.app',
+      vercelEnv: 'preview',
+    }),
+    {
+      redirectTo: 'https://flash-cloud.vercel.app/',
+      canonicalOrigin: 'https://flash-cloud.vercel.app',
+      isPreviewOrigin: true,
+    }
+  );
+
+  // Main production domain, custom domains, and localhost stay exact
+  assert.deepEqual(resolveCanonicalOAuthRedirect('https://flash-cloud.vercel.app'), {
+    redirectTo: 'https://flash-cloud.vercel.app/',
+    canonicalOrigin: 'https://flash-cloud.vercel.app',
+    isPreviewOrigin: false,
+  });
+  assert.deepEqual(resolveCanonicalOAuthRedirect('http://localhost:3000'), {
+    redirectTo: 'http://localhost:3000/',
+    canonicalOrigin: 'http://localhost:3000',
+    isPreviewOrigin: false,
+  });
 });

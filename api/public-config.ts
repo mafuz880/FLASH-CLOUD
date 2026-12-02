@@ -69,6 +69,22 @@ export default function handler(req: ServerlessReq, res: ServerlessRes): void {
       process.env.SUPABASE_STORAGE_BUCKET,
     ]) || 'flashcloud-files';
 
+  const rawPublicSiteUrl = pickFirst([
+    process.env.VITE_PUBLIC_SITE_URL,
+    process.env.VITE_SITE_URL,
+    process.env.VITE_PUBLIC_APP_URL,
+    process.env.PUBLIC_SITE_URL,
+    process.env.PUBLIC_APP_URL,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]).replace(/\/+$/, '');
+
+  const publicSiteUrl =
+    rawPublicSiteUrl && !/^https?:\/\//i.test(rawPublicSiteUrl)
+      ? `https://${rawPublicSiteUrl}`
+      : rawPublicSiteUrl;
+  const vercelEnv = cleanValue(process.env.VERCEL_ENV).toLowerCase();
+
   const hasValidUrl = /^https?:\/\/[^/\s]+/i.test(url);
 
   res.statusCode = 200;
@@ -77,6 +93,8 @@ export default function handler(req: ServerlessReq, res: ServerlessRes): void {
       url: hasValidUrl ? url : '',
       anonKey,
       storageBucket,
+      publicSiteUrl,
+      vercelEnv,
       configured: Boolean(hasValidUrl && anonKey.length > 0),
     })
   );

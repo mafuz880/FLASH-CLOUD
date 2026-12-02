@@ -26,6 +26,14 @@ export default defineConfig(({mode}) => {
     SUPABASE_ANON_KEY: mergedEnv.SUPABASE_ANON_KEY,
     SUPABASE_PUBLISHABLE_KEY: mergedEnv.SUPABASE_PUBLISHABLE_KEY,
     SUPABASE_STORAGE_BUCKET: mergedEnv.SUPABASE_STORAGE_BUCKET,
+    VITE_PUBLIC_SITE_URL: mergedEnv.VITE_PUBLIC_SITE_URL,
+    VITE_SITE_URL: mergedEnv.VITE_SITE_URL,
+    VITE_PUBLIC_APP_URL: mergedEnv.VITE_PUBLIC_APP_URL,
+    PUBLIC_SITE_URL: mergedEnv.PUBLIC_SITE_URL,
+    PUBLIC_APP_URL: mergedEnv.PUBLIC_APP_URL,
+    NEXT_PUBLIC_SITE_URL: mergedEnv.NEXT_PUBLIC_SITE_URL,
+    VERCEL_PROJECT_PRODUCTION_URL: mergedEnv.VERCEL_PROJECT_PRODUCTION_URL,
+    VERCEL_ENV: mergedEnv.VERCEL_ENV,
   });
 
   return {
@@ -34,6 +42,8 @@ export default defineConfig(({mode}) => {
         url: publicSupabaseConfig.url,
         anonKey: publicSupabaseConfig.anonKey,
         storageBucket: publicSupabaseConfig.storageBucket,
+        publicSiteUrl: publicSupabaseConfig.publicSiteUrl || '',
+        vercelEnv: publicSupabaseConfig.vercelEnv || '',
       }),
     },
     plugins: [

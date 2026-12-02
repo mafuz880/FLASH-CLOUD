@@ -18,7 +18,12 @@ import {
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { FlashCloudLogoIcon } from './BrandMark';
 import { LanguageToggle, localizeValidationError, useLanguage } from '../i18n/LanguageContext';
-import { validateLoginProfile, type FormattedSupabaseAuthError } from '../utils/cloudLogic';
+import { getSupabaseConfigStatus } from '../lib/supabase';
+import {
+  resolveCanonicalOAuthRedirect,
+  validateLoginProfile,
+  type FormattedSupabaseAuthError,
+} from '../utils/cloudLogic';
 
 interface LoginScreenProps {
   onGoogleLogin: (mode: 'login' | 'signup', username: string, phone: string) => Promise<void>;
@@ -63,6 +68,14 @@ export function LoginScreen({
   const [activeOrbit, setActiveOrbit] = useState<OrbitNodeKey>('folders');
   const orbitPauseUntilRef = useRef<number>(0);
   const shouldReduceMotion = useReducedMotion();
+  const supabaseCfg = getSupabaseConfigStatus();
+  const previewOAuthInfo =
+    typeof window !== 'undefined'
+      ? resolveCanonicalOAuthRedirect(window.location.origin, {
+          publicSiteUrl: supabaseCfg.publicSiteUrl,
+          vercelEnv: supabaseCfg.vercelEnv,
+        })
+      : { redirectTo: undefined, canonicalOrigin: '', isPreviewOrigin: false };
 
   useEffect(() => {
     if (shouldReduceMotion) return;
@@ -963,6 +976,34 @@ export function LoginScreen({
                 </div>
               )}
 
+              {/* Vercel Preview Origin Notice */}
+              {previewOAuthInfo.isPreviewOrigin && (
+                <div
+                  data-testid="vercel-preview-oauth-banner"
+                  className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 space-y-2"
+                >
+                  <p className="leading-relaxed">{t.previewOauthNotice}</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <a
+                      href={previewOAuthInfo.canonicalOrigin}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-900 hover:bg-amber-950 text-white text-[11px] font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <span>{t.openMainSiteBtn}</span>
+                      <ArrowUpRight className="w-3 h-3" />
+                    </a>
+                    {onOpenSetupGuide && (
+                      <button
+                        type="button"
+                        onClick={onOpenSetupGuide}
+                        className="text-[11px] font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                      >
+                        {t.vercelRedirectHelpBtn}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Auth Error Banner */}
               <AnimatePresence initial={false}>
                 {authError && (
@@ -1182,7 +1223,7 @@ export function LoginScreen({
               ))}
             </motion.div>
 
-            {/* Minimal Footer Privacy & Helpline */}
+            {/* Minimal Footer Privacy, Redirect Helper & Helpline */}
             <motion.div
               variants={{
                 hidden: { opacity: 0, y: 6 },
@@ -1190,7 +1231,19 @@ export function LoginScreen({
               }}
               className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2.5 flex-wrap text-xs text-slate-500"
             >
-              <span className="font-medium">{t.privateVaultSynced}</span>
+              <div className="min-w-0 flex flex-col gap-1">
+                <span className="font-medium">{t.privateVaultSynced}</span>
+                {onOpenSetupGuide && (
+                  <button
+                    type="button"
+                    data-testid="login-redirect-fix-button"
+                    onClick={onOpenSetupGuide}
+                    className="self-start text-[11px] font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                  >
+                    {t.vercelRedirectHelpBtn}
+                  </button>
+                )}
+              </div>
               {onOpenHelpline && (
                 <motion.button
                   type="button"

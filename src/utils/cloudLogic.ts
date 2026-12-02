@@ -1419,10 +1419,14 @@ export function formatGoogleAuthError(
   };
 }
 
+export const DEFAULT_CANONICAL_APP_ORIGIN = 'https://flash-cloud.vercel.app';
+
 export interface SupabaseClientConfigShape {
   url: string;
   anonKey: string;
   storageBucket: string;
+  publicSiteUrl?: string;
+  vercelEnv?: string;
   hasUrl: boolean;
   hasKey: boolean;
   configured: boolean;
@@ -1432,6 +1436,8 @@ export interface SupabaseClientEnvOverrides {
   url?: string;
   anonKey?: string;
   storageBucket?: string;
+  publicSiteUrl?: string;
+  vercelEnv?: string;
   VITE_SUPABASE_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
   VITE_SUPABASE_PUBLISHABLE_KEY?: string;
@@ -1448,6 +1454,14 @@ export interface SupabaseClientEnvOverrides {
   SUPABASE_ANON_KEY?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   SUPABASE_STORAGE_BUCKET?: string;
+  VITE_PUBLIC_SITE_URL?: string;
+  VITE_SITE_URL?: string;
+  VITE_PUBLIC_APP_URL?: string;
+  PUBLIC_SITE_URL?: string;
+  PUBLIC_APP_URL?: string;
+  NEXT_PUBLIC_SITE_URL?: string;
+  VERCEL_PROJECT_PRODUCTION_URL?: string;
+  VERCEL_ENV?: string;
 }
 
 export function cleanEnvValue(raw?: unknown): string {
@@ -1511,6 +1525,19 @@ export function resolveSupabaseClientConfig(
       env.storageBucket,
     ]) || 'flashcloud-files';
 
+  const rawPublicSiteUrl = pickFirstEnvValue([
+    env.VITE_PUBLIC_SITE_URL,
+    env.VITE_SITE_URL,
+    env.VITE_PUBLIC_APP_URL,
+    env.PUBLIC_SITE_URL,
+    env.PUBLIC_APP_URL,
+    env.NEXT_PUBLIC_SITE_URL,
+    env.publicSiteUrl,
+    env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]);
+  const publicSiteUrl = normalizeOriginInput(rawPublicSiteUrl);
+  const vercelEnv = pickFirstEnvValue([env.vercelEnv, env.VERCEL_ENV]).toLowerCase();
+
   const hasUrl = /^https?:\/\/[^/\s]+/i.test(url);
   const hasKey = anonKey.length > 0;
 
@@ -1518,6 +1545,8 @@ export function resolveSupabaseClientConfig(
     url: hasUrl ? url : '',
     anonKey,
     storageBucket,
+    ...(publicSiteUrl ? { publicSiteUrl } : {}),
+    ...(vercelEnv ? { vercelEnv } : {}),
     hasUrl,
     hasKey,
     configured: Boolean(hasUrl && hasKey),
@@ -1681,17 +1710,20 @@ export function formatSupabaseAuthError(
     lower.includes('bad_oauth_state') ||
     (lower.includes('redirect') && (lower.includes('not allowed') || lower.includes('invalid')))
   ) {
-    const exactOrigin = origin ? `${origin}/` : '';
-    const wildcardOrigin = origin ? `${origin}/**` : '';
+    const resolvedOrigin = origin
+      ? resolveCanonicalOAuthRedirect(origin).canonicalOrigin
+      : '';
+    const exactOrigin = resolvedOrigin ? `${resolvedOrigin}/` : '';
+    const wildcardOrigin = resolvedOrigin ? `${resolvedOrigin}/**` : '';
     return {
       code: 'supabase/redirect-url-not-allowed',
-      message: origin
-        ? `Google Sign-In redirect for "${origin}" is not allowlisted in Supabase yet (which can send users back to an old Site URL such as Vercel).`
+      message: resolvedOrigin
+        ? `Google Sign-In redirect for "${resolvedOrigin}" is not allowlisted in Supabase yet (which sends users back to Vercel's login page on other devices).`
         : 'This domain is not in your Supabase Redirect URLs allowlist.',
-      setupHint: origin
-        ? `Open Supabase Dashboard -> Authentication -> URL Configuration: set Site URL to "${origin}" and add "${wildcardOrigin}" and "${exactOrigin}" under Redirect URLs.`
+      setupHint: resolvedOrigin
+        ? `Open Supabase Dashboard -> Authentication -> URL Configuration: set Site URL to "${resolvedOrigin}" and add "${wildcardOrigin}" and "${exactOrigin}" under Redirect URLs.`
         : 'Open Supabase Dashboard -> Authentication -> URL Configuration and update Site URL and Redirect URLs to match this domain.',
-      currentOrigin: wildcardOrigin || origin || undefined,
+      currentOrigin: wildcardOrigin || resolvedOrigin || undefined,
     };
   }
 
@@ -2062,6 +2094,38 @@ export function hasPendingOAuthCallbackInUrl(search: string, hash: string): bool
   return hashParams.has('access_token') || hashParams.has('refresh_token');
 }
 
+function normalizeOriginInput(rawInput?: string | null): string {
+  const cleaned = cleanEnvValue(rawInput).replace(/\/+$/, '');
+  if (!cleaned) return '';
+  const withScheme =
+    /^https?:\/\//i.test(cleaned)
+      ? cleaned
+      : /^[a-z0-9.-]+(?::\d+)?(?:\/.*)?$/i.test(cleaned)
+        ? `https://${cleaned}`
+        : '';
+  if (!withScheme) return '';
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+export function isFlashCloudVercelPreviewOrigin(originInput?: string | null): boolean {
+  const normalized = normalizeOriginInput(originInput);
+  if (!normalized) return false;
+  try {
+    const host = new URL(normalized).hostname.toLowerCase();
+    return host !== 'flash-cloud.vercel.app' && /^flash-cloud-[a-z0-9-]+\.vercel\.app$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
 export function buildOAuthRedirectUrl(originInput?: string | null): string | undefined {
   const raw = typeof originInput === 'string' ? originInput.trim() : '';
   if (!raw) return undefined;
@@ -2074,6 +2138,54 @@ export function buildOAuthRedirectUrl(originInput?: string | null): string | und
   } catch {
     return undefined;
   }
+}
+
+export function resolveCanonicalOAuthRedirect(
+  currentOriginInput?: string | null,
+  options: { publicSiteUrl?: string | null; vercelEnv?: string | null } = {}
+): {
+  redirectTo: string | undefined;
+  canonicalOrigin: string;
+  isPreviewOrigin: boolean;
+} {
+  const normalizedCurrent = normalizeOriginInput(currentOriginInput);
+  const configuredOrigin = normalizeOriginInput(options.publicSiteUrl);
+  const isVercelHost = Boolean(
+    normalizedCurrent &&
+      (() => {
+        try {
+          return new URL(normalizedCurrent).hostname.toLowerCase().endsWith('.vercel.app');
+        } catch {
+          return false;
+        }
+      })()
+  );
+  const isPreviewEnv =
+    String(options.vercelEnv || '')
+      .trim()
+      .toLowerCase() === 'preview' && isVercelHost;
+  const isPreviewOrigin =
+    isFlashCloudVercelPreviewOrigin(normalizedCurrent) || isPreviewEnv;
+
+  if (isPreviewOrigin) {
+    const canonicalOrigin = configuredOrigin || DEFAULT_CANONICAL_APP_ORIGIN;
+    return {
+      redirectTo: `${canonicalOrigin}/`,
+      canonicalOrigin,
+      isPreviewOrigin: true,
+    };
+  }
+
+  const canonicalOrigin = normalizedCurrent || configuredOrigin || DEFAULT_CANONICAL_APP_ORIGIN;
+  return {
+    redirectTo: normalizedCurrent
+      ? `${normalizedCurrent}/`
+      : configuredOrigin
+        ? `${configuredOrigin}/`
+        : undefined,
+    canonicalOrigin,
+    isPreviewOrigin: false,
+  };
 }
 
 export function resolvePreviewCarouselFiles(

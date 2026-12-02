@@ -12,12 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import schemaSql from '../../supabase/schema.sql?raw';
+import { useLanguage } from '../i18n/LanguageContext';
 import {
   type LiveSupabaseHealthReport,
   runLiveSupabaseHealthCheck,
 } from '../lib/supabase';
 import {
   buildSupabaseDashboardLinks,
+  resolveCanonicalOAuthRedirect,
   type SupabaseClientConfigShape,
 } from '../utils/cloudLogic';
 
@@ -36,6 +38,7 @@ export function SupabaseSetupModal({
   initialHealthReport,
   onHealthUpdate,
 }: SupabaseSetupModalProps) {
+  const { t } = useLanguage();
   const [health, setHealth] = useState<LiveSupabaseHealthReport | null>(
     initialHealthReport ?? null
   );
@@ -70,8 +73,13 @@ export function SupabaseSetupModal({
   const activeConfig = health?.config ?? supabaseStatus;
   const links = buildSupabaseDashboardLinks(activeConfig.url);
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  const exactOriginUrl = currentOrigin ? `${currentOrigin}/` : '';
-  const redirectWildcard = currentOrigin ? `${currentOrigin}/**` : '';
+  const oauthResolution = resolveCanonicalOAuthRedirect(currentOrigin, {
+    publicSiteUrl: activeConfig.publicSiteUrl,
+    vercelEnv: activeConfig.vercelEnv,
+  });
+  const canonicalOrigin = oauthResolution.canonicalOrigin || currentOrigin;
+  const exactOriginUrl = canonicalOrigin ? `${canonicalOrigin}/` : '';
+  const redirectWildcard = canonicalOrigin ? `${canonicalOrigin}/**` : '';
 
   const copyValue = async (id: string, value: string) => {
     try {
@@ -104,7 +112,7 @@ export function SupabaseSetupModal({
                 id="supabase-setup-modal-title"
                 className="text-base font-bold text-[#1E1B4B] truncate"
               >
-                Supabase Setup & Live Check
+                {t.setupModalTitle}
               </h2>
               <p className="text-xs text-slate-500 truncate">
                 {links.projectRef
@@ -253,15 +261,13 @@ export function SupabaseSetupModal({
             </pre>
           </section>
 
-          {/* Step 3: Google OAuth & Redirect Configuration */}
+          {/* Step 3: Google OAuth & Bilingual Vercel Redirect Diagnostic */}
           <section className="pt-4 border-t border-[#E5DCFA] space-y-3">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
-                <h3 className="text-sm font-bold text-[#1E1B4B]">
-                  03. Google Provider & Site Redirect URLs
-                </h3>
+                <h3 className="text-sm font-bold text-[#1E1B4B]">{t.setupStep3Title}</h3>
                 <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                  Paste these exact URLs into Google Cloud OAuth and Supabase Authentication settings.
+                  {t.setupStep3Subtitle}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -271,22 +277,59 @@ export function SupabaseSetupModal({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-[#5423B8] text-xs font-semibold transition-colors whitespace-nowrap"
                 >
-                  <span>Google Provider</span>
+                  <span>{t.setupOpenGoogleProviderBtn}</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
                 <a
                   href={links.urlConfigUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-[#5423B8] text-xs font-semibold transition-colors whitespace-nowrap"
+                  data-testid="open-supabase-url-config"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                 >
-                  <span>URL Config</span>
+                  <span>{t.setupOpenUrlConfigBtn}</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
             </div>
 
             <div className="rounded-xl border border-[#E5DCFA] divide-y divide-[#EFE9FE] bg-[#FAF8FF]">
+              {currentOrigin && (
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {t.setupCurrentOriginLabel}
+                    </div>
+                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
+                      {currentOrigin}
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold whitespace-nowrap ${
+                      oauthResolution.isPreviewOrigin ? 'text-amber-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {oauthResolution.isPreviewOrigin ? t.setupPreviewBadge : t.setupProdBadge}
+                  </span>
+                </div>
+              )}
+
+              {oauthResolution.redirectTo && (
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {t.setupOAuthTargetLabel}
+                    </div>
+                    <div
+                      data-testid="oauth-active-return-url"
+                      className="font-mono text-[#5423B8] font-semibold truncate mt-0.5"
+                    >
+                      {oauthResolution.redirectTo}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {links.googleCallbackUrl && (
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
@@ -305,42 +348,45 @@ export function SupabaseSetupModal({
                     {copiedId === 'callback' ? (
                       <>
                         <Check className="w-3 h-3" />
-                        <span>Copied</span>
+                        <span>{t.copied}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3 h-3" />
-                        <span>Copy</span>
+                        <span>{t.copy}</span>
                       </>
                     )}
                   </button>
                 </div>
               )}
 
-              {currentOrigin && (
+              {canonicalOrigin && (
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold text-slate-500">
-                      Supabase Site URL (Replace old Vercel URL with your custom domain)
+                      {t.setupSiteUrlLabel}
                     </div>
-                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
-                      {currentOrigin}
+                    <div
+                      data-testid="canonical-site-url-value"
+                      className="font-mono text-[#1E1B4B] truncate mt-0.5"
+                    >
+                      {canonicalOrigin}
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => void copyValue('site-url', currentOrigin)}
+                    onClick={() => void copyValue('site-url', canonicalOrigin)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
                   >
                     {copiedId === 'site-url' ? (
                       <>
                         <Check className="w-3 h-3" />
-                        <span>Copied</span>
+                        <span>{t.copied}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3 h-3" />
-                        <span>Copy</span>
+                        <span>{t.copy}</span>
                       </>
                     )}
                   </button>
@@ -351,38 +397,72 @@ export function SupabaseSetupModal({
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold text-slate-500">
-                      Supabase Redirect URLs (Add wildcard + trailing-slash URL)
+                      {t.setupRedirectWildcardLabel}
                     </div>
                     <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
-                      {redirectWildcard} · {exactOriginUrl}
+                      {redirectWildcard}
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => void copyValue('redirect', redirectWildcard)}
+                    onClick={() => void copyValue('redirect-wildcard', redirectWildcard)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
                   >
-                    {copiedId === 'redirect' ? (
+                    {copiedId === 'redirect-wildcard' ? (
                       <>
                         <Check className="w-3 h-3" />
-                        <span>Copied</span>
+                        <span>{t.copied}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3 h-3" />
-                        <span>Copy</span>
+                        <span>{t.copy}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              {exactOriginUrl && (
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {t.setupRedirectExactLabel}
+                    </div>
+                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
+                      {exactOriginUrl}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyValue('redirect-exact', exactOriginUrl)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
+                  >
+                    {copiedId === 'redirect-exact' ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>{t.copied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>{t.copy}</span>
                       </>
                     )}
                   </button>
                 </div>
               )}
             </div>
-            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
-              If Gmail login sends users to a Vercel login page, update <strong>Site URL</strong> in
-              Supabase URL Configuration to <strong>{currentOrigin || 'your custom domain'}</strong>{' '}
-              and add <strong>{redirectWildcard || 'https://your-domain/**'}</strong> to{' '}
-              <strong>Redirect URLs</strong>.
-            </p>
+
+            <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3 space-y-1.5 leading-relaxed">
+              <p className="font-bold">{t.setupVercelFixTitle}</p>
+              <p className="text-amber-900">{t.setupVercelFixDesc}</p>
+              <ol className="list-decimal list-inside space-y-1 pt-1 text-amber-950 font-medium">
+                <li>{t.setupVercelStep1}</li>
+                <li>{t.setupVercelStep2}</li>
+                <li>{t.setupVercelStep3}</li>
+              </ol>
+            </div>
           </section>
         </div>
 

@@ -3,6 +3,7 @@ import {
   buildOAuthRedirectUrl,
   classifySupabaseTableProbe,
   isExplicitInvalidSessionError,
+  resolveCanonicalOAuthRedirect,
   resolveSupabaseClientConfig,
   type SupabaseClientConfigShape,
   type SupabaseClientEnvOverrides,
@@ -10,7 +11,13 @@ import {
 } from '../utils/cloudLogic';
 
 declare const __FLASHCLOUD_SUPABASE_PUBLIC_CONFIG__:
-  | { url?: string; anonKey?: string; storageBucket?: string }
+  | {
+      url?: string;
+      anonKey?: string;
+      storageBucket?: string;
+      publicSiteUrl?: string;
+      vercelEnv?: string;
+    }
   | undefined;
 
 const envOverrides: SupabaseClientEnvOverrides =
@@ -99,6 +106,8 @@ export async function ensureSupabaseConfigured(): Promise<SupabaseClientConfigSh
         url: string;
         anonKey: string;
         storageBucket: string;
+        publicSiteUrl: string;
+        vercelEnv: string;
       }>;
       const merged = resolveSupabaseClientConfig({
         ...buildDefinedConfig,
@@ -106,6 +115,8 @@ export async function ensureSupabaseConfigured(): Promise<SupabaseClientConfigSh
         url: payload.url || activeConfig.url,
         anonKey: payload.anonKey || activeConfig.anonKey,
         storageBucket: payload.storageBucket || activeConfig.storageBucket,
+        publicSiteUrl: payload.publicSiteUrl || activeConfig.publicSiteUrl,
+        vercelEnv: payload.vercelEnv || activeConfig.vercelEnv,
       });
       return applyResolvedConfig(merged);
     } catch {
@@ -192,7 +203,12 @@ export async function startGoogleOAuthLogin(options?: {
   }
   const client = requireSupabaseClient();
   const redirectTo =
-    typeof window !== 'undefined' ? buildOAuthRedirectUrl(window.location.origin) : undefined;
+    typeof window !== 'undefined'
+      ? resolveCanonicalOAuthRedirect(window.location.origin, {
+          publicSiteUrl: activeConfig.publicSiteUrl,
+          vercelEnv: activeConfig.vercelEnv,
+        }).redirectTo || buildOAuthRedirectUrl(window.location.origin)
+      : undefined;
   const embedded = isEmbeddedPreviewFrame();
   const { data, error } = await client.auth.signInWithOAuth({
     provider: 'google',

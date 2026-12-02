@@ -2953,4 +2953,94 @@ export function applyAdminRestoreToFilesState(
   });
 }
 
+export const MOBILE_SWIPE_DRAWER_WIDTH_PX = 248;
+export const MOBILE_SWIPE_LOCK_SLOP_PX = 14;
+export const MOBILE_SWIPE_AXIS_RATIO = 1.25;
+export const MOBILE_SWIPE_OPEN_RATIO = 0.32;
+export const MOBILE_SWIPE_CLOSE_RATIO = 0.68;
+export const MOBILE_SWIPE_VELOCITY_PX_MS = 0.35;
+
+export type SwipeDrawerAxisLock = 'pending' | 'horizontal' | 'vertical' | 'ignore';
+
+export function computeSwipeDrawerAxisLock(
+  dx: number,
+  dy: number,
+  isOpen: boolean,
+  slopPx = MOBILE_SWIPE_LOCK_SLOP_PX,
+  ratio = MOBILE_SWIPE_AXIS_RATIO
+): SwipeDrawerAxisLock {
+  const absDx = Math.abs(dx);
+  const absDy = Math.abs(dy);
+  if (absDx < slopPx && absDy < slopPx) {
+    return 'pending';
+  }
+  if (absDx >= slopPx && absDx > absDy * ratio) {
+    if (!isOpen && dx > 0) return 'horizontal';
+    if (isOpen && dx < 0) return 'horizontal';
+    return 'ignore';
+  }
+  if (absDy >= slopPx && absDy >= absDx) {
+    return 'vertical';
+  }
+  return 'pending';
+}
+
+export function computeSwipeDrawerOffsetPx(
+  dx: number,
+  isOpen: boolean,
+  drawerWidthPx = MOBILE_SWIPE_DRAWER_WIDTH_PX
+): number {
+  const width = Math.max(1, drawerWidthPx);
+  const base = isOpen ? 0 : -width;
+  return Math.max(-width, Math.min(0, base + dx));
+}
+
+export function computeSwipeDrawerProgress(
+  offsetPx: number,
+  drawerWidthPx = MOBILE_SWIPE_DRAWER_WIDTH_PX
+): number {
+  const width = Math.max(1, drawerWidthPx);
+  return Math.max(0, Math.min(1, 1 + offsetPx / width));
+}
+
+export function shouldOpenSwipeDrawerOnRelease(options: {
+  isOpen: boolean;
+  offsetPx: number;
+  velocityPxMs: number;
+  drawerWidthPx?: number;
+  openThresholdRatio?: number;
+  closeThresholdRatio?: number;
+  velocityThresholdPxMs?: number;
+}): boolean {
+  const width = Math.max(1, options.drawerWidthPx ?? MOBILE_SWIPE_DRAWER_WIDTH_PX);
+  const openRatio = options.openThresholdRatio ?? MOBILE_SWIPE_OPEN_RATIO;
+  const closeRatio = options.closeThresholdRatio ?? MOBILE_SWIPE_CLOSE_RATIO;
+  const velThreshold = options.velocityThresholdPxMs ?? MOBILE_SWIPE_VELOCITY_PX_MS;
+
+  if (options.velocityPxMs >= velThreshold) {
+    return true;
+  }
+  if (options.velocityPxMs <= -velThreshold) {
+    return false;
+  }
+
+  const progress = computeSwipeDrawerProgress(options.offsetPx, width);
+  return options.isOpen ? progress > closeRatio : progress >= openRatio;
+}
+
+export function shouldIgnoreSwipeStartTarget(info: {
+  tagName?: string;
+  isEditable?: boolean;
+  inDialogOrMenu?: boolean;
+  inHorizontalScroll?: boolean;
+  optOutSwipe?: boolean;
+}): boolean {
+  if (info.isEditable || info.inDialogOrMenu || info.inHorizontalScroll || info.optOutSwipe) {
+    return true;
+  }
+  const tag = (info.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION';
+}
+
+
 

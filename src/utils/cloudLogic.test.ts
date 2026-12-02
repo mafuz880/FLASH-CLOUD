@@ -8,6 +8,7 @@ import {
   TELEGRAM_DIRECT_PART_BYTES,
   TELEGRAM_LARGE_PART_BYTES,
   UPLOAD_CHUNK_SIZE_BYTES,
+  MOBILE_SWIPE_DRAWER_WIDTH_PX,
   applyAdminRestoreToFilesState,
   applyUserPurgeToFilesState,
   buildAdminActivityFeed,
@@ -24,6 +25,9 @@ import {
   computePullDismissVisuals,
   computeRotatedMediaFrame,
   computeStorageGrowthSeries,
+  computeSwipeDrawerAxisLock,
+  computeSwipeDrawerOffsetPx,
+  computeSwipeDrawerProgress,
   computeTwoFingerAngleDeg,
   computeTwoFingerRotationStep,
   computeUploadChunks,
@@ -49,6 +53,8 @@ import {
   sanitizeId,
   serializePendingOAuthDraft,
   shouldDismissVerticalSwipe,
+  shouldIgnoreSwipeStartTarget,
+  shouldOpenSwipeDrawerOnRelease,
   snapRotationToQuarterTurn,
   validateLoginProfile,
 } from './cloudLogic';
@@ -2019,6 +2025,77 @@ test('User-Purged Trash escalation hides files from all user views, exposes them
     ['f_nested_doc']
   );
 });
+
+test('mobile swipe drawer helpers lock axes, clamp live drag offsets, resolve release thresholds, and guard interactive targets', () => {
+  // 1. Axis lock stays pending inside 14px slop
+  assert.equal(computeSwipeDrawerAxisLock(10, 4, false), 'pending');
+  assert.equal(computeSwipeDrawerAxisLock(-8, 10, true), 'pending');
+
+  // Vertical scrolling locks strictly to vertical without triggering drawer
+  assert.equal(computeSwipeDrawerAxisLock(6, 22, false), 'vertical');
+  assert.equal(computeSwipeDrawerAxisLock(-5, -18, true), 'vertical');
+
+  // Wrong-direction horizontal swipes ignore cleanly
+  assert.equal(computeSwipeDrawerAxisLock(-28, 3, false), 'ignore');
+  assert.equal(computeSwipeDrawerAxisLock(28, 3, true), 'ignore');
+
+  // Valid horizontal open (left-to-right when closed) and close (right-to-left when open)
+  assert.equal(computeSwipeDrawerAxisLock(24, 6, false), 'horizontal');
+  assert.equal(computeSwipeDrawerAxisLock(-24, 6, true), 'horizontal');
+
+  // 2. Offset & progress clamping across 0 .. 248px
+  assert.equal(computeSwipeDrawerOffsetPx(-30, false), -MOBILE_SWIPE_DRAWER_WIDTH_PX);
+  assert.equal(computeSwipeDrawerOffsetPx(100, false), -148);
+  assert.equal(computeSwipeDrawerOffsetPx(400, false), 0);
+  assert.equal(computeSwipeDrawerOffsetPx(50, true), 0);
+  assert.equal(computeSwipeDrawerOffsetPx(-100, true), -100);
+  assert.equal(computeSwipeDrawerOffsetPx(-400, true), -MOBILE_SWIPE_DRAWER_WIDTH_PX);
+
+  assert.equal(computeSwipeDrawerProgress(-MOBILE_SWIPE_DRAWER_WIDTH_PX), 0);
+  assert.equal(computeSwipeDrawerProgress(0), 1);
+  assert.equal(computeSwipeDrawerProgress(-124), 0.5);
+
+  // 3. Snap open/close threshold & flick velocity decisions
+  // Slow drag from closed below 32% cancels back closed; >= 32% opens
+  assert.equal(
+    shouldOpenSwipeDrawerOnRelease({ isOpen: false, offsetPx: -200, velocityPxMs: 0.05 }),
+    false
+  );
+  assert.equal(
+    shouldOpenSwipeDrawerOnRelease({ isOpen: false, offsetPx: -150, velocityPxMs: 0.05 }),
+    true
+  );
+  // Fast rightward flick opens even at small distance
+  assert.equal(
+    shouldOpenSwipeDrawerOnRelease({ isOpen: false, offsetPx: -220, velocityPxMs: 0.55 }),
+    true
+  );
+  // Slow drag from open stays open above 68% or closes <= 68%
+  assert.equal(
+    shouldOpenSwipeDrawerOnRelease({ isOpen: true, offsetPx: -40, velocityPxMs: -0.05 }),
+    true
+  );
+  assert.equal(
+    shouldOpenSwipeDrawerOnRelease({ isOpen: true, offsetPx: -110, velocityPxMs: -0.05 }),
+    false
+  );
+  // Fast leftward flick closes even at small leftward distance
+  assert.equal(
+    shouldOpenSwipeDrawerOnRelease({ isOpen: true, offsetPx: -25, velocityPxMs: -0.6 }),
+    false
+  );
+
+  // 4. Interactive & scrollable target guards
+  assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'INPUT' }), true);
+  assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'textarea' }), true);
+  assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'DIV', isEditable: true }), true);
+  assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'DIV', inDialogOrMenu: true }), true);
+  assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'DIV', inHorizontalScroll: true }), true);
+  assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'BUTTON', optOutSwipe: true }), true);
+  assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'ARTICLE' }), false);
+  assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'MAIN' }), false);
+});
+
 
 
 

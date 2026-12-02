@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Image as ImageIcon,
@@ -28,6 +28,7 @@ import { FilterDropdown } from './FilterDropdown';
 import { FolderCard } from './FolderCard';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+import { useSwipeDrawer } from '../hooks/useSwipeDrawer';
 
 interface InspectUserWorkspaceProps {
   user: UserProfile;
@@ -57,6 +58,16 @@ export function InspectUserWorkspace({
   const [sortOrder, setSortOrder] = useState<FileSortOrder>('newest');
   const [galleryFilter, setGalleryFilter] = useState<GalleryMediaFilter>('all');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
+  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+
+  const { swipeState: mobileSwipeState, touchHandlers: mobileSwipeHandlers } = useSwipeDrawer({
+    isOpen: mobileSidebarOpen,
+    enabled: true,
+    onOpen: openMobileSidebar,
+    onClose: closeMobileSidebar,
+  });
 
   const userFolders = useMemo(
     () => folders.filter((f) => f.ownerId === user.uid),
@@ -125,6 +136,7 @@ export function InspectUserWorkspace({
   return (
     <div
       data-testid="admin-user-inspector"
+      {...mobileSwipeHandlers}
       className="min-h-screen w-full bg-white text-[#1E1B4B] flex"
     >
       {/* Left Navigation Sidebar matching Flash Cloud workspace */}
@@ -144,7 +156,8 @@ export function InspectUserWorkspace({
         onExitInspect={onExitInspect}
         profile={user}
         mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
+        onCloseMobile={closeMobileSidebar}
+        swipeState={mobileSwipeState}
       />
 
       {/* Right Main Viewport */}

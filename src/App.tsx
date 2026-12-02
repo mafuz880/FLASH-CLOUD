@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -35,6 +35,7 @@ import {
 } from './components/Modals';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { useSwipeDrawer } from './hooks/useSwipeDrawer';
 import {
   formatBulkDeleteTitle,
   formatBulkLockerContext,
@@ -2220,6 +2221,32 @@ export default function App() {
     };
   }, []);
 
+  const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
+  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+
+  const swipeDrawerEnabled =
+    Boolean(profile) &&
+    !(profile?.isBanned && !isDeveloperAdminEmail(profile.email)) &&
+    !developerPortalOpen &&
+    !pageDragActive &&
+    !uploadOpen &&
+    !helplineOpen &&
+    !previewFile &&
+    !newFolderOpen &&
+    !renameTarget &&
+    transferTargets.length === 0 &&
+    unlockTransferFiles.length === 0 &&
+    !lockerPinModalOpen &&
+    !confirmState &&
+    !setupGuideOpen;
+
+  const { swipeState: mobileSwipeState, touchHandlers: mobileSwipeHandlers } = useSwipeDrawer({
+    isOpen: mobileSidebarOpen,
+    enabled: swipeDrawerEnabled,
+    onOpen: openMobileSidebar,
+    onClose: closeMobileSidebar,
+  });
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F3FF]">
@@ -2571,6 +2598,7 @@ export default function App() {
 
   return (
     <div
+      {...mobileSwipeHandlers}
       onDragEnter={handlePageDragEnter}
       onDragOver={handlePageDragOver}
       onDragLeave={handlePageDragLeave}
@@ -2612,7 +2640,8 @@ export default function App() {
         onSignOut={handleSignOut}
         profile={profile}
         mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
+        onCloseMobile={closeMobileSidebar}
+        swipeState={mobileSwipeState}
       />
 
       {/* Right Main Viewport */}

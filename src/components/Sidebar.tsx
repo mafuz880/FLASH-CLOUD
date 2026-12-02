@@ -24,6 +24,7 @@ import type { CloudFile, CloudFolder, NavSection, UserProfile } from '../types/c
 import type { ResolvedRecentItem } from '../utils/cloudLogic';
 import { FlashCloudLogoIcon, SidebarBottomWave, SidebarTopWave } from './BrandMark';
 import { LanguageToggle, useLanguage } from '../i18n/LanguageContext';
+import type { SwipeDrawerVisualState } from '../hooks/useSwipeDrawer';
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -42,6 +43,7 @@ interface SidebarProps {
   profile: UserProfile;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  swipeState?: SwipeDrawerVisualState;
 }
 
 export function Sidebar({
@@ -61,9 +63,14 @@ export function Sidebar({
   profile,
   mobileOpen,
   onCloseMobile,
+  swipeState,
 }: SidebarProps) {
   const { t } = useLanguage();
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const isDragging = Boolean(swipeState?.isDragging);
+  const wantsMounted = mobileOpen || isDragging;
+  const [rendered, setRendered] = useState(wantsMounted);
+  const [animateIn, setAnimateIn] = useState(wantsMounted);
 
   const navItems: {
     id: NavSection;
@@ -90,6 +97,39 @@ export function Sidebar({
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen, onCloseMobile]);
+
+  useEffect(() => {
+    if (wantsMounted) {
+      if (!rendered) {
+        setRendered(true);
+        setAnimateIn(isDragging);
+      } else if (isDragging || mobileOpen) {
+        setAnimateIn(true);
+      }
+      return;
+    }
+
+    setAnimateIn(false);
+    if (!rendered) return;
+    const timer = window.setTimeout(() => {
+      setRendered(false);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [wantsMounted, isDragging, mobileOpen, rendered]);
+
+  useEffect(() => {
+    if (!rendered || !wantsMounted || isDragging || animateIn) return;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setAnimateIn(true);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [rendered, wantsMounted, isDragging, animateIn]);
 
   const initials = (profile.username || profile.email || 'U')
     .trim()
@@ -389,20 +429,52 @@ export function Sidebar({
     </aside>
   );
 
+  const drawerTransform =
+    isDragging && swipeState?.offsetPx !== null && swipeState?.offsetPx !== undefined
+      ? `translate3d(${swipeState.offsetPx}px, 0, 0)`
+      : wantsMounted && animateIn
+      ? 'translate3d(0, 0, 0)'
+      : 'translate3d(-100%, 0, 0)';
+
+  const backdropOpacity =
+    isDragging && swipeState?.backdropOpacity !== null && swipeState?.backdropOpacity !== undefined
+      ? swipeState.backdropOpacity
+      : wantsMounted && animateIn
+      ? 1
+      : 0;
+
   return (
     <>
       <div className="hidden md:block h-screen sticky top-0 shrink-0">
         {sidebarContent}
       </div>
 
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
+      {rendered && (
+        <div
+          className={`fixed inset-0 z-50 md:hidden flex ${
+            wantsMounted ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
           <div
-            className="fixed inset-0 bg-[#1E1B4B]/40 backdrop-blur-[1px]"
+            data-testid="mobile-sidebar-backdrop"
+            className="fixed inset-0 bg-[#1E1B4B]/40 backdrop-blur-[1px] touch-pan-y motion-reduce:transition-none"
+            style={{
+              opacity: backdropOpacity,
+              transition: isDragging ? 'none' : 'opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)',
+            }}
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <div className="relative z-10 h-full max-w-[85vw]">{sidebarContent}</div>
+          <div
+            data-testid="mobile-sidebar-drawer"
+            className="relative z-10 h-full max-w-[85vw] will-change-transform motion-reduce:transition-none"
+            style={{
+              transform: drawerTransform,
+              transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
+            }}
+          >
+            {sidebarContent}
+          </div>
         </div>
       )}
     </>

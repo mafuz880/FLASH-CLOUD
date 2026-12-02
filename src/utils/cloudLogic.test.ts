@@ -19,12 +19,15 @@ import {
   computeFolderStats,
   computePullDismissVisuals,
   computeRotatedMediaFrame,
+  computeTwoFingerAngleDeg,
+  computeTwoFingerRotationStep,
   computeUploadChunks,
   filterAndSearchItems,
   formatFileSize,
   formatItemCount,
   formatShortDate,
   hashUsernameKey,
+  normalizeAngleDeltaDeg,
   normalizeTelegramUploadCapabilities,
   normalizeUsername,
   parseUploadServerResponse,
@@ -33,6 +36,7 @@ import {
   resolveTelegramUploadPlan,
   sanitizeId,
   shouldDismissVerticalSwipe,
+  snapRotationToQuarterTurn,
   validateLoginProfile,
 } from './cloudLogic';
 
@@ -1487,4 +1491,52 @@ test('computeRotatedMediaFrame swaps stage bounds on 90/270/450-deg turns to fit
     height: 390,
     quarterTurn: true,
   });
+});
+
+test('two-finger touch rotation helpers handle wrap-around, deadzone, live twist, and 90-deg snap', () => {
+  assert.equal(computeTwoFingerAngleDeg({ x: 0, y: 0 }, { x: 100, y: 0 }), 0);
+  assert.equal(computeTwoFingerAngleDeg({ x: 0, y: 0 }, { x: 0, y: 100 }), 90);
+
+  // Shortest-arc delta across the +175 -> -175 wrap boundary must be +10, not -350
+  assert.equal(normalizeAngleDeltaDeg(-175 - 175), 10);
+  assert.equal(normalizeAngleDeltaDeg(175 - -175), -10);
+
+  // Small pinch jitter inside deadzone stays locked at current angle
+  const jitter = computeTwoFingerRotationStep({
+    prevAngleDeg: 0,
+    nextAngleDeg: 4,
+    cumulativeTwistDeg: 0,
+    isRotationEngaged: false,
+    currentRotationDeg: 90,
+  });
+  assert.equal(jitter.isRotationEngaged, false);
+  assert.equal(jitter.nextRotationDeg, 90);
+
+  // Crossing deadzone engages smoothly without a jump
+  const engaged = computeTwoFingerRotationStep({
+    prevAngleDeg: 4,
+    nextAngleDeg: 10,
+    cumulativeTwistDeg: jitter.cumulativeTwistDeg,
+    isRotationEngaged: jitter.isRotationEngaged,
+    currentRotationDeg: jitter.nextRotationDeg,
+  });
+  assert.equal(engaged.isRotationEngaged, true);
+  assert.equal(engaged.nextRotationDeg, 94);
+
+  // Subsequent twist tracks continuously across -180/+180
+  const continued = computeTwoFingerRotationStep({
+    prevAngleDeg: 175,
+    nextAngleDeg: -175,
+    cumulativeTwistDeg: 25,
+    isRotationEngaged: true,
+    currentRotationDeg: 132,
+  });
+  assert.equal(continued.nextRotationDeg, 142);
+
+  // Finger lift snaps cleanly to nearest 90 degrees
+  assert.equal(snapRotationToQuarterTurn(42), 0);
+  assert.equal(snapRotationToQuarterTurn(52), 90);
+  assert.equal(snapRotationToQuarterTurn(142), 180);
+  assert.equal(snapRotationToQuarterTurn(-48), -90);
+  assert.equal(snapRotationToQuarterTurn(-12), 0);
 });

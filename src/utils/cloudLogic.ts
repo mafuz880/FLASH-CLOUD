@@ -2288,3 +2288,96 @@ export function computeFocalZoomState({
     pan: clampPanOffset(nextPanX, nextPanY, clampedNext, viewportWidth, viewportHeight),
   };
 }
+
+export interface TwoFingerPoint {
+  x: number;
+  y: number;
+}
+
+export function computeTwoFingerAngleDeg(p1: TwoFingerPoint, p2: TwoFingerPoint): number {
+  if (
+    !Number.isFinite(p1.x) ||
+    !Number.isFinite(p1.y) ||
+    !Number.isFinite(p2.x) ||
+    !Number.isFinite(p2.y)
+  ) {
+    return 0;
+  }
+  return (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+}
+
+export function normalizeAngleDeltaDeg(deltaDeg: number): number {
+  if (!Number.isFinite(deltaDeg)) {
+    return 0;
+  }
+  const wrapped = (((deltaDeg + 180) % 360) + 360) % 360 - 180;
+  return wrapped === -180 ? 180 : wrapped;
+}
+
+export function snapRotationToQuarterTurn(rotationDeg: number): number {
+  if (!Number.isFinite(rotationDeg)) {
+    return 0;
+  }
+  const snapped = Math.round(rotationDeg / 90) * 90;
+  return snapped === 0 ? 0 : snapped;
+}
+
+export interface TwoFingerRotationStepParams {
+  prevAngleDeg: number;
+  nextAngleDeg: number;
+  cumulativeTwistDeg: number;
+  isRotationEngaged: boolean;
+  currentRotationDeg: number;
+  deadzoneDeg?: number;
+}
+
+export interface TwoFingerRotationStepResult {
+  nextAngleDeg: number;
+  cumulativeTwistDeg: number;
+  isRotationEngaged: boolean;
+  nextRotationDeg: number;
+}
+
+export function computeTwoFingerRotationStep({
+  prevAngleDeg,
+  nextAngleDeg,
+  cumulativeTwistDeg,
+  isRotationEngaged,
+  currentRotationDeg,
+  deadzoneDeg = 6,
+}: TwoFingerRotationStepParams): TwoFingerRotationStepResult {
+  const safeCurrent = Number.isFinite(currentRotationDeg) ? currentRotationDeg : 0;
+  const safePrevAngle = Number.isFinite(prevAngleDeg) ? prevAngleDeg : 0;
+  const safeNextAngle = Number.isFinite(nextAngleDeg) ? nextAngleDeg : safePrevAngle;
+  const safeCumulative = Number.isFinite(cumulativeTwistDeg) ? cumulativeTwistDeg : 0;
+  const safeDeadzone = Number.isFinite(deadzoneDeg) && deadzoneDeg >= 0 ? deadzoneDeg : 6;
+
+  const rawDelta = normalizeAngleDeltaDeg(safeNextAngle - safePrevAngle);
+  const nextCumulative = safeCumulative + rawDelta;
+
+  if (isRotationEngaged) {
+    return {
+      nextAngleDeg: safeNextAngle,
+      cumulativeTwistDeg: nextCumulative,
+      isRotationEngaged: true,
+      nextRotationDeg: safeCurrent + rawDelta,
+    };
+  }
+
+  if (Math.abs(nextCumulative) >= safeDeadzone) {
+    const initialOverflow = nextCumulative - Math.sign(nextCumulative) * safeDeadzone;
+    return {
+      nextAngleDeg: safeNextAngle,
+      cumulativeTwistDeg: nextCumulative,
+      isRotationEngaged: true,
+      nextRotationDeg: safeCurrent + initialOverflow,
+    };
+  }
+
+  return {
+    nextAngleDeg: safeNextAngle,
+    cumulativeTwistDeg: nextCumulative,
+    isRotationEngaged: false,
+    nextRotationDeg: safeCurrent,
+  };
+}

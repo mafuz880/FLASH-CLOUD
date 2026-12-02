@@ -44,12 +44,15 @@ import {
   computeFocalZoomState,
   computePullDismissVisuals,
   computeRotatedMediaFrame,
+  computeTwoFingerAngleDeg,
+  computeTwoFingerRotationStep,
   formatFileSize,
   formatShortDate,
   mergeUploadQueueFiles,
   resolveCarouselPagerSlots,
   resolveTargetSlideDirection,
   shouldDismissVerticalSwipe,
+  snapRotationToQuarterTurn,
   stepCarouselIndex,
   validateLockerPin,
   type MediaPanOffset,
@@ -761,6 +764,7 @@ interface PreviewSlideMediaProps {
   panOffset: MediaPanOffset;
   isZoomGesturing: boolean;
   rotationDeg?: number;
+  isRotateGesturing?: boolean;
   stageWidth?: number;
   stageHeight?: number;
   downloadUrl: string;
@@ -777,6 +781,7 @@ function PreviewSlideMedia({
   panOffset,
   isZoomGesturing,
   rotationDeg = 0,
+  isRotateGesturing = false,
   stageWidth = 375,
   stageHeight = 667,
   downloadUrl,
@@ -852,7 +857,9 @@ function PreviewSlideMedia({
           transform: activeRotation !== 0 ? `rotate(${activeRotation}deg)` : undefined,
           transformOrigin: 'center center',
           transition:
-            'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), width 220ms cubic-bezier(0.16, 1, 0.3, 1), height 220ms cubic-bezier(0.16, 1, 0.3, 1)',
+            isCenter && isRotateGesturing
+              ? 'none'
+              : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), width 220ms cubic-bezier(0.16, 1, 0.3, 1), height 220ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
         className="shrink-0 flex items-center justify-center motion-reduce:transition-none"
       >
@@ -1008,6 +1015,7 @@ export function PreviewModal({
   const [zoomScale, setZoomScale] = useState(1);
   const [panOffset, setPanOffset] = useState<MediaPanOffset>({ x: 0, y: 0 });
   const [isZoomGesturing, setIsZoomGesturing] = useState(false);
+  const [isRotateGesturing, setIsRotateGesturing] = useState(false);
   const [rotationDeg, setRotationDeg] = useState(0);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() =>
     typeof window !== 'undefined'
@@ -1045,8 +1053,16 @@ export function PreviewModal({
   const wasZoomedRef = useRef(false);
   const zoomScaleRef = useRef(1);
   const panOffsetRef = useRef<MediaPanOffset>({ x: 0, y: 0 });
+  const rotationDegRef = useRef(0);
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchRef = useRef<{ lastDistance: number; lastMidX: number; lastMidY: number } | null>(null);
+  const pinchRef = useRef<{
+    lastDistance: number;
+    lastMidX: number;
+    lastMidY: number;
+    lastAngleDeg: number;
+    cumulativeTwistDeg: number;
+    isRotationEngaged: boolean;
+  } | null>(null);
   const committedStageAnimRef = useRef<{ id: string | null; cls: string }>({
     id: null,
     cls: 'preview-stage-enter',
@@ -1109,6 +1125,11 @@ export function PreviewModal({
     setPanOffset(nextPan);
   }, []);
 
+  const updateRotationDeg = React.useCallback((nextDeg: number) => {
+    rotationDegRef.current = nextDeg;
+    setRotationDeg(nextDeg);
+  }, []);
+
   const resetZoom = React.useCallback(() => {
     applyZoomState(1, { x: 0, y: 0 });
     setChromeHidden(false);
@@ -1154,7 +1175,8 @@ export function PreviewModal({
       if (isClosing || !onSelectFile) return;
       clearSlideTimers();
       applyZoomState(1, { x: 0, y: 0 });
-      setRotationDeg(0);
+      updateRotationDeg(0);
+      setIsRotateGesturing(false);
       setIsDragging(false);
 
       const prefersReducedMotion =
@@ -1315,14 +1337,15 @@ export function PreviewModal({
     setDragOffsetY(0);
     setIsDragging(false);
     setIsZoomGesturing(false);
-    setRotationDeg(0);
+    setIsRotateGesturing(false);
+    updateRotationDeg(0);
     applyZoomState(1, { x: 0, y: 0 });
     pointerGestureRef.current = null;
     activePointersRef.current.clear();
     pinchRef.current = null;
     lastEmptyTapRef.current = null;
     lastMediaTapRef.current = null;
-  }, [file?.id, inlineUrl, applyZoomState, clearSlideTimers]);
+  }, [file?.id, inlineUrl, applyZoomState, updateRotationDeg, clearSlideTimers]);
 
   const entryStageAnimClass = !file
     ? 'preview-stage-enter'
@@ -1388,12 +1411,13 @@ export function PreviewModal({
         }
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
-        setRotationDeg((prev) => prev + 90);
+        setIsRotateGesturing(false);
+        updateRotationDeg(rotationDegRef.current + 90);
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [file, requestClose, hasPrev, hasNext, goToOffset]);
+  }, [file, requestClose, hasPrev, hasNext, goToOffset, updateRotationDeg]);
 
   const staticAssetFallback =
     file && file.previewUrl && file.previewUrl.startsWith('/assets/') ? file.previewUrl : '';
@@ -1512,9 +1536,13 @@ export function PreviewModal({
           lastDistance: Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
           lastMidX: (p1.x + p2.x) / 2,
           lastMidY: (p1.y + p2.y) / 2,
+          lastAngleDeg: computeTwoFingerAngleDeg(p1, p2),
+          cumulativeTwistDeg: 0,
+          isRotationEngaged: false,
         };
         justDraggedRef.current = true;
         setIsZoomGesturing(true);
+        setIsRotateGesturing(false);
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -1587,10 +1615,27 @@ export function PreviewModal({
       });
 
       applyZoomState(next.scale, next.pan);
+
+      const nextAngleDeg = computeTwoFingerAngleDeg(p1, p2);
+      const rotStep = computeTwoFingerRotationStep({
+        prevAngleDeg: pinchRef.current.lastAngleDeg,
+        nextAngleDeg,
+        cumulativeTwistDeg: pinchRef.current.cumulativeTwistDeg,
+        isRotationEngaged: pinchRef.current.isRotationEngaged,
+        currentRotationDeg: rotationDegRef.current,
+      });
+      if (rotStep.isRotationEngaged) {
+        setIsRotateGesturing(true);
+        updateRotationDeg(rotStep.nextRotationDeg);
+      }
+
       pinchRef.current = {
         lastDistance: nextDistance,
         lastMidX: midX,
         lastMidY: midY,
+        lastAngleDeg: rotStep.nextAngleDeg,
+        cumulativeTwistDeg: rotStep.cumulativeTwistDeg,
+        isRotationEngaged: rotStep.isRotationEngaged,
       };
       justDraggedRef.current = true;
       return;
@@ -1690,8 +1735,13 @@ export function PreviewModal({
 
     if (pinchRef.current) {
       if (activePointersRef.current.size < 2) {
+        const wasRotating = pinchRef.current.isRotationEngaged;
         pinchRef.current = null;
         setIsZoomGesturing(false);
+        setIsRotateGesturing(false);
+        if (wasRotating || rotationDegRef.current % 90 !== 0) {
+          updateRotationDeg(snapRotationToQuarterTurn(rotationDegRef.current));
+        }
         const remaining = activePointersRef.current.entries().next();
         if (!remaining.done && zoomScaleRef.current > 1.01) {
           const [remId, remPos] = remaining.value;
@@ -1867,11 +1917,14 @@ export function PreviewModal({
           <button
             type="button"
             data-testid="gallery-rotate-btn"
-            onClick={() => setRotationDeg((prev) => prev + 90)}
+            onClick={() => {
+              setIsRotateGesturing(false);
+              updateRotationDeg(rotationDegRef.current + 90);
+            }}
             aria-label={t.rotateFileAria}
             title={t.rotateFileAria}
             className={`min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
-              rotationDeg % 360 !== 0
+              ((Math.round(rotationDeg) % 360) + 360) % 360 !== 0
                 ? 'border-white bg-white text-black hover:bg-white/90'
                 : 'border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40'
             }`}
@@ -2133,6 +2186,7 @@ export function PreviewModal({
                   panOffset={panOffset}
                   isZoomGesturing={isZoomGesturing}
                   rotationDeg={rotationDeg}
+                  isRotateGesturing={isRotateGesturing}
                   stageWidth={stageWidth}
                   stageHeight={stageHeight}
                   downloadUrl={effectiveDownloadUrl}

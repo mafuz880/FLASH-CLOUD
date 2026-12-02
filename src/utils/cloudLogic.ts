@@ -1628,8 +1628,11 @@ export function classifySupabaseTableProbe(
   const lower = (bodyText || '').toLowerCase();
   const isMissingSchemaText =
     lower.includes('pgrst205') ||
+    lower.includes('pgrst204') ||
     lower.includes('42p01') ||
+    lower.includes('42703') ||
     lower.includes('could not find the table') ||
+    lower.includes('could not find the') ||
     lower.includes('schema cache') ||
     lower.includes('does not exist');
 
@@ -3041,6 +3044,71 @@ export function shouldIgnoreSwipeStartTarget(info: {
   const tag = (info.tagName || '').toUpperCase();
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION';
 }
+
+export const USER_DELETED_MIGRATION_SQL = `-- Run once in Supabase SQL Editor to enable User-Purged Trash recovery
+alter table public.files add column if not exists user_deleted boolean not null default false;
+alter table public.files add column if not exists user_deleted_at text not null default '';
+create index if not exists idx_files_user_deleted on public.files(owner_id, user_deleted);
+
+drop policy if exists "files_select" on public.files;
+create policy "files_select" on public.files
+for select to authenticated
+using ((auth.uid() = owner_id and coalesce(user_deleted, false) = false) or public.is_developer_admin());
+
+drop policy if exists "files_update" on public.files;
+create policy "files_update" on public.files
+for update to authenticated
+using ((auth.uid() = owner_id and not public.is_caller_banned() and coalesce(user_deleted, false) = false) or public.is_developer_admin())
+with check ((auth.uid() = owner_id and not public.is_caller_banned()) or public.is_developer_admin());
+
+drop policy if exists "files_delete" on public.files;
+create policy "files_delete" on public.files
+for delete to authenticated
+using (public.is_developer_admin());
+
+notify pgrst, 'reload schema';`;
+
+export function isMissingUserDeletedSchemaError(error: unknown): boolean {
+  if (!error) return false;
+  let code = '';
+  let combined = '';
+  if (error instanceof Error) {
+    combined = error.message;
+  } else if (typeof error === 'object') {
+    const obj = error as Record<string, unknown>;
+    code = String(obj.code || '');
+    combined = [obj.message, obj.details, obj.hint]
+      .filter((v) => typeof v === 'string' && v.trim())
+      .join(' ');
+  } else {
+    combined = String(error);
+  }
+  const lower = combined.toLowerCase();
+  const upperCode = code.toUpperCase();
+  const mentionsUserDeleted = lower.includes('user_deleted');
+  if (upperCode === 'PGRST204' && (mentionsUserDeleted || lower.includes("'files'"))) {
+    return true;
+  }
+  if (upperCode === '42703' && mentionsUserDeleted) {
+    return true;
+  }
+  return (
+    mentionsUserDeleted &&
+    (lower.includes('schema cache') ||
+      lower.includes('could not find') ||
+      lower.includes('does not exist') ||
+      lower.includes('column') ||
+      lower.includes('pgrst204'))
+  );
+}
+
+export function isSchemaOrRlsErrorMessage(message?: string | null): boolean {
+  if (!message) return false;
+  return /row-level security|\bsql\b|rls|schema cache|schema|setup guide|user_deleted|database tables or columns/i.test(
+    message
+  );
+}
+
 
 
 

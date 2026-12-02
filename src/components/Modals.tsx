@@ -37,6 +37,7 @@ import {
   MAX_BATCH_UPLOAD_FILES,
   MAX_UPLOAD_FILE_BYTES,
   SCHEMA_LIMITS,
+  USER_DELETED_MIGRATION_SQL,
   buildGalleryThumbnailUrl,
   buildStorageUrl,
   clampPanOffset,
@@ -48,6 +49,7 @@ import {
   computeTwoFingerRotationStep,
   formatFileSize,
   formatShortDate,
+  isSchemaOrRlsErrorMessage,
   mergeUploadQueueFiles,
   resolveCarouselPagerSlots,
   resolveTargetSlideDirection,
@@ -107,6 +109,7 @@ export function UploadModal({
   const [uploading, setUploading] = useState(false);
   const [progressMap, setProgressMap] = useState<Record<number, number>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [sqlCopied, setSqlCopied] = useState(false);
   const [showInlineFolder, setShowInlineFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
@@ -162,6 +165,7 @@ export function UploadModal({
       setSelectedFiles([]);
       setProgressMap({});
       setErrorMsg(null);
+      setSqlCopied(false);
       completedRef.current.clear();
       return;
     }
@@ -577,22 +581,42 @@ export function UploadModal({
         <div className="px-5 sm:px-6 py-4 border-t border-[#EFEAFF] bg-[#FAF8FF] shrink-0 space-y-3">
           {errorMsg && (
             <div
-              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 space-y-2"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 space-y-2"
               role="alert"
             >
               <p className="leading-relaxed [overflow-wrap:anywhere]">{errorMsg}</p>
-              {onOpenSetupGuide &&
-                /row-level security|sql editor|rls/i.test(errorMsg) && (
+              {isSchemaOrRlsErrorMessage(errorMsg) && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    data-testid="upload-open-setup-guide-button"
-                    onClick={onOpenSetupGuide}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                    data-testid="upload-copy-migration-sql"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(USER_DELETED_MIGRATION_SQL);
+                        setSqlCopied(true);
+                        window.setTimeout(() => setSqlCopied(false), 1800);
+                      } catch {
+                        // Clipboard blocked in restricted iframe
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-100/60 text-red-800 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
                   >
-                    <Database className="w-3.5 h-3.5" />
-                    <span>{t.setupGuideButton}</span>
+                    {sqlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{sqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
                   </button>
-                )}
+                  {onOpenSetupGuide && (
+                    <button
+                      type="button"
+                      data-testid="upload-open-setup-guide-button"
+                      onClick={onOpenSetupGuide}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>{t.setupGuideButton}</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -2411,6 +2435,7 @@ interface ConfirmModalProps {
   confirmLabel: string;
   onClose: () => void;
   onConfirm: () => Promise<void>;
+  onOpenSetupGuide?: () => void;
 }
 
 export function ConfirmModal({
@@ -2420,14 +2445,17 @@ export function ConfirmModal({
   confirmLabel,
   onClose,
   onConfirm,
+  onOpenSetupGuide,
 }: ConfirmModalProps) {
   const { lang, t } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [sqlCopied, setSqlCopied] = useState(false);
 
   React.useEffect(() => {
     if (open) {
       setErrorMsg(null);
+      setSqlCopied(false);
     }
   }, [open, title]);
 
@@ -2457,12 +2485,47 @@ export function ConfirmModal({
         </h2>
         <p className="text-xs text-slate-600 leading-relaxed [overflow-wrap:anywhere]">{message}</p>
         {errorMsg && (
-          <p
-            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 leading-relaxed"
+          <div
+            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 leading-relaxed space-y-2"
             role="alert"
           >
-            {errorMsg}
-          </p>
+            <p className="[overflow-wrap:anywhere]">{errorMsg}</p>
+            {isSchemaOrRlsErrorMessage(errorMsg) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="confirm-copy-migration-sql"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(USER_DELETED_MIGRATION_SQL);
+                      setSqlCopied(true);
+                      window.setTimeout(() => setSqlCopied(false), 1800);
+                    } catch {
+                      // Clipboard blocked in restricted iframe
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-100/60 text-red-800 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                >
+                  {sqlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{sqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
+                </button>
+                {onOpenSetupGuide && (
+                  <button
+                    type="button"
+                    data-testid="confirm-open-setup-guide-button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSetupGuide();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    <span>{t.setupGuideButton}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         )}
         <div className="flex items-center justify-end gap-2">
           <button

@@ -18,6 +18,7 @@ import {
   computeUploadChunks,
   formatSupabaseAuthError,
   hashUsernameKey,
+  isMissingUserDeletedSchemaError,
   normalizeTelegramUploadCapabilities,
   parseJsonApiResponse,
   resolveTelegramUploadPlan,
@@ -121,6 +122,12 @@ function notifyLocalRefresh(topic: RefreshTopic): void {
   }
 }
 
+let filesUserDeletedColumnSupported: boolean | null = null;
+
+export function syncFilesUserDeletedColumnSupport(supported: boolean | null): void {
+  filesUserDeletedColumnSupported = supported;
+}
+
 function formatCloudWriteError(
   err: { code?: string; message?: string },
   fallback: string
@@ -130,9 +137,12 @@ function formatCloudWriteError(
   if (
     err.code === '42501' ||
     err.code === '42703' ||
+    err.code === 'PGRST204' ||
     lower.includes('row-level security') ||
     lower.includes('violates row-level security policy') ||
     lower.includes('permission denied for table') ||
+    lower.includes('schema cache') ||
+    lower.includes('could not find the') ||
     lower.includes('does not exist')
   ) {
     const formatted = formatSupabaseAuthError(err);
@@ -1234,7 +1244,7 @@ export async function saveUploadedFileMetadata(
   const storageKey = clampString(uploaded.storageKey, SCHEMA_LIMITS.STORAGE_KEY_MAX);
   const nowIso = new Date().toISOString();
 
-  const { error } = await client.from('files').insert({
+  const baseInsertRow = {
     id: fileId,
     owner_id: activeUid,
     name: cleanName,
@@ -1246,16 +1256,35 @@ export async function saveUploadedFileMetadata(
     is_favorite: false,
     is_trashed: false,
     trashed_at: '',
-    user_deleted: false,
-    user_deleted_at: '',
     is_locked: Boolean(isLocked),
     created_at: nowIso,
     updated_at: nowIso,
-  });
+  };
 
-  if (error) {
-    throw formatCloudWriteError(error, 'Could not save file record.');
+  if (filesUserDeletedColumnSupported === false) {
+    const { error } = await client.from('files').insert(baseInsertRow);
+    if (error) {
+      throw formatCloudWriteError(error, 'Could not save file record.');
+    }
+  } else {
+    const { error } = await client.from('files').insert({
+      ...baseInsertRow,
+      user_deleted: false,
+      user_deleted_at: '',
+    });
+    if (!error) {
+      filesUserDeletedColumnSupported = true;
+    } else if (isMissingUserDeletedSchemaError(error)) {
+      filesUserDeletedColumnSupported = false;
+      const { error: fallbackErr } = await client.from('files').insert(baseInsertRow);
+      if (fallbackErr) {
+        throw formatCloudWriteError(fallbackErr, 'Could not save file record.');
+      }
+    } else {
+      throw formatCloudWriteError(error, 'Could not save file record.');
+    }
   }
+
   notifyLocalRefresh('files');
   return fileId;
 }
@@ -1357,6 +1386,43 @@ function isTelegramManagedKey(storageKey: string): boolean {
   return storageKey.startsWith('tg--') || storageKey.startsWith('tgm--');
 }
 
+async function cleanupStoredFilePayloads(
+  client: ReturnType<typeof requireSupabaseClient>,
+  filesToClean: readonly CloudFile[]
+): Promise<void> {
+  const supabasePaths: string[] = [];
+  const telegramTargets: Array<{ ownerId: string; storageKey: string }> = [];
+
+  for (const file of filesToClean) {
+    if (!file.storageKey || !file.ownerId) continue;
+    if (isTelegramManagedKey(file.storageKey)) {
+      telegramTargets.push({ ownerId: file.ownerId, storageKey: file.storageKey });
+    } else {
+      const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
+      signedUrlCache.delete(objectPath);
+      supabasePaths.push(objectPath);
+    }
+  }
+
+  if (supabasePaths.length > 0) {
+    await client.storage
+      .from(getSupabaseStorageBucket())
+      .remove(supabasePaths)
+      .catch(() => {});
+  }
+
+  if (telegramTargets.length > 0) {
+    await Promise.allSettled(
+      telegramTargets.map((item) =>
+        fetch(
+          `/api/storage/${encodeURIComponent(item.ownerId)}/${encodeURIComponent(item.storageKey)}`,
+          { method: 'DELETE' }
+        )
+      )
+    );
+  }
+}
+
 export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<void> {
   const client = requireSupabaseClient();
   await requireAuthenticatedSessionUid();
@@ -1365,20 +1431,38 @@ export async function permanentlyDeleteFileFromCloud(file: CloudFile): Promise<v
   const trashedAt = clampString(file.trashedAt || nowIso, SCHEMA_LIMITS.TRASHED_AT_MAX);
   const userDeletedAt = clampString(nowIso, SCHEMA_LIMITS.USER_DELETED_AT_MAX);
 
-  // Move user's permanently-deleted file into Admin Trash instead of destroying the storage payload.
-  const { error } = await client
-    .from('files')
-    .update({
-      is_favorite: false,
-      is_trashed: true,
-      trashed_at: trashedAt,
-      user_deleted: true,
-      user_deleted_at: userDeletedAt,
-      updated_at: nowIso,
-    })
-    .eq('id', safeId);
-  if (error) {
-    throw formatCloudWriteError(error, 'Could not remove file.');
+  let needsLegacyDelete = filesUserDeletedColumnSupported === false;
+
+  if (!needsLegacyDelete) {
+    // Move user's permanently-deleted file into Admin Trash instead of destroying the storage payload.
+    const { error } = await client
+      .from('files')
+      .update({
+        is_favorite: false,
+        is_trashed: true,
+        trashed_at: trashedAt,
+        user_deleted: true,
+        user_deleted_at: userDeletedAt,
+        updated_at: nowIso,
+      })
+      .eq('id', safeId);
+
+    if (!error) {
+      filesUserDeletedColumnSupported = true;
+    } else if (isMissingUserDeletedSchemaError(error)) {
+      filesUserDeletedColumnSupported = false;
+      needsLegacyDelete = true;
+    } else {
+      throw formatCloudWriteError(error, 'Could not remove file.');
+    }
+  }
+
+  if (needsLegacyDelete) {
+    const { error: deleteErr } = await client.from('files').delete().eq('id', safeId);
+    if (deleteErr) {
+      throw formatCloudWriteError(deleteErr, 'Could not remove file.');
+    }
+    await cleanupStoredFilePayloads(client, [file]);
   }
 
   notifyLocalRefresh('files');
@@ -1404,21 +1488,39 @@ export async function permanentlyDeleteFolderFromCloud(
   const userDeletedAt = clampString(nowIso, SCHEMA_LIMITS.USER_DELETED_AT_MAX);
 
   if (fileIds.length > 0) {
-    // Archive folder files into Admin Trash with unlinked folder_id before deleting the folder rows.
-    const { error: fileArchiveErr } = await client
-      .from('files')
-      .update({
-        is_favorite: false,
-        is_trashed: true,
-        trashed_at: clampString(folder.trashedAt || nowIso, SCHEMA_LIMITS.TRASHED_AT_MAX),
-        user_deleted: true,
-        user_deleted_at: userDeletedAt,
-        folder_id: '',
-        updated_at: nowIso,
-      })
-      .in('id', fileIds);
-    if (fileArchiveErr) {
-      throw formatCloudWriteError(fileArchiveErr, 'Could not archive folder files for Admin Trash.');
+    let needsLegacyDelete = filesUserDeletedColumnSupported === false;
+
+    if (!needsLegacyDelete) {
+      // Archive folder files into Admin Trash with unlinked folder_id before deleting the folder rows.
+      const { error: fileArchiveErr } = await client
+        .from('files')
+        .update({
+          is_favorite: false,
+          is_trashed: true,
+          trashed_at: clampString(folder.trashedAt || nowIso, SCHEMA_LIMITS.TRASHED_AT_MAX),
+          user_deleted: true,
+          user_deleted_at: userDeletedAt,
+          folder_id: '',
+          updated_at: nowIso,
+        })
+        .in('id', fileIds);
+
+      if (!fileArchiveErr) {
+        filesUserDeletedColumnSupported = true;
+      } else if (isMissingUserDeletedSchemaError(fileArchiveErr)) {
+        filesUserDeletedColumnSupported = false;
+        needsLegacyDelete = true;
+      } else {
+        throw formatCloudWriteError(fileArchiveErr, 'Could not archive folder files for Admin Trash.');
+      }
+    }
+
+    if (needsLegacyDelete) {
+      const { error: fileDelErr } = await client.from('files').delete().in('id', fileIds);
+      if (fileDelErr) {
+        throw formatCloudWriteError(fileDelErr, 'Could not delete folder files.');
+      }
+      await cleanupStoredFilePayloads(client, childFiles);
     }
   }
 
@@ -1724,37 +1826,7 @@ export async function adminDeleteFilesInCloud(filesToDelete: readonly CloudFile[
     throw formatCloudWriteError(error, 'Could not delete selected files.');
   }
 
-  const supabasePaths: string[] = [];
-  const telegramTargets: Array<{ ownerId: string; storageKey: string }> = [];
-
-  for (const file of filesToDelete) {
-    if (!file.storageKey || !file.ownerId) continue;
-    if (isTelegramManagedKey(file.storageKey)) {
-      telegramTargets.push({ ownerId: file.ownerId, storageKey: file.storageKey });
-    } else {
-      const objectPath = buildSupabaseObjectPath(file.ownerId, file.storageKey);
-      signedUrlCache.delete(objectPath);
-      supabasePaths.push(objectPath);
-    }
-  }
-
-  if (supabasePaths.length > 0) {
-    await client.storage
-      .from(getSupabaseStorageBucket())
-      .remove(supabasePaths)
-      .catch(() => {});
-  }
-
-  if (telegramTargets.length > 0) {
-    await Promise.allSettled(
-      telegramTargets.map((item) =>
-        fetch(
-          `/api/storage/${encodeURIComponent(item.ownerId)}/${encodeURIComponent(item.storageKey)}`,
-          { method: 'DELETE' }
-        )
-      )
-    );
-  }
+  await cleanupStoredFilePayloads(client, filesToDelete);
 
   notifyLocalRefresh('files');
 }
@@ -1829,20 +1901,45 @@ export async function adminRestoreFilesInCloud(
       nextFolderId = await ensureRestoredFolderForOwner(file.ownerId);
     }
 
-    const { error } = await client
-      .from('files')
-      .update({
-        is_trashed: false,
-        trashed_at: '',
-        user_deleted: false,
-        user_deleted_at: '',
-        folder_id: nextFolderId,
-        updated_at: nowIso,
-      })
-      .eq('id', sanitizeId(file.id));
+    const baseRestoreUpdate = {
+      is_trashed: false,
+      trashed_at: '',
+      folder_id: nextFolderId,
+      updated_at: nowIso,
+    };
+    const fileSafeId = sanitizeId(file.id);
 
-    if (error) {
-      throw formatCloudWriteError(error, 'Could not restore selected files.');
+    if (filesUserDeletedColumnSupported === false) {
+      const { error } = await client
+        .from('files')
+        .update(baseRestoreUpdate)
+        .eq('id', fileSafeId);
+      if (error) {
+        throw formatCloudWriteError(error, 'Could not restore selected files.');
+      }
+    } else {
+      const { error } = await client
+        .from('files')
+        .update({
+          ...baseRestoreUpdate,
+          user_deleted: false,
+          user_deleted_at: '',
+        })
+        .eq('id', fileSafeId);
+      if (!error) {
+        filesUserDeletedColumnSupported = true;
+      } else if (isMissingUserDeletedSchemaError(error)) {
+        filesUserDeletedColumnSupported = false;
+        const { error: fallbackErr } = await client
+          .from('files')
+          .update(baseRestoreUpdate)
+          .eq('id', fileSafeId);
+        if (fallbackErr) {
+          throw formatCloudWriteError(fallbackErr, 'Could not restore selected files.');
+        }
+      } else {
+        throw formatCloudWriteError(error, 'Could not restore selected files.');
+      }
     }
   }
 

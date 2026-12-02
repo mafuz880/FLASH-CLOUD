@@ -80,6 +80,7 @@ import {
   subscribeFiles,
   subscribeFolders,
   subscribeUserProfile,
+  syncFilesUserDeletedColumnSupport,
   toggleFavoriteInCloud,
   uploadBinaryFile,
   upsertUserProfile,
@@ -674,6 +675,24 @@ export default function App() {
   const [setupGuideOpen, setSetupGuideOpen] = useState(false);
   const [externalOAuthUrl, setExternalOAuthUrl] = useState<string | null>(null);
 
+  const applySupabaseHealthReport = useCallback((report: LiveSupabaseHealthReport) => {
+    setSupabaseHealth(report);
+    setSupabaseStatus(report.config);
+    syncFilesUserDeletedColumnSupport(
+      report.userDeletedColumnStatus === 'ready'
+        ? true
+        : report.userDeletedColumnStatus === 'missing'
+        ? false
+        : null
+    );
+  }, []);
+
+  const recheckSupabaseHealth = useCallback(async () => {
+    const report = await runLiveSupabaseHealthCheck();
+    applySupabaseHealthReport(report);
+    return report;
+  }, [applySupabaseHealthReport]);
+
   // Keep pending login inputs across OAuth redirect
   const pendingCredentialsRef = useRef<{
     mode: 'login' | 'signup';
@@ -792,7 +811,7 @@ export default function App() {
 
       void runLiveSupabaseHealthCheck().then((report) => {
         if (!cancelled) {
-          setSupabaseHealth(report);
+          applySupabaseHealthReport(report);
         }
       });
 
@@ -2285,10 +2304,7 @@ export default function App() {
           onClose={() => setSetupGuideOpen(false)}
           supabaseStatus={supabaseStatus}
           initialHealthReport={supabaseHealth}
-          onHealthUpdate={(next) => {
-            setSupabaseHealth(next);
-            setSupabaseStatus(next.config);
-          }}
+          onHealthUpdate={applySupabaseHealthReport}
         />
         <HelplineModal
           open={helplineOpen}
@@ -2359,6 +2375,10 @@ export default function App() {
           onDeleteFiles={handleAdminDeleteFiles}
           onRestoreFiles={handleAdminRestoreFiles}
           onPreviewFile={(file) => setPreviewFile(file)}
+          isLiveDatabase={!autostartActive}
+          supabaseHealth={supabaseHealth}
+          onRecheckDatabaseSchema={recheckSupabaseHealth}
+          onOpenSetupGuide={() => setSetupGuideOpen(true)}
           onExit={() => {
             setPreviewFile(null);
             setDeveloperPortalOpen(false);
@@ -2372,6 +2392,13 @@ export default function App() {
           onSelectFile={(nextFile) => setPreviewFile(nextFile)}
           onToggleFavorite={() => {}}
           onMoveToTrash={() => {}}
+        />
+        <SupabaseSetupModal
+          open={setupGuideOpen}
+          onClose={() => setSetupGuideOpen(false)}
+          supabaseStatus={supabaseStatus}
+          initialHealthReport={supabaseHealth}
+          onHealthUpdate={applySupabaseHealthReport}
         />
       </>
     );
@@ -3422,6 +3449,7 @@ export default function App() {
         message={confirmState?.message || ''}
         confirmLabel={confirmState?.confirmLabel || t.delete}
         onClose={() => setConfirmState(null)}
+        onOpenSetupGuide={() => setSetupGuideOpen(true)}
         onConfirm={async () => {
           if (confirmState) {
             await confirmState.onConfirm();
@@ -3442,10 +3470,7 @@ export default function App() {
         onClose={() => setSetupGuideOpen(false)}
         supabaseStatus={supabaseStatus}
         initialHealthReport={supabaseHealth}
-        onHealthUpdate={(next) => {
-          setSupabaseHealth(next);
-          setSupabaseStatus(next.config);
-        }}
+        onHealthUpdate={applySupabaseHealthReport}
       />
     </div>
   );

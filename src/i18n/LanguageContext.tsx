@@ -458,6 +458,12 @@ interface Translations {
   adminEventUserPurged: string;
   adminInspectUserPurgedNotice: string;
   adminDrawerPurgedLabel: string;
+  adminSchemaBannerTitle: string;
+  adminSchemaBannerDesc: string;
+  copyMigrationSqlBtn: string;
+  openSqlEditorBtn: string;
+  recheckSchemaBtn: string;
+  checkingSchemaBtn: string;
 }
 
 const EN: Translations = {
@@ -905,6 +911,13 @@ const EN: Translations = {
   adminEventUserPurged: 'purged from Trash',
   adminInspectUserPurgedNotice: 'Includes files the user deleted from Trash — only Admin can permanently erase them',
   adminDrawerPurgedLabel: 'User-Purged',
+  adminSchemaBannerTitle: 'Database SQL update available (Admin Trash recovery)',
+  adminSchemaBannerDesc:
+    'Your live Supabase files table does not have the new user_deleted column yet. File uploads continue automatically via fallback, and running the update SQL enables User-Purged Trash recovery.',
+  copyMigrationSqlBtn: 'Copy Update SQL',
+  openSqlEditorBtn: 'Open SQL Editor',
+  recheckSchemaBtn: 'Recheck',
+  checkingSchemaBtn: 'Checking...',
 };
 
 const BN: Translations = {
@@ -1352,6 +1365,13 @@ const BN: Translations = {
   adminEventUserPurged: 'ট্র্যাশ থেকে স্থায়ীভাবে ডিলিট করেছেন',
   adminInspectUserPurgedNotice: 'এখানে ইউজারের ট্র্যাশ থেকে ডিলিট করা ফাইলও রয়েছে — শুধু অ্যাডমিন স্থায়ীভাবে মুছতে পারবেন',
   adminDrawerPurgedLabel: 'ইউজার ডিলিটেড',
+  adminSchemaBannerTitle: 'ডাটাবেস SQL আপডেট প্রয়োজন (Admin Trash রিকভারির জন্য)',
+  adminSchemaBannerDesc:
+    'আপনার লাইভ Supabase files টেবিলে এখনো নতুন user_deleted কলামটি যোগ করা হয়নি। ফাইল আপলোড অটো-ফলব্যাকে চলবে, তবে Admin Trash রিকভারি চালু করতে একবার আপডেট SQL রান করুন।',
+  copyMigrationSqlBtn: 'আপডেট SQL কপি',
+  openSqlEditorBtn: 'SQL এডিটর খুলুন',
+  recheckSchemaBtn: 'আবার চেক করুন',
+  checkingSchemaBtn: 'চেক হচ্ছে...',
 };
 
 const DICTIONARY: Record<AppLanguage, Translations> = {

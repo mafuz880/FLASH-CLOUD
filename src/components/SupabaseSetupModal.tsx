@@ -18,6 +18,7 @@ import {
   runLiveSupabaseHealthCheck,
 } from '../lib/supabase';
 import {
+  USER_DELETED_MIGRATION_SQL,
   buildSupabaseDashboardLinks,
   resolveCanonicalOAuthRedirect,
   type SupabaseClientConfigShape,
@@ -210,6 +211,33 @@ export function SupabaseSetupModal({
                   )}
                 </div>
               ))}
+
+              {health && (
+                <div
+                  data-testid="setup-user-deleted-column-row"
+                  className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                >
+                  <span className="font-mono text-[#1E1B4B]">public.files (user_deleted column)</span>
+                  {checking ? (
+                    <span className="text-slate-400">Checking...</span>
+                  ) : health.userDeletedColumnStatus === 'ready' ? (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Column Ready</span>
+                    </span>
+                  ) : health.userDeletedColumnStatus === 'missing' ? (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      <span>Update SQL Needed</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      <span>Awaiting Keys / Network</span>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </section>
 
@@ -225,7 +253,25 @@ export function SupabaseSetupModal({
                   click <strong>Run</strong> (bottom-right). Then click <strong>Check Live Setup</strong> above.
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="copy-migration-sql-button"
+                  onClick={() => void copyValue('migration-sql', USER_DELETED_MIGRATION_SQL)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  {copiedId === 'migration-sql' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{t.copied}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{t.copyMigrationSqlBtn}</span>
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   data-testid="copy-supabase-sql-button"
@@ -471,8 +517,10 @@ export function SupabaseSetupModal({
           <div className="flex items-center gap-2 text-slate-500">
             <ShieldCheck className="w-4 h-4 text-[#5423B8] shrink-0" />
             <span>
-              {health?.allTablesReady
-                ? 'Database tables verified and ready for Gmail Sign-In.'
+              {health?.schemaUpToDate
+                ? 'Database tables & columns verified and ready.'
+                : health?.allTablesReady
+                ? 'Core tables exist — run Update SQL to enable User-Purged Admin Trash.'
                 : 'Run the SQL script once, then test Sign-In with Gmail.'}
             </span>
           </div>

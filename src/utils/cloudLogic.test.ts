@@ -9,6 +9,7 @@ import {
   TELEGRAM_LARGE_PART_BYTES,
   UPLOAD_CHUNK_SIZE_BYTES,
   MOBILE_SWIPE_DRAWER_WIDTH_PX,
+  USER_DELETED_MIGRATION_SQL,
   applyAdminRestoreToFilesState,
   applyUserPurgeToFilesState,
   buildAdminActivityFeed,
@@ -19,6 +20,7 @@ import {
   categorizeFile,
   clampPanOffset,
   clampZoomScale,
+  classifySupabaseTableProbe,
   collectFolderSubtree,
   computeFocalZoomState,
   computeFolderStats,
@@ -39,6 +41,8 @@ import {
   formatShortDate,
   hashUsernameKey,
   isFlashCloudVercelPreviewOrigin,
+  isMissingUserDeletedSchemaError,
+  isSchemaOrRlsErrorMessage,
   normalizeAngleDeltaDeg,
   normalizeTelegramUploadCapabilities,
   normalizeUsername,
@@ -2095,6 +2099,82 @@ test('mobile swipe drawer helpers lock axes, clamp live drag offsets, resolve re
   assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'ARTICLE' }), false);
   assert.equal(shouldIgnoreSwipeStartTarget({ tagName: 'MAIN' }), false);
 });
+
+test('Supabase files.user_deleted schema-cache error detectors and migration SQL classify outdated schemas cleanly', () => {
+  // 1. Live column probe classifications
+  assert.equal(classifySupabaseTableProbe(200, '[]'), 'ready');
+  assert.equal(classifySupabaseTableProbe(401, '{"message":"JWT expired"}'), 'ready');
+  assert.equal(
+    classifySupabaseTableProbe(
+      400,
+      '{"code":"PGRST204","message":"Could not find the \'user_deleted\' column of \'files\' in the schema cache"}'
+    ),
+    'missing'
+  );
+  assert.equal(
+    classifySupabaseTableProbe(
+      400,
+      '{"code":"42703","message":"column files.user_deleted does not exist"}'
+    ),
+    'missing'
+  );
+  assert.equal(classifySupabaseTableProbe(503, 'Service Unavailable'), 'error');
+
+  // 2. Missing column error matcher for automatic upload/delete/restore fallback
+  assert.equal(
+    isMissingUserDeletedSchemaError({
+      code: 'PGRST204',
+      message: "Could not find the 'user_deleted' column of 'files' in the schema cache",
+    }),
+    true
+  );
+  assert.equal(
+    isMissingUserDeletedSchemaError({
+      code: '42703',
+      message: 'column "user_deleted_at" of relation "files" does not exist',
+    }),
+    true
+  );
+  assert.equal(
+    isMissingUserDeletedSchemaError(
+      new Error("Could not find the 'user_deleted' column of 'files' in the schema cache")
+    ),
+    true
+  );
+
+  // Unrelated RLS, network, or other errors must NOT falsely trigger user_deleted fallback
+  assert.equal(
+    isMissingUserDeletedSchemaError({
+      code: '42501',
+      message: 'new row violates row-level security policy for table "files"',
+    }),
+    false
+  );
+  assert.equal(isMissingUserDeletedSchemaError(new Error('Failed to fetch')), false);
+  assert.equal(isMissingUserDeletedSchemaError(null), false);
+
+  // 3. UI error helper detector highlights SQL migration/setup actions appropriately
+  assert.equal(
+    isSchemaOrRlsErrorMessage("Could not find the 'user_deleted' column of 'files' in the schema cache"),
+    true
+  );
+  assert.equal(
+    isSchemaOrRlsErrorMessage('Your Supabase database tables or columns need a quick SQL update.'),
+    true
+  );
+  assert.equal(
+    isSchemaOrRlsErrorMessage('Supabase blocked the operation due to RLS policies'),
+    true
+  );
+  assert.equal(isSchemaOrRlsErrorMessage('Network timeout'), false);
+
+  // 4. Migration SQL contains idempotent alters, updated RLS, and schema cache reload
+  assert.match(USER_DELETED_MIGRATION_SQL, /alter table public\.files add column if not exists user_deleted/i);
+  assert.match(USER_DELETED_MIGRATION_SQL, /alter table public\.files add column if not exists user_deleted_at/i);
+  assert.match(USER_DELETED_MIGRATION_SQL, /create policy "files_select"/i);
+  assert.match(USER_DELETED_MIGRATION_SQL, /notify pgrst, 'reload schema';/i);
+});
+
 
 
 

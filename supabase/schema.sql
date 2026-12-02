@@ -355,3 +355,6 @@ exception
     raise notice 'Grant notice: %', sqlerrm;
 end $$;
 
+notify pgrst, 'reload schema';
+
+

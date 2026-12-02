@@ -271,6 +271,8 @@ export interface LiveSupabaseHealthReport {
   config: SupabaseClientConfigShape;
   tables: SupabaseTableCheckResult[];
   allTablesReady: boolean;
+  userDeletedColumnStatus: SupabaseTableProbeStatus;
+  schemaUpToDate: boolean;
   checkedAtMs: number;
 }
 
@@ -284,6 +286,28 @@ const REQUIRED_TABLES: Array<{
   { table: 'files', col: 'id' },
 ];
 
+async function probeSupabaseSelect(
+  config: SupabaseClientConfigShape,
+  table: string,
+  col: string
+): Promise<SupabaseTableProbeStatus> {
+  try {
+    const res = await fetch(`${config.url}/rest/v1/${table}?select=${col}&limit=1`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        apikey: config.anonKey,
+        Authorization: `Bearer ${config.anonKey}`,
+        Accept: 'application/json',
+      },
+    });
+    const text = await res.text().catch(() => '');
+    return classifySupabaseTableProbe(res.status, text);
+  } catch {
+    return 'error';
+  }
+}
+
 export async function runLiveSupabaseHealthCheck(): Promise<LiveSupabaseHealthReport> {
   const config = await ensureSupabaseConfigured();
   if (!config.configured) {
@@ -291,40 +315,29 @@ export async function runLiveSupabaseHealthCheck(): Promise<LiveSupabaseHealthRe
       config,
       tables: REQUIRED_TABLES.map((item) => ({ table: item.table, status: 'error' })),
       allTablesReady: false,
+      userDeletedColumnStatus: 'error',
+      schemaUpToDate: false,
       checkedAtMs: Date.now(),
     };
   }
 
-  const tables = await Promise.all(
-    REQUIRED_TABLES.map(async ({ table, col }): Promise<SupabaseTableCheckResult> => {
-      try {
-        const res = await fetch(`${config.url}/rest/v1/${table}?select=${col}&limit=1`, {
-          method: 'GET',
-          cache: 'no-store',
-          headers: {
-            apikey: config.anonKey,
-            Authorization: `Bearer ${config.anonKey}`,
-            Accept: 'application/json',
-          },
-        });
-        const text = await res.text().catch(() => '');
-        return {
-          table,
-          status: classifySupabaseTableProbe(res.status, text),
-        };
-      } catch {
-        return {
-          table,
-          status: 'error',
-        };
-      }
-    })
-  );
+  const [tables, userDeletedColumnStatus] = await Promise.all([
+    Promise.all(
+      REQUIRED_TABLES.map(async ({ table, col }): Promise<SupabaseTableCheckResult> => ({
+        table,
+        status: await probeSupabaseSelect(config, table, col),
+      }))
+    ),
+    probeSupabaseSelect(config, 'files', 'user_deleted'),
+  ]);
 
+  const allTablesReady = tables.every((t) => t.status === 'ready');
   return {
     config,
     tables,
-    allTablesReady: tables.every((t) => t.status === 'ready'),
+    allTablesReady,
+    userDeletedColumnStatus,
+    schemaUpToDate: allTablesReady && userDeletedColumnStatus === 'ready',
     checkedAtMs: Date.now(),
   };
 }

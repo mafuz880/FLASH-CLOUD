@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Command,
   Copy,
+  Database,
   Download,
   ExternalLink,
   Eye,
@@ -25,6 +26,7 @@ import {
   Moon,
   Music,
   Phone,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -47,10 +49,12 @@ import type {
   UserProfile,
 } from '../types/cloud';
 import {
+  USER_DELETED_MIGRATION_SQL,
   buildAdminActivityFeed,
   buildAdminUsersCsv,
   buildGalleryThumbnailUrl,
   buildStorageUrl,
+  buildSupabaseDashboardLinks,
   buildTrashCleanupSummary,
   computeAdminUserSummaries,
   computePlatformStorageBreakdown,
@@ -61,9 +65,11 @@ import {
   formatShortDate,
   isAdminTrashFile,
   isDeveloperAdminEmail,
+  isSchemaOrRlsErrorMessage,
   isUserPurgedFile,
   type AdminActivityKind,
 } from '../utils/cloudLogic';
+import type { LiveSupabaseHealthReport } from '../lib/supabase';
 import { FlashCloudLogoIcon } from './BrandMark';
 import { InspectUserWorkspace } from './InspectUserWorkspace';
 
@@ -89,6 +95,10 @@ interface DeveloperPortalProps {
   onRestoreFiles?: (targetFiles: CloudFile[]) => Promise<void>;
   onPreviewFile: (file: CloudFile) => void;
   onExit: () => void;
+  isLiveDatabase?: boolean;
+  supabaseHealth?: LiveSupabaseHealthReport | null;
+  onRecheckDatabaseSchema?: () => Promise<LiveSupabaseHealthReport>;
+  onOpenSetupGuide?: () => void;
 }
 
 function readStoredAdminTheme(): AdminTheme {
@@ -307,11 +317,18 @@ export function DeveloperPortal({
   onRestoreFiles,
   onPreviewFile,
   onExit,
+  isLiveDatabase = false,
+  supabaseHealth = null,
+  onRecheckDatabaseSchema,
+  onOpenSetupGuide,
 }: DeveloperPortalProps) {
   const { lang, setLang, t } = useLanguage();
   const [theme, setTheme] = useState<AdminTheme>(readStoredAdminTheme);
   const [activeTab, setActiveTab] = useState<ConsoleTab>('users');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [migrationSqlCopied, setMigrationSqlCopied] = useState(false);
+  const [recheckingSchema, setRecheckingSchema] = useState(false);
+  const autoCheckedSchemaRef = useRef(false);
 
   // Directory filters & multi-select
   const [searchQuery, setSearchQuery] = useState('');
@@ -370,6 +387,42 @@ export function DeveloperPortal({
       // Ignore storage errors
     }
   }, [theme]);
+
+  useEffect(() => {
+    if (!isLiveDatabase || !onRecheckDatabaseSchema || autoCheckedSchemaRef.current) return;
+    if (!supabaseHealth || supabaseHealth.userDeletedColumnStatus !== 'ready') {
+      autoCheckedSchemaRef.current = true;
+      void onRecheckDatabaseSchema();
+    }
+  }, [isLiveDatabase, onRecheckDatabaseSchema, supabaseHealth]);
+
+  const handleCopyMigrationSql = async () => {
+    try {
+      await navigator.clipboard.writeText(USER_DELETED_MIGRATION_SQL);
+      setMigrationSqlCopied(true);
+      window.setTimeout(() => setMigrationSqlCopied(false), 2000);
+    } catch {
+      // Clipboard blocked inside restricted iframe
+    }
+  };
+
+  const handleRecheckSchema = async () => {
+    if (!onRecheckDatabaseSchema || recheckingSchema) return;
+    setRecheckingSchema(true);
+    try {
+      await onRecheckDatabaseSchema();
+    } finally {
+      setRecheckingSchema(false);
+    }
+  };
+
+  const showSchemaUpgradeBanner =
+    isLiveDatabase &&
+    Boolean(supabaseHealth?.config.configured) &&
+    supabaseHealth?.userDeletedColumnStatus === 'missing';
+  const sqlEditorUrl = buildSupabaseDashboardLinks(
+    supabaseHealth?.config.url || ''
+  ).sqlEditorUrl;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1143,12 +1196,34 @@ export function DeveloperPortal({
             </div>
 
             {deleteActionError && (
-              <p
+              <div
                 role="alert"
-                className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200"
+                className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200 space-y-2"
               >
-                {deleteActionError}
-              </p>
+                <p>{deleteActionError}</p>
+                {isSchemaOrRlsErrorMessage(deleteActionError) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMigrationSql()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-red-300 dark:border-red-500/40 bg-white dark:bg-[#151A26] text-[11px] font-semibold text-red-800 dark:text-red-200 cursor-pointer whitespace-nowrap"
+                    >
+                      {migrationSqlCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{migrationSqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
+                    </button>
+                    {onOpenSetupGuide && (
+                      <button
+                        type="button"
+                        onClick={onOpenSetupGuide}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-700 hover:bg-violet-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <Database className="w-3 h-3" />
+                        <span>{t.setupGuideButton}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -1205,12 +1280,34 @@ export function DeveloperPortal({
             </div>
 
             {restoreActionError && (
-              <p
+              <div
                 role="alert"
-                className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200"
+                className="rounded-lg border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-200 space-y-2"
               >
-                {restoreActionError}
-              </p>
+                <p>{restoreActionError}</p>
+                {isSchemaOrRlsErrorMessage(restoreActionError) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMigrationSql()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-red-300 dark:border-red-500/40 bg-white dark:bg-[#151A26] text-[11px] font-semibold text-red-800 dark:text-red-200 cursor-pointer whitespace-nowrap"
+                    >
+                      {migrationSqlCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{migrationSqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
+                    </button>
+                    {onOpenSetupGuide && (
+                      <button
+                        type="button"
+                        onClick={onOpenSetupGuide}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-700 hover:bg-violet-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <Database className="w-3 h-3" />
+                        <span>{t.setupGuideButton}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -1564,14 +1661,102 @@ export function DeveloperPortal({
 
         {/* Main Viewport */}
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          {showSchemaUpgradeBanner && (
+            <section
+              data-testid="admin-schema-migration-banner"
+              aria-label={t.adminSchemaBannerTitle}
+              className="rounded-xl border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-950/30 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <Database
+                  className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 space-y-1">
+                  <h2 className="text-xs sm:text-[13px] font-bold text-amber-950 dark:text-amber-100">
+                    {t.adminSchemaBannerTitle}
+                  </h2>
+                  <p className="text-xs text-amber-900 dark:text-amber-200/90 leading-relaxed">
+                    {t.adminSchemaBannerDesc}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="admin-copy-migration-sql"
+                  onClick={() => void handleCopyMigrationSql()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-white dark:bg-[#131823] hover:bg-amber-100/70 dark:hover:bg-[#1A2130] text-amber-950 dark:text-amber-100 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                >
+                  {migrationSqlCopied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{migrationSqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
+                </button>
+                <a
+                  href={sqlEditorUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="admin-open-sql-editor"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>{t.openSqlEditorBtn}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                {onRecheckDatabaseSchema && (
+                  <button
+                    type="button"
+                    data-testid="admin-recheck-schema"
+                    disabled={recheckingSchema}
+                    onClick={() => void handleRecheckSchema()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-transparent hover:bg-amber-100/60 dark:hover:bg-amber-500/15 text-amber-950 dark:text-amber-100 text-xs font-semibold cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${recheckingSchema ? 'animate-spin' : ''}`} />
+                    <span>{recheckingSchema ? t.checkingSchemaBtn : t.recheckSchemaBtn}</span>
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
           {errorMsg && (
             <div
               role="alert"
               className="rounded-xl border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-950/35 px-4 py-3 flex items-start justify-between gap-3 text-xs text-red-800 dark:text-red-200"
             >
-              <div className="flex items-start gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-                <p className="leading-relaxed [overflow-wrap:anywhere]">{errorMsg}</p>
+                <div className="space-y-2 min-w-0">
+                  <p className="leading-relaxed [overflow-wrap:anywhere]">{errorMsg}</p>
+                  {isSchemaOrRlsErrorMessage(errorMsg) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyMigrationSql()}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-red-300 dark:border-red-500/40 bg-white dark:bg-[#131823] text-red-800 dark:text-red-100 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        {migrationSqlCopied ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{migrationSqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
+                      </button>
+                      {onOpenSetupGuide && (
+                        <button
+                          type="button"
+                          onClick={onOpenSetupGuide}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-violet-700 hover:bg-violet-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          <Database className="w-3 h-3" />
+                          <span>{t.setupGuideButton}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
               <button
                 type="button"

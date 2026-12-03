@@ -8,6 +8,7 @@ import {
   BarChart3,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronRight,
   Clock,
   Command,
@@ -45,7 +46,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { LanguageToggle, localizeLockerPinError, useLanguage } from '../i18n/LanguageContext';
+import { formatSelectedCount, LanguageToggle, localizeLockerPinError, useLanguage } from '../i18n/LanguageContext';
 import type {
   AdminConsoleTab,
   AdminUserFilter,
@@ -976,6 +977,8 @@ export function DeveloperPortal({
   const [auditSearch, setAuditSearch] = useState('');
   const [auditScope, setAuditScope] = useState<AuditScopeFilter>('all');
   const [trashSubFilter, setTrashSubFilter] = useState<'all' | 'purged'>('all');
+  const [auditSelectionMode, setAuditSelectionMode] = useState(false);
+  const [auditDownloadBusy, setAuditDownloadBusy] = useState(false);
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(() => new Set());
 
   // Command Palette (Ctrl+K / Cmd+K)
@@ -1359,7 +1362,13 @@ export function DeveloperPortal({
     });
   };
 
+  const clearAuditFileSelection = useCallback(() => {
+    setAuditSelectionMode(false);
+    setSelectedFileIds(new Set());
+  }, []);
+
   const toggleFileRowSelection = (fileId: string) => {
+    setAuditSelectionMode(true);
     setSelectedFileIds((prev) => {
       const next = new Set(prev);
       if (next.has(fileId)) next.delete(fileId);
@@ -1369,6 +1378,7 @@ export function DeveloperPortal({
   };
 
   const toggleAllAuditedFiles = () => {
+    setAuditSelectionMode(true);
     const visibleIds = auditedFiles.map((f) => f.id);
     const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedFileIds.has(id));
     setSelectedFileIds((prev) => {
@@ -1380,6 +1390,30 @@ export function DeveloperPortal({
       }
       return next;
     });
+  };
+
+  const handleAuditBulkDownload = async () => {
+    if (selectedAuditedFiles.length === 0 || auditDownloadBusy) return;
+    setAuditDownloadBusy(true);
+    try {
+      for (let i = 0; i < selectedAuditedFiles.length; i += 1) {
+        const file = selectedAuditedFiles[i];
+        const url = getFileDownloadUrl(file);
+        if (!url) continue;
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        if (i < selectedAuditedFiles.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+      }
+    } finally {
+      setAuditDownloadBusy(false);
+    }
   };
 
   const handleCopyText = async (key: string, text: string) => {
@@ -2171,6 +2205,22 @@ export function DeveloperPortal({
               ? (file) => {
                   setDeleteActionError(null);
                   setDeleteConfirmTarget({ files: [file], isTrashPurge: false });
+                }
+              : undefined
+          }
+          onBulkRestoreFiles={
+            onRestoreFiles
+              ? (targetFiles) => {
+                  setRestoreActionError(null);
+                  setRestoreConfirmTarget(targetFiles);
+                }
+              : undefined
+          }
+          onBulkDeleteFiles={
+            onDeleteFiles
+              ? (targetFiles) => {
+                  setDeleteActionError(null);
+                  setDeleteConfirmTarget({ files: targetFiles, isTrashPurge: false });
                 }
               : undefined
           }
@@ -3447,57 +3497,90 @@ export function DeveloperPortal({
               </div>
 
               {/* Bulk File Actions Bar */}
-              {(onDeleteFiles || onRestoreFiles) && selectedAuditedFiles.length > 0 && (
-                <div className="rounded-2xl border border-[#DFD5FA] bg-[#F5F1FF] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs font-semibold text-[#1E1B4B] font-mono tabular-nums">
-                    {pluralizeFiles(selectedAuditedFiles.length)} ·{' '}
-                    {formatFileSize(
-                      selectedAuditedFiles.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
-                    )}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {onRestoreFiles && selectedRestorableFiles.length > 0 && (
+              {(auditSelectionMode || selectedAuditedFiles.length > 0) &&
+                auditedFiles.length > 0 && (
+                  <div
+                    data-testid="audit-bulk-action-bar"
+                    className="rounded-2xl border border-[#DFD5FA] bg-[#F5F1FF] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <span
+                        data-testid="audit-bulk-selected-count"
+                        className="text-xs font-bold text-[#1E1B4B] font-mono tabular-nums"
+                      >
+                        {formatSelectedCount(lang, selectedAuditedFiles.length)} ·{' '}
+                        {formatFileSize(
+                          selectedAuditedFiles.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
+                        )}
+                      </span>
                       <button
                         type="button"
-                        data-testid="admin-bulk-restore-files"
-                        onClick={() => {
-                          setRestoreActionError(null);
-                          setRestoreConfirmTarget(selectedRestorableFiles);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                        data-testid="audit-bulk-select-all-btn"
+                        onClick={toggleAllAuditedFiles}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#EFEAFF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>
-                          {t.adminRestoreSelectedBtn} ({selectedRestorableFiles.length})
-                        </span>
+                        <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{allAuditedFilesSelected ? t.deselectAll : t.selectAll}</span>
                       </button>
-                    )}
-                    {onDeleteFiles && (
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setDeleteActionError(null);
-                          setDeleteConfirmTarget({
-                            files: selectedAuditedFiles,
-                            isTrashPurge: false,
-                          });
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                        data-testid="audit-bulk-download-btn"
+                        disabled={selectedAuditedFiles.length === 0 || auditDownloadBusy}
+                        onClick={() => void handleAuditBulkDownload()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                       >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{t.adminDeleteSelectedBtn}</span>
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t.download}</span>
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFileIds(new Set())}
-                      className="px-3.5 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-xs font-semibold text-[#5423B8] cursor-pointer whitespace-nowrap"
-                    >
-                      {t.adminClearSelection}
-                    </button>
+                      {onRestoreFiles && selectedRestorableFiles.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="admin-bulk-restore-files"
+                          disabled={auditDownloadBusy}
+                          onClick={() => {
+                            setRestoreActionError(null);
+                            setRestoreConfirmTarget(selectedRestorableFiles);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            {t.adminRestoreSelectedBtn} ({selectedRestorableFiles.length})
+                          </span>
+                        </button>
+                      )}
+                      {onDeleteFiles && (
+                        <button
+                          type="button"
+                          data-testid="admin-bulk-delete-files"
+                          disabled={selectedAuditedFiles.length === 0 || auditDownloadBusy}
+                          onClick={() => {
+                            setDeleteActionError(null);
+                            setDeleteConfirmTarget({
+                              files: selectedAuditedFiles,
+                              isTrashPurge: false,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t.adminDeleteSelectedBtn}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="audit-bulk-cancel-btn"
+                        onClick={clearAuditFileSelection}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-xs font-semibold text-slate-600 cursor-pointer whitespace-nowrap"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t.cancelSelection}</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
               <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] overflow-hidden">
                 <div className="p-4 sm:px-5 border-b border-[#EAE1FF] flex flex-col gap-3">
@@ -3517,23 +3600,48 @@ export function DeveloperPortal({
                       />
                     </div>
 
-                    <select
-                      aria-label="Filter files by scope or type"
-                      value={auditScope}
-                      onChange={(e) => setAuditScope(e.target.value as AuditScopeFilter)}
-                      className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#5423B8] cursor-pointer"
-                    >
-                      <option value="all">{t.adminScopeAll}</option>
-                      <option value="drive">{t.adminScopeDrive}</option>
-                      <option value="locker">{t.adminScopeLocker}</option>
-                      <option value="trash">
-                        {t.adminScopeTrash}
-                        {trashSummary.count > 0 ? ` (${trashSummary.count})` : ''}
-                      </option>
-                      <option value="image">{t.adminScopePhotos}</option>
-                      <option value="video">{t.adminScopeVideos}</option>
-                      <option value="document">{t.adminScopeDocuments}</option>
-                    </select>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {auditedFiles.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="audit-toggle-select-btn"
+                          aria-pressed={auditSelectionMode}
+                          onClick={() => {
+                            if (auditSelectionMode) {
+                              clearAuditFileSelection();
+                            } else {
+                              setAuditSelectionMode(true);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            auditSelectionMode
+                              ? 'bg-[#5423B8] border-[#5423B8] text-white shadow-xs'
+                              : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8]'
+                          }`}
+                        >
+                          <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{auditSelectionMode ? t.cancelSelection : t.selectItems}</span>
+                        </button>
+                      )}
+
+                      <select
+                        aria-label="Filter files by scope or type"
+                        value={auditScope}
+                        onChange={(e) => setAuditScope(e.target.value as AuditScopeFilter)}
+                        className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#5423B8] cursor-pointer"
+                      >
+                        <option value="all">{t.adminScopeAll}</option>
+                        <option value="drive">{t.adminScopeDrive}</option>
+                        <option value="locker">{t.adminScopeLocker}</option>
+                        <option value="trash">
+                          {t.adminScopeTrash}
+                          {trashSummary.count > 0 ? ` (${trashSummary.count})` : ''}
+                        </option>
+                        <option value="image">{t.adminScopePhotos}</option>
+                        <option value="video">{t.adminScopeVideos}</option>
+                        <option value="document">{t.adminScopeDocuments}</option>
+                      </select>
+                    </div>
                   </div>
 
                   {auditScope === 'trash' && (
@@ -3598,17 +3706,15 @@ export function DeveloperPortal({
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-[#EAE1FF] bg-[#FAF8FF] text-[11px] font-bold uppercase tracking-wider text-[#5423B8]/75">
-                          {onDeleteFiles && (
-                            <th className="py-3 pl-4 pr-2 w-10">
-                              <input
-                                type="checkbox"
-                                checked={allAuditedFilesSelected}
-                                onChange={toggleAllAuditedFiles}
-                                aria-label={t.adminSelectAll}
-                                className="w-4 h-4 rounded accent-[#5423B8] cursor-pointer"
-                              />
-                            </th>
-                          )}
+                          <th className="py-3 pl-4 pr-2 w-10">
+                            <input
+                              type="checkbox"
+                              checked={allAuditedFilesSelected}
+                              onChange={toggleAllAuditedFiles}
+                              aria-label={t.adminSelectAll}
+                              className="w-4 h-4 rounded accent-[#5423B8] cursor-pointer"
+                            />
+                          </th>
                           <th className="py-3 px-4">{t.adminColFile}</th>
                           <th className="py-3 px-4">{t.adminColOwner}</th>
                           <th className="py-3 px-4">{t.adminColLocation}</th>
@@ -3626,25 +3732,42 @@ export function DeveloperPortal({
                             <tr
                               key={file.id}
                               data-testid={`audit-file-row-${file.id}`}
+                              onClick={() => {
+                                if (auditSelectionMode) {
+                                  toggleFileRowSelection(file.id);
+                                }
+                              }}
                               className={`hover:bg-[#FAF8FF] transition-colors ${
-                                isChecked ? 'bg-[#F5F1FF]' : ''
-                              }`}
+                                auditSelectionMode ? 'cursor-pointer' : ''
+                              } ${isChecked ? 'bg-[#F5F1FF]' : ''}`}
                             >
-                              {onDeleteFiles && (
-                                <td className="py-3 pl-4 pr-2">
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => toggleFileRowSelection(file.id)}
-                                    aria-label={file.name}
-                                    className="w-4 h-4 rounded accent-[#5423B8] cursor-pointer"
-                                  />
-                                </td>
-                              )}
+                              <td
+                                className="py-3 pl-4 pr-2"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() => toggleFileRowSelection(file.id)}
+                                  aria-label={file.name}
+                                  className={`w-4 h-4 rounded accent-[#5423B8] cursor-pointer ${
+                                    auditSelectionMode && !isChecked
+                                      ? 'ring-2 ring-[#5423B8]/30'
+                                      : ''
+                                  }`}
+                                />
+                              </td>
                               <td className="py-3 px-4">
                                 <button
                                   type="button"
-                                  onClick={() => onPreviewFile(file)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (auditSelectionMode) {
+                                      toggleFileRowSelection(file.id);
+                                      return;
+                                    }
+                                    onPreviewFile(file);
+                                  }}
                                   className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                                 >
                                   <FileThumbnailBox file={file} />
@@ -3658,7 +3781,10 @@ export function DeveloperPortal({
                                   </div>
                                 </button>
                               </td>
-                              <td className="py-3 px-4">
+                              <td
+                                className="py-3 px-4"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 {owner ? (
                                   <button
                                     type="button"
@@ -3720,7 +3846,10 @@ export function DeveloperPortal({
                               <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">
                                 {formatShortDate(file.updatedAtMs)}
                               </td>
-                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <td
+                                className="py-3 px-4 text-right whitespace-nowrap"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"

@@ -146,7 +146,7 @@ export function FileCard({
   };
 
   const ext = file.name.split('.').pop()?.toUpperCase().slice(0, 5) || 'FILE';
-  const isCardSelectionActive = Boolean(selectionMode && selectable && !readOnly);
+  const isCardSelectionActive = Boolean(selectionMode && selectable);
 
   return (
     <article
@@ -214,7 +214,7 @@ export function FileCard({
         )}
 
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          {selectable && !readOnly && (
+          {selectable && (
             <button
               type="button"
               role="checkbox"
@@ -570,10 +570,24 @@ export function FileCard({
             <a
               href={downloadUrl}
               download={file.name}
-              onClick={(e) => e.stopPropagation()}
-              aria-label={`${t.download} ${file.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (isCardSelectionActive) {
+                  e.preventDefault();
+                  onToggleSelect?.(file);
+                }
+              }}
+              aria-label={
+                isCardSelectionActive
+                  ? selected
+                    ? `Deselect ${file.name}`
+                    : `Select ${file.name}`
+                  : `${t.download} ${file.name}`
+              }
               title={t.download}
-              className="p-1.5 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] flex items-center justify-center shrink-0"
+              className={`p-1.5 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] flex items-center justify-center shrink-0 ${
+                isCardSelectionActive ? 'opacity-65' : ''
+              }`}
             >
               <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             </a>
@@ -582,10 +596,22 @@ export function FileCard({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (isCardSelectionActive) {
+                    onToggleSelect?.(file);
+                    return;
+                  }
                   onAdminRestore(file);
                 }}
-                aria-label={`${t.adminRestoreToUserBtn} ${file.name}`}
-                className="flex-1 py-1 sm:py-1.5 px-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[9.5px] sm:text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer min-w-0"
+                aria-label={
+                  isCardSelectionActive
+                    ? selected
+                      ? `Deselect ${file.name}`
+                      : `Select ${file.name}`
+                    : `${t.adminRestoreToUserBtn} ${file.name}`
+                }
+                className={`flex-1 py-1 sm:py-1.5 px-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[9.5px] sm:text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer min-w-0 ${
+                  isCardSelectionActive ? 'opacity-65' : ''
+                }`}
               >
                 <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                 <span className="truncate">{t.recover}</span>
@@ -596,11 +622,23 @@ export function FileCard({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (isCardSelectionActive) {
+                    onToggleSelect?.(file);
+                    return;
+                  }
                   onAdminDeleteForever(file);
                 }}
-                aria-label={`${t.permanentDelete} ${file.name}`}
+                aria-label={
+                  isCardSelectionActive
+                    ? selected
+                      ? `Deselect ${file.name}`
+                      : `Select ${file.name}`
+                    : `${t.permanentDelete} ${file.name}`
+                }
                 title={t.permanentDelete}
-                className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
+                className={`p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0 cursor-pointer ${
+                  isCardSelectionActive ? 'opacity-65' : ''
+                }`}
               >
                 <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </button>

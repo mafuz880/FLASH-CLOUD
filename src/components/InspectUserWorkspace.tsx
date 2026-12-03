@@ -1,11 +1,15 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  CheckSquare,
+  Download,
   Image as ImageIcon,
   Lock,
+  RotateCcw,
   Star,
   Trash2,
   Folder,
+  X,
 } from 'lucide-react';
 import type {
   CloudFile,
@@ -16,12 +20,16 @@ import type {
   UserProfile,
 } from '../types/cloud';
 import {
+  buildStorageUrl,
   computeFolderStats,
   filterAndSearchItems,
+  formatFileSize,
+  isAdminTrashFile,
   resolveRecentItems,
+  toggleIdInSet,
   type RecentItemRef,
 } from '../utils/cloudLogic';
-import { useLanguage } from '../i18n/LanguageContext';
+import { formatSelectedCount, useLanguage } from '../i18n/LanguageContext';
 import { CornerUploadWave } from './BrandMark';
 import { FileCard } from './FileCard';
 import { FilterDropdown } from './FilterDropdown';
@@ -40,6 +48,8 @@ interface InspectUserWorkspaceProps {
   onPreviewFile: (file: CloudFile) => void;
   onRestoreFile?: (file: CloudFile) => void;
   onDeleteFile?: (file: CloudFile) => void;
+  onBulkRestoreFiles?: (files: CloudFile[]) => void;
+  onBulkDeleteFiles?: (files: CloudFile[]) => void;
   onExitInspect: () => void;
 }
 
@@ -55,9 +65,11 @@ export function InspectUserWorkspace({
   onPreviewFile,
   onRestoreFile,
   onDeleteFile,
+  onBulkRestoreFiles,
+  onBulkDeleteFiles,
   onExitInspect,
 }: InspectUserWorkspaceProps) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const [internalSection, setInternalSection] = useState<NavSection>('gallery');
   const [internalFolderId, setInternalFolderId] = useState<string>('');
   const activeSection = controlledSection ?? internalSection;
@@ -76,6 +88,9 @@ export function InspectUserWorkspace({
   const [sortOrder, setSortOrder] = useState<FileSortOrder>('newest');
   const [galleryFilter, setGalleryFilter] = useState<GalleryMediaFilter>('all');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(() => new Set());
+  const [bulkDownloadBusy, setBulkDownloadBusy] = useState(false);
 
   const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
   const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
@@ -138,6 +153,92 @@ export function InspectUserWorkspace({
       }),
     [activeSection, activeFolderId, searchQuery, galleryFilter, sortOrder, userFolders, userFiles]
   );
+
+  const clearSelection = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedFileIds(new Set());
+  }, []);
+
+  useEffect(() => {
+    clearSelection();
+  }, [user.uid, activeSection, activeFolderId, searchQuery, galleryFilter, clearSelection]);
+
+  useEffect(() => {
+    const validIds = new Set(visibleItems.files.map((f) => f.id));
+    setSelectedFileIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [visibleItems.files]);
+
+  const selectedFilesList = useMemo(
+    () => visibleItems.files.filter((f) => selectedFileIds.has(f.id)),
+    [visibleItems.files, selectedFileIds]
+  );
+
+  const selectedRestorableFiles = useMemo(
+    () => selectedFilesList.filter((f) => isAdminTrashFile(f)),
+    [selectedFilesList]
+  );
+
+  const selectedTotalBytes = useMemo(
+    () => selectedFilesList.reduce((acc, f) => acc + (f.sizeBytes || 0), 0),
+    [selectedFilesList]
+  );
+
+  const canSelectFiles = visibleItems.files.length > 0;
+  const allVisibleSelected =
+    canSelectFiles && selectedFilesList.length === visibleItems.files.length;
+  const showBulkBar = (selectionMode || selectedFilesList.length > 0) && canSelectFiles;
+
+  const handleToggleSelectFile = useCallback((file: CloudFile) => {
+    setSelectionMode(true);
+    setSelectedFileIds((prev) => toggleIdInSet(prev, file.id));
+  }, []);
+
+  const handleToggleSelectAll = useCallback(() => {
+    setSelectionMode(true);
+    setSelectedFileIds((prev) => {
+      const allChosen =
+        visibleItems.files.length > 0 &&
+        visibleItems.files.every((f) => prev.has(f.id));
+      if (allChosen) return new Set();
+      return new Set(visibleItems.files.map((f) => f.id));
+    });
+  }, [visibleItems.files]);
+
+  const handleBulkDownload = async () => {
+    if (selectedFilesList.length === 0 || bulkDownloadBusy) return;
+    setBulkDownloadBusy(true);
+    try {
+      for (let i = 0; i < selectedFilesList.length; i += 1) {
+        const file = selectedFilesList[i];
+        const url =
+          file.previewUrl && file.previewUrl.startsWith('/assets/')
+            ? file.previewUrl
+            : buildStorageUrl(file, true);
+        if (!url) continue;
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        if (i < selectedFilesList.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+      }
+    } finally {
+      setBulkDownloadBusy(false);
+    }
+  };
 
   const handleSelectSection = (section: NavSection) => {
     commitNav(section, '');
@@ -277,11 +378,112 @@ export function InspectUserWorkspace({
           </div>
 
           <div className="flex items-center gap-2 ml-auto">
+            {canSelectFiles && (
+              <button
+                type="button"
+                data-testid="inspect-toggle-select-btn"
+                onClick={() => {
+                  if (selectionMode) {
+                    clearSelection();
+                  } else {
+                    setSelectionMode(true);
+                  }
+                }}
+                aria-pressed={selectionMode}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  selectionMode
+                    ? 'bg-[#5423B8] border-[#5423B8] text-white shadow-xs'
+                    : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8]'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{selectionMode ? t.cancelSelection : t.selectItems}</span>
+              </button>
+            )}
             <div className="hidden sm:block">
               <FilterDropdown value={sortOrder} onChange={setSortOrder} />
             </div>
           </div>
         </div>
+
+        {/* Multi-Select Bulk Action Bar */}
+        {showBulkBar && (
+          <div
+            data-testid="inspect-bulk-action-bar"
+            className="mx-2.5 sm:mx-4 lg:mx-6 mb-3 rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] px-3 sm:px-4 py-2.5 shadow-[0_8px_24px_rgba(84,35,184,0.08)] flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+              <span
+                data-testid="inspect-bulk-selected-count"
+                className="text-xs sm:text-sm font-bold text-[#1E1B4B] font-mono tabular-nums"
+              >
+                {formatSelectedCount(lang, selectedFilesList.length)} ·{' '}
+                {formatFileSize(selectedTotalBytes)}
+              </span>
+              <button
+                type="button"
+                data-testid="inspect-bulk-select-all-btn"
+                onClick={handleToggleSelectAll}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{allVisibleSelected ? t.deselectAll : t.selectAll}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={selectedFilesList.length === 0 || bulkDownloadBusy}
+                onClick={() => void handleBulkDownload()}
+                data-testid="inspect-bulk-download-btn"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{t.download}</span>
+              </button>
+
+              {onBulkRestoreFiles && selectedRestorableFiles.length > 0 && (
+                <button
+                  type="button"
+                  disabled={bulkDownloadBusy}
+                  onClick={() => onBulkRestoreFiles(selectedRestorableFiles)}
+                  data-testid="inspect-bulk-restore-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {t.adminRestoreSelectedBtn} ({selectedRestorableFiles.length})
+                  </span>
+                </button>
+              )}
+
+              {onBulkDeleteFiles && (
+                <button
+                  type="button"
+                  disabled={selectedFilesList.length === 0 || bulkDownloadBusy}
+                  onClick={() => onBulkDeleteFiles(selectedFilesList)}
+                  data-testid="inspect-bulk-delete-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t.permanentDelete}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={clearSelection}
+                aria-label={t.cancelSelection}
+                data-testid="inspect-bulk-cancel-btn"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#E5DCFA] bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">{t.cancelSelection}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Main Content Grid */}
         <main className="flex-1 px-2.5 sm:px-4 lg:px-6 pb-28 sm:pb-32">
@@ -361,6 +563,10 @@ export function InspectUserWorkspace({
                   priorityLoad={idx < 8}
                   isTrashView={activeSection === 'trash'}
                   readOnly
+                  selectable
+                  selectionMode={selectionMode}
+                  selected={selectedFileIds.has(file.id)}
+                  onToggleSelect={handleToggleSelectFile}
                   onPreview={onPreviewFile}
                   onRename={noop}
                   onTransferFolder={noop}

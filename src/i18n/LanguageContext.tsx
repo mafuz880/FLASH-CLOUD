@@ -335,6 +335,8 @@ interface Translations {
   adminNavActivityShort: string;
   adminNavFiles: string;
   adminNavFilesShort: string;
+  adminRecentUploadersLabel: string;
+  adminNoRecentUploaders: string;
   adminActiveInspection: string;
   adminVerifiedBadge: string;
   adminReturnDrive: string;
@@ -818,6 +820,8 @@ const EN: Translations = {
   adminNavActivityShort: 'Activity',
   adminNavFiles: 'Files & Cleanup',
   adminNavFilesShort: 'Files',
+  adminRecentUploadersLabel: 'Recent Uploaders',
+  adminNoRecentUploaders: 'No uploads yet',
   adminActiveInspection: 'Active Inspection',
   adminVerifiedBadge: 'Verified Admin',
   adminReturnDrive: 'Return to Drive',
@@ -1306,6 +1310,8 @@ const BN: Translations = {
   adminNavActivityShort: 'অ্যাক্টিভিটি',
   adminNavFiles: 'ফাইল অডিট ও ক্লিনআপ',
   adminNavFilesShort: 'ফাইল',
+  adminRecentUploadersLabel: 'সর্বশেষ আপলোডার',
+  adminNoRecentUploaders: 'এখনো কোনো আপলোড নেই',
   adminActiveInspection: 'সক্রিয় পর্যবেক্ষণ',
   adminVerifiedBadge: 'ভেরিফায়েড অ্যাডমিন',
   adminReturnDrive: 'ড্রাইভে ফিরে যান',

@@ -2432,3 +2432,43 @@ test('Sub-Admin RBAC, blue badge eligibility, rotated Admin PIN verification, an
   assert.match(USER_DELETED_MIGRATION_SQL, /create or replace function public\.is_super_admin/i);
   assert.match(USER_DELETED_MIGRATION_SQL, /create or replace function public\.is_developer_admin/i);
 });
+
+test('buildRecentUploaders returns top 4 distinct users ordered by latest file upload timestamp', async () => {
+  const { buildRecentUploaders } = await import('./cloudLogic.ts');
+
+  const mkUser = (uid: string, username: string): UserProfile => ({
+    uid,
+    username,
+    email: `${username}@gmail.com`,
+    phone: '',
+    photoURL: '',
+  });
+
+  const testUsers: UserProfile[] = [
+    mkUser('u1', 'alice'),
+    mkUser('u2', 'bob'),
+    mkUser('u3', 'charlie'),
+    mkUser('u4', 'diana'),
+    mkUser('u5', 'eve'),
+    mkUser('u6', 'frank_no_uploads'),
+  ];
+
+  const baseFile: CloudFile = sampleFiles[0];
+  const testFiles: CloudFile[] = [
+    { ...baseFile, id: 'f_u1_old', ownerId: 'u1', createdAtMs: 1000, updatedAtMs: 1000 },
+    { ...baseFile, id: 'f_u2', ownerId: 'u2', createdAtMs: 2500, updatedAtMs: 2500 },
+    { ...baseFile, id: 'f_u3', ownerId: 'u3', createdAtMs: 4000, updatedAtMs: 4000 },
+    { ...baseFile, id: 'f_u4', ownerId: 'u4', createdAtMs: 1500, updatedAtMs: 1500 },
+    { ...baseFile, id: 'f_u1_new', ownerId: 'u1', createdAtMs: 5000, updatedAtMs: 5000 },
+    { ...baseFile, id: 'f_u5', ownerId: 'u5', createdAtMs: 3200, updatedAtMs: 3200 },
+    { ...baseFile, id: 'f_orphan', ownerId: 'unknown_uid', createdAtMs: 9999, updatedAtMs: 9999 },
+  ];
+
+  const top4 = buildRecentUploaders(testUsers, testFiles, 4);
+  assert.deepEqual(
+    top4.map((entry) => entry.user.uid),
+    ['u1', 'u3', 'u5', 'u2']
+  );
+  assert.equal(top4[0].latestFile.id, 'f_u1_new');
+  assert.equal(top4[0].latestUploadMs, 5000);
+});

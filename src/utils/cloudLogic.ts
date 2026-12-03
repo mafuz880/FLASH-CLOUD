@@ -2923,6 +2923,49 @@ export function buildAdminActivityFeed(
   return events.slice(0, Math.max(1, limit));
 }
 
+export interface RecentUploaderEntry {
+  user: UserProfile;
+  latestFile: CloudFile;
+  latestUploadMs: number;
+}
+
+export function buildRecentUploaders(
+  users: readonly UserProfile[],
+  files: readonly CloudFile[],
+  limit = 4
+): RecentUploaderEntry[] {
+  const userMap = new Map<string, UserProfile>();
+  for (const u of users) {
+    if (u.uid) userMap.set(u.uid, u);
+  }
+
+  const latestByUid = new Map<string, RecentUploaderEntry>();
+  for (const file of files) {
+    if (!file.ownerId) continue;
+    const owner = userMap.get(file.ownerId);
+    if (!owner) continue;
+    const uploadMs = Number(file.createdAtMs) || Number(file.updatedAtMs) || 0;
+    if (uploadMs <= 0) continue;
+
+    const existing = latestByUid.get(owner.uid);
+    if (!existing || uploadMs > existing.latestUploadMs) {
+      latestByUid.set(owner.uid, {
+        user: owner,
+        latestFile: file,
+        latestUploadMs: uploadMs,
+      });
+    }
+  }
+
+  return Array.from(latestByUid.values())
+    .sort(
+      (a, b) =>
+        b.latestUploadMs - a.latestUploadMs ||
+        (a.user.username || a.user.email).localeCompare(b.user.username || b.user.email)
+    )
+    .slice(0, Math.max(1, limit));
+}
+
 export interface TrashCleanupSummary {
   trashedFiles: CloudFile[];
   count: number;

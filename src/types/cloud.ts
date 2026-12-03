@@ -1,5 +1,7 @@
 export type NavSection = 'gallery' | 'files' | 'trash' | 'favourite' | 'locker';
 
+export type AdminConsoleTab = 'users' | 'analytics' | 'activity' | 'files';
+
 export type FileCategory = 'image' | 'video' | 'audio' | 'document' | 'other';
 
 export type GalleryMediaFilter = 'all' | 'image' | 'video';

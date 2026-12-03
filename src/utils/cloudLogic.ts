@@ -1,4 +1,5 @@
 import type {
+  AdminConsoleTab,
   AdminScopeFilter,
   AdminUserFilter,
   AdminUserSort,
@@ -3424,6 +3425,211 @@ export function isSchemaOrRlsErrorMessage(message?: string | null): boolean {
     message
   );
 }
+
+export type ParsedAppRoute =
+  | {
+      kind: 'user';
+      section: NavSection;
+      folderId: string;
+    }
+  | {
+      kind: 'admin';
+      tab: AdminConsoleTab;
+      drawerUserId: string;
+    }
+  | {
+      kind: 'admin_inspect';
+      targetUid: string;
+      section: NavSection;
+      folderId: string;
+      returnTab: AdminConsoleTab;
+    };
+
+const VALID_NAV_SECTIONS: readonly NavSection[] = [
+  'gallery',
+  'files',
+  'trash',
+  'favourite',
+  'locker',
+];
+
+const VALID_ADMIN_TABS: readonly AdminConsoleTab[] = [
+  'users',
+  'analytics',
+  'activity',
+  'files',
+];
+
+function sanitizeRouteParamId(raw: string | null | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  return trimmed.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, SCHEMA_LIMITS.ID_MAX);
+}
+
+function parseNavSectionToken(raw: string | null | undefined): NavSection | null {
+  const normalized = (raw || '').trim().toLowerCase();
+  return (VALID_NAV_SECTIONS as readonly string[]).includes(normalized)
+    ? (normalized as NavSection)
+    : null;
+}
+
+function parseAdminTabToken(raw: string | null | undefined): AdminConsoleTab | null {
+  const normalized = (raw || '').trim().toLowerCase();
+  return (VALID_ADMIN_TABS as readonly string[]).includes(normalized)
+    ? (normalized as AdminConsoleTab)
+    : null;
+}
+
+export function isOAuthCallbackHash(hash: string): boolean {
+  const raw = (hash || '').trim();
+  if (!raw) return false;
+  return (
+    raw.includes('access_token=') ||
+    raw.includes('refresh_token=') ||
+    raw.includes('provider_token=') ||
+    raw.includes('error_description=')
+  );
+}
+
+export function parseAppHashRoute(hash: string): ParsedAppRoute | null {
+  const trimmed = (hash || '').trim();
+  if (!trimmed || trimmed === '#' || trimmed === '#/') {
+    return null;
+  }
+  if (isOAuthCallbackHash(trimmed)) {
+    return null;
+  }
+  if (!trimmed.startsWith('#/')) {
+    return null;
+  }
+
+  const withoutPrefix = trimmed.slice(2);
+  const qIdx = withoutPrefix.indexOf('?');
+  const pathPart = qIdx >= 0 ? withoutPrefix.slice(0, qIdx) : withoutPrefix;
+  const queryPart = qIdx >= 0 ? withoutPrefix.slice(qIdx + 1) : '';
+  const segments = pathPart
+    .split('/')
+    .map((s) => {
+      try {
+        return decodeURIComponent(s).trim();
+      } catch {
+        return s.trim();
+      }
+    })
+    .filter(Boolean);
+
+  if (segments.length === 0) {
+    return null;
+  }
+
+  let params: URLSearchParams;
+  try {
+    params = new URLSearchParams(queryPart);
+  } catch {
+    params = new URLSearchParams();
+  }
+
+  if (segments[0].toLowerCase() === 'admin') {
+    if (segments[1]?.toLowerCase() === 'inspect') {
+      const targetUid = sanitizeRouteParamId(segments[2]);
+      if (!targetUid) {
+        return { kind: 'admin', tab: 'users', drawerUserId: '' };
+      }
+      const section = parseNavSectionToken(segments[3]) || 'gallery';
+      const folderId =
+        section === 'files' || section === 'locker'
+          ? sanitizeRouteParamId(params.get('folder'))
+          : '';
+      const returnTab = parseAdminTabToken(params.get('from')) || 'users';
+      return {
+        kind: 'admin_inspect',
+        targetUid,
+        section,
+        folderId,
+        returnTab,
+      };
+    }
+
+    const tab = parseAdminTabToken(segments[1]) || 'users';
+    const drawerUserId = sanitizeRouteParamId(params.get('drawer'));
+    return {
+      kind: 'admin',
+      tab,
+      drawerUserId,
+    };
+  }
+
+  const section = parseNavSectionToken(segments[0]);
+  if (!section) {
+    return { kind: 'user', section: 'gallery', folderId: '' };
+  }
+  const folderId =
+    section === 'files' || section === 'locker'
+      ? sanitizeRouteParamId(params.get('folder'))
+      : '';
+  return {
+    kind: 'user',
+    section,
+    folderId,
+  };
+}
+
+export function serializeAppHashRoute(route: ParsedAppRoute): string {
+  if (route.kind === 'admin_inspect') {
+    const targetUid = sanitizeRouteParamId(route.targetUid);
+    if (!targetUid) {
+      return `#/admin/${route.returnTab || 'users'}`;
+    }
+    const section = parseNavSectionToken(route.section) || 'gallery';
+    const params = new URLSearchParams();
+    const folderId =
+      section === 'files' || section === 'locker'
+        ? sanitizeRouteParamId(route.folderId)
+        : '';
+    if (folderId) {
+      params.set('folder', folderId);
+    }
+    if (route.returnTab && route.returnTab !== 'users') {
+      params.set('from', route.returnTab);
+    }
+    const qs = params.toString();
+    return `#/admin/inspect/${encodeURIComponent(targetUid)}/${section}${qs ? `?${qs}` : ''}`;
+  }
+
+  if (route.kind === 'admin') {
+    const tab = parseAdminTabToken(route.tab) || 'users';
+    const drawerUserId = sanitizeRouteParamId(route.drawerUserId);
+    const qs = drawerUserId ? `?drawer=${encodeURIComponent(drawerUserId)}` : '';
+    return `#/admin/${tab}${qs}`;
+  }
+
+  const section = parseNavSectionToken(route.section) || 'gallery';
+  const folderId =
+    section === 'files' || section === 'locker'
+      ? sanitizeRouteParamId(route.folderId)
+      : '';
+  const qs = folderId ? `?folder=${encodeURIComponent(folderId)}` : '';
+  return `#/${section}${qs}`;
+}
+
+export function serializeAppRouteSnapshot(route: ParsedAppRoute): string {
+  return JSON.stringify({
+    hash: serializeAppHashRoute(route),
+    updatedAtMs: Date.now(),
+  });
+}
+
+export function parseAppRouteSnapshot(raw: string | null): ParsedAppRoute | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { hash?: unknown };
+    if (typeof parsed?.hash !== 'string') return null;
+    return parseAppHashRoute(parsed.hash);
+  } catch {
+    return null;
+  }
+}
+
 
 
 

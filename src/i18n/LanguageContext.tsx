@@ -496,6 +496,9 @@ interface Translations {
   saveAdminPinBtn: string;
   adminPinUpdatedMsg: string;
   currentAdminPinWrongError: string;
+  adminPortalLockedTitle: string;
+  adminPortalLockedDesc: string;
+  unlockAdminPortalBtn: string;
 }
 
 const EN: Translations = {
@@ -986,6 +989,10 @@ const EN: Translations = {
   adminPinUpdatedMsg:
     'Admin Login PIN updated! Super Admin & active Sub-Admins will use the new 6-character PIN on next login.',
   currentAdminPinWrongError: 'Current Admin PIN is incorrect.',
+  adminPortalLockedTitle: 'Admin Portal Locked',
+  adminPortalLockedDesc:
+    'Enter your 6-character Admin PIN to resume this Admin Console page safely.',
+  unlockAdminPortalBtn: 'Unlock Admin Portal',
 };
 
 const BN: Translations = {
@@ -1476,6 +1483,10 @@ const BN: Translations = {
   adminPinUpdatedMsg:
     'অ্যাডমিন লগইন পিন পরিবর্তন হয়েছে! সুপার অ্যাডমিন ও সক্রিয় সাব-অ্যাডমিনরা পরবর্তীতে নতুন ৬-অক্ষরের পিন ব্যবহার করবেন।',
   currentAdminPinWrongError: 'বর্তমান অ্যাডমিন পিনটি সঠিক নয়।',
+  adminPortalLockedTitle: 'অ্যাডমিন পোর্টাল লক করা আছে',
+  adminPortalLockedDesc:
+    'নিরাপত্তার জন্য এই অ্যাডমিন পেজ থেকে কাজ চালিয়ে যেতে আপনার ৬-অক্ষরের অ্যাডমিন পিন দিন।',
+  unlockAdminPortalBtn: 'অ্যাডমিন পিন আনলক করুন',
 };
 
 const DICTIONARY: Record<AppLanguage, Translations> = {

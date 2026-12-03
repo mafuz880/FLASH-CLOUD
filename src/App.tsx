@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { BannedAccountScreen } from './components/BannedAccountScreen';
 import { CloudUploadMark, CornerUploadWave } from './components/BrandMark';
-import { DeveloperPortal } from './components/DeveloperPortal';
+import { DeveloperPortal, type DeveloperPortalRouteState } from './components/DeveloperPortal';
 import { FileCard } from './components/FileCard';
 import { FilterDropdown } from './components/FilterDropdown';
 import { FolderCard } from './components/FolderCard';
@@ -119,7 +119,10 @@ import {
   isAdminUser,
   isDeveloperAdminEmail,
   isExplicitInvalidSessionError,
+  isOAuthCallbackHash,
   isSuperAdminEmail,
+  parseAppHashRoute,
+  parseAppRouteSnapshot,
   parsePendingOAuthDraft,
   parsePersistentSessionSnapshot,
   pruneSelectedIds,
@@ -127,12 +130,15 @@ import {
   resolvePreviewCarouselFiles,
   resolveRecentItems,
   sanitizeId,
+  serializeAppHashRoute,
+  serializeAppRouteSnapshot,
   serializePendingOAuthDraft,
   toggleIdInSet,
   validateLockerPin,
   verifyAdminPortalPinUnlock,
   verifyLockerPin,
   type FormattedSupabaseAuthError,
+  type ParsedAppRoute,
   type PendingOAuthDraft,
   type PersistentSessionSnapshot,
   type RecentItemRef,
@@ -145,6 +151,66 @@ const RECENT_STORAGE_PREFIX = 'flash_cloud_recent_v1_';
 const OAUTH_PENDING_DRAFT_KEY = 'flash_cloud_pending_oauth_v1';
 const PERSISTENT_SESSION_KEY = 'flash_cloud_session_snapshot_v1';
 const WORKSPACE_CACHE_PREFIX = 'flash_cloud_workspace_v1_';
+const ROUTE_STORAGE_PREFIX = 'flash_cloud_route_v1_';
+
+const DEFAULT_ADMIN_ROUTE_STATE: DeveloperPortalRouteState = {
+  tab: 'users',
+  drawerUserId: '',
+  inspectingUserId: '',
+  inspectSection: 'gallery',
+  inspectFolderId: '',
+  returnTab: 'users',
+};
+
+function readStoredAppRoute(uid: string | null): ParsedAppRoute | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    return parseAppRouteSnapshot(
+      window.localStorage.getItem(`${ROUTE_STORAGE_PREFIX}${sanitizeId(uid)}`)
+    );
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredAppRoute(uid: string | null, route: ParsedAppRoute): void {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.localStorage.setItem(
+      `${ROUTE_STORAGE_PREFIX}${sanitizeId(uid)}`,
+      serializeAppRouteSnapshot(route)
+    );
+  } catch {
+    // Ignore storage quota restrictions
+  }
+}
+
+function clearStoredAppRoute(uid: string | null): void {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.localStorage.removeItem(`${ROUTE_STORAGE_PREFIX}${sanitizeId(uid)}`);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function resolveBootRoute(
+  autostart: boolean,
+  snapshotUid: string | undefined,
+  pendingOAuth: boolean
+): ParsedAppRoute {
+  if (typeof window === 'undefined') {
+    return { kind: 'user', section: 'gallery', folderId: '' };
+  }
+  if (pendingOAuth || hasPendingOAuthCallbackInUrl(window.location.search, window.location.hash)) {
+    return { kind: 'user', section: 'gallery', folderId: '' };
+  }
+  const fromHash = parseAppHashRoute(window.location.hash);
+  if (fromHash) return fromHash;
+  const uid = autostart ? 'sandbox_user_1' : snapshotUid || '';
+  const stored = readStoredAppRoute(uid);
+  return stored || { kind: 'user', section: 'gallery', folderId: '' };
+}
 
 function isAutostartMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -294,6 +360,7 @@ function clearPersistentSessionStorage(uid?: string | null): void {
     window.localStorage.removeItem(PERSISTENT_SESSION_KEY);
     if (uid) {
       window.localStorage.removeItem(`${WORKSPACE_CACHE_PREFIX}${sanitizeId(uid)}`);
+      window.localStorage.removeItem(`${ROUTE_STORAGE_PREFIX}${sanitizeId(uid)}`);
     }
   } catch {
     // Ignore storage restrictions
@@ -597,12 +664,20 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authErrorDetail, setAuthErrorDetail] = useState<FormattedSupabaseAuthError | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [bootRoute] = useState<ParsedAppRoute>(() =>
+    resolveBootRoute(isAutostartMode(), bootState.snapshot?.uid, bootState.pendingOAuth)
+  );
+  const [cloudFoldersSynced, setCloudFoldersSynced] = useState<boolean>(() => isAutostartMode());
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
-  // Navigation & filtering state
-  const [activeSection, setActiveSection] = useState<NavSection>('gallery');
-  const [activeFolderId, setActiveFolderId] = useState<string>('');
+  // Navigation & filtering state (initialized from URL hash / saved route)
+  const [activeSection, setActiveSection] = useState<NavSection>(() =>
+    bootRoute.kind === 'user' ? bootRoute.section : 'gallery'
+  );
+  const [activeFolderId, setActiveFolderId] = useState<string>(() =>
+    bootRoute.kind === 'user' ? bootRoute.folderId : ''
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [galleryFilter, setGalleryFilter] = useState<GalleryMediaFilter>('all');
   const [sortOrder, setSortOrder] = useState<FileSortOrder>('newest');
@@ -610,10 +685,38 @@ export default function App() {
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [recentRefs, setRecentRefs] = useState<RecentItemRef[]>([]);
 
-  // Modal & Private Locker states
+  // Modal & Private Locker states (always locked after browser reload)
   const [lockerUnlocked, setLockerUnlocked] = useState(false);
-  const [lockerPinModalOpen, setLockerPinModalOpen] = useState(false);
-  const [developerPortalOpen, setDeveloperPortalOpen] = useState(false);
+  const [lockerPinModalOpen, setLockerPinModalOpen] = useState<boolean>(
+    () => bootRoute.kind === 'user' && bootRoute.section === 'locker'
+  );
+  const [developerPortalOpen, setDeveloperPortalOpen] = useState<boolean>(
+    () => bootRoute.kind === 'admin' || bootRoute.kind === 'admin_inspect'
+  );
+  const [developerPortalUnlocked, setDeveloperPortalUnlocked] = useState(false);
+  const [adminPinGateModalOpen, setAdminPinGateModalOpen] = useState<boolean>(
+    () => bootRoute.kind === 'admin' || bootRoute.kind === 'admin_inspect'
+  );
+  const [adminRouteState, setAdminRouteState] = useState<DeveloperPortalRouteState>(() => {
+    if (bootRoute.kind === 'admin') {
+      return {
+        ...DEFAULT_ADMIN_ROUTE_STATE,
+        tab: bootRoute.tab,
+        drawerUserId: bootRoute.drawerUserId,
+      };
+    }
+    if (bootRoute.kind === 'admin_inspect') {
+      return {
+        tab: bootRoute.returnTab,
+        drawerUserId: '',
+        inspectingUserId: bootRoute.targetUid,
+        inspectSection: bootRoute.section,
+        inspectFolderId: bootRoute.folderId,
+        returnTab: bootRoute.returnTab,
+      };
+    }
+    return DEFAULT_ADMIN_ROUTE_STATE;
+  });
   const [adminUsers, setAdminUsers] = useState<UserProfile[]>(() => {
     if (!isAutostartMode()) return [];
     try {
@@ -813,6 +916,10 @@ export default function App() {
       setLockerUnlocked(false);
       setLockerPinModalOpen(false);
       setDeveloperPortalOpen(false);
+      setDeveloperPortalUnlocked(false);
+      setAdminPinGateModalOpen(false);
+      setAdminRouteState(DEFAULT_ADMIN_ROUTE_STATE);
+      setCloudFoldersSynced(false);
       setAdminUsers([]);
       setAdminFolders([]);
       setAdminFiles([]);
@@ -973,10 +1080,48 @@ export default function App() {
           };
           savePersistentSessionSnapshot(hydrated, nextAuthMeta, isFreshInteractiveLogin);
           if (isFreshInteractiveLogin) {
+            setDeveloperPortalOpen(false);
+            setDeveloperPortalUnlocked(false);
+            setAdminPinGateModalOpen(false);
+            setAdminRouteState(DEFAULT_ADMIN_ROUTE_STATE);
+            setLockerUnlocked(false);
+            setLockerPinModalOpen(false);
             setActiveFolderId('');
             setActiveSection('gallery');
             setGalleryFilter('all');
             setSearchQuery('');
+          } else if (typeof window !== 'undefined' && !parseAppHashRoute(window.location.hash)) {
+            const restored = readStoredAppRoute(user.id);
+            if (restored) {
+              if (restored.kind === 'admin' && isAdminUser(hydrated)) {
+                setDeveloperPortalOpen(true);
+                setDeveloperPortalUnlocked(false);
+                setAdminPinGateModalOpen(true);
+                setAdminRouteState({
+                  ...DEFAULT_ADMIN_ROUTE_STATE,
+                  tab: restored.tab,
+                  drawerUserId: restored.drawerUserId,
+                });
+              } else if (restored.kind === 'admin_inspect' && isAdminUser(hydrated)) {
+                setDeveloperPortalOpen(true);
+                setDeveloperPortalUnlocked(false);
+                setAdminPinGateModalOpen(true);
+                setAdminRouteState({
+                  tab: restored.returnTab,
+                  drawerUserId: '',
+                  inspectingUserId: restored.targetUid,
+                  inspectSection: restored.section,
+                  inspectFolderId: restored.folderId,
+                  returnTab: restored.returnTab,
+                });
+              } else if (restored.kind === 'user') {
+                setActiveSection(restored.section);
+                setActiveFolderId(restored.folderId);
+                if (restored.section === 'locker') {
+                  setLockerPinModalOpen(true);
+                }
+              }
+            }
           }
           setAuthMeta(nextAuthMeta);
           setAuthUid(user.id);
@@ -1151,6 +1296,7 @@ export default function App() {
 
     setDataLoading(true);
     setDataError(null);
+    setCloudFoldersSynced(false);
     let foldersLoaded = false;
     let filesLoaded = false;
 
@@ -1181,10 +1327,12 @@ export default function App() {
       authUid,
       (nextFolders) => {
         setFolders(nextFolders);
+        setCloudFoldersSynced(true);
         foldersLoaded = true;
         checkLoaded();
       },
       () => {
+        setCloudFoldersSynced(true);
         foldersLoaded = true;
         handleSyncError();
       }
@@ -1210,6 +1358,17 @@ export default function App() {
     };
   }, [autostartActive, authUid]);
 
+  // Redirect unauthorized non-admins away if URL targeted #/admin
+  useEffect(() => {
+    if (profile && developerPortalOpen && !isAdminUser(profile)) {
+      setDeveloperPortalOpen(false);
+      setDeveloperPortalUnlocked(false);
+      setAdminPinGateModalOpen(false);
+      setAdminRouteState(DEFAULT_ADMIN_ROUTE_STATE);
+      setPreviewFile(null);
+    }
+  }, [profile, developerPortalOpen]);
+
   // Keep custom Admin Login PIN hash/salt synchronized for Super Admin & active Sub-Admins
   useEffect(() => {
     if (autostartActive || !authUid || !isAdminUser(profile)) {
@@ -1218,6 +1377,8 @@ export default function App() {
       }
       if (developerPortalOpen && profile && !isAdminUser(profile)) {
         setDeveloperPortalOpen(false);
+        setDeveloperPortalUnlocked(false);
+        setAdminPinGateModalOpen(false);
         setPreviewFile(null);
       }
       return;
@@ -1237,11 +1398,12 @@ export default function App() {
     };
   }, [autostartActive, authUid, profile, developerPortalOpen]);
 
-  // Subscribe to all users, folders, and files when Developer Portal is open
+  // Subscribe to all users, folders, and files ONLY after Admin PIN unlock
   useEffect(() => {
-    if (!developerPortalOpen || autostartActive || !authUid) return;
+    if (!developerPortalOpen || !developerPortalUnlocked || autostartActive || !authUid) return;
     if (!isAdminUser(profile)) {
       setDeveloperPortalOpen(false);
+      setDeveloperPortalUnlocked(false);
       return;
     }
 
@@ -1364,6 +1526,10 @@ export default function App() {
     setLockerUnlocked(false);
     setLockerPinModalOpen(false);
     setDeveloperPortalOpen(false);
+    setDeveloperPortalUnlocked(false);
+    setAdminPinGateModalOpen(false);
+    setAdminRouteState(DEFAULT_ADMIN_ROUTE_STATE);
+    setCloudFoldersSynced(false);
     setPendingLockerMove(null);
     setUnlockTransferFiles([]);
     setTransferTargets([]);
@@ -1374,6 +1540,10 @@ export default function App() {
     setQueuedDropFiles([]);
     setPageDragActive(false);
     pageDragDepthRef.current = 0;
+    clearStoredAppRoute(profile?.uid || authUid || 'sandbox_user_1');
+    if (typeof window !== 'undefined' && window.location.hash) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
     if (autostartActive) {
       setAutostartActive(false);
       setProfile(null);
@@ -1888,7 +2058,9 @@ export default function App() {
     }
     setPendingLockerMove(null);
     setLockerPinModalOpen(false);
+    setAdminPinGateModalOpen(false);
     setDeveloperPortalOpen(true);
+    setDeveloperPortalUnlocked(true);
     return true;
   };
 
@@ -2118,7 +2290,11 @@ export default function App() {
         setPendingLockerMove(null);
       } else {
         setActiveSection('locker');
-        setActiveFolderId('');
+        setActiveFolderId((prev) => {
+          if (activeSection !== 'locker' || !prev) return '';
+          const match = folders.find((f) => f.id === prev && f.isLocked && !f.isTrashed);
+          return match ? prev : '';
+        });
       }
       setLockerPinModalOpen(false);
       return true;
@@ -2143,7 +2319,11 @@ export default function App() {
     }
     setLockerUnlocked(true);
     setActiveSection('locker');
-    setActiveFolderId('');
+    setActiveFolderId((prev) => {
+      if (activeSection !== 'locker' || !prev) return '';
+      const match = folders.find((f) => f.id === prev && f.isLocked && !f.isTrashed);
+      return match ? prev : '';
+    });
     setLockerPinModalOpen(false);
     return true;
   };
@@ -2153,19 +2333,146 @@ export default function App() {
     [folders, activeFolderId]
   );
 
-  // If the currently opened folder becomes inaccessible in the current section, exit cleanly to root.
+  // If the currently opened folder becomes inaccessible in the current section, exit cleanly to root
+  // (after cloud folder sync finishes, and never drop a deep-linked Locker folder before PIN unlock).
   useEffect(() => {
-    if (!dataLoading && activeFolderId) {
-      if (
-        !activeFolder ||
-        activeFolder.isTrashed ||
-        (activeSection === 'files' && activeFolder.isLocked) ||
-        (activeSection === 'locker' && !activeFolder.isLocked)
-      ) {
-        setActiveFolderId('');
+    if (!cloudFoldersSynced || dataLoading || !activeFolderId) return;
+    if (activeSection === 'locker' && !lockerUnlocked) return;
+    if (
+      !activeFolder ||
+      activeFolder.isTrashed ||
+      (activeSection === 'files' && activeFolder.isLocked) ||
+      (activeSection === 'locker' && !activeFolder.isLocked)
+    ) {
+      setActiveFolderId('');
+    }
+  }, [cloudFoldersSynced, dataLoading, activeFolderId, activeFolder, activeSection, lockerUnlocked]);
+
+  // Synchronize User / Locker / Admin / Inspect state <-> URL hash + per-user route storage
+  const currentAppRoute = useMemo<ParsedAppRoute>(() => {
+    if (developerPortalOpen && isAdminUser(profile)) {
+      if (adminRouteState.inspectingUserId) {
+        return {
+          kind: 'admin_inspect',
+          targetUid: adminRouteState.inspectingUserId,
+          section: adminRouteState.inspectSection,
+          folderId: adminRouteState.inspectFolderId,
+          returnTab: adminRouteState.returnTab,
+        };
+      }
+      return {
+        kind: 'admin',
+        tab: adminRouteState.tab,
+        drawerUserId: adminRouteState.drawerUserId,
+      };
+    }
+    return {
+      kind: 'user',
+      section: activeSection,
+      folderId:
+        activeSection === 'files' || activeSection === 'locker' ? activeFolderId : '',
+    };
+  }, [
+    developerPortalOpen,
+    profile,
+    adminRouteState,
+    activeSection,
+    activeFolderId,
+  ]);
+
+  const currentRouteRef = useRef<ParsedAppRoute>(currentAppRoute);
+  currentRouteRef.current = currentAppRoute;
+  const applyingHashChangeRef = useRef(false);
+  const initialRouteSyncedRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !authReady || !profile) return;
+    if (profile.isBanned && !isDeveloperAdminEmail(profile.email)) return;
+    if (hasPendingOAuthCallbackInUrl(window.location.search, window.location.hash)) return;
+
+    const targetHash = serializeAppHashRoute(currentAppRoute);
+    saveStoredAppRoute(profile.uid, currentAppRoute);
+
+    if (applyingHashChangeRef.current) {
+      applyingHashChangeRef.current = false;
+      initialRouteSyncedRef.current = true;
+      return;
+    }
+
+    if (window.location.hash !== targetHash) {
+      if (!initialRouteSyncedRef.current) {
+        window.history.replaceState(null, '', targetHash);
+      } else {
+        window.history.pushState(null, '', targetHash);
       }
     }
-  }, [dataLoading, activeFolderId, activeFolder, activeSection]);
+    initialRouteSyncedRef.current = true;
+  }, [authReady, profile, currentAppRoute]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleHashOrPop = () => {
+      if (!authReady || !profile) return;
+      if (isOAuthCallbackHash(window.location.hash)) return;
+      const parsed = parseAppHashRoute(window.location.hash);
+      if (!parsed) return;
+      const nextSerialized = serializeAppHashRoute(parsed);
+      const currSerialized = serializeAppHashRoute(currentRouteRef.current);
+      if (nextSerialized === currSerialized) return;
+
+      currentRouteRef.current = parsed;
+      applyingHashChangeRef.current = true;
+      if (parsed.kind === 'user') {
+        setDeveloperPortalOpen(false);
+        setAdminPinGateModalOpen(false);
+        setActiveSection(parsed.section);
+        setActiveFolderId(parsed.folderId);
+        if (parsed.section === 'locker' && !lockerUnlocked) {
+          setLockerPinModalOpen(true);
+        }
+        return;
+      }
+
+      if (!isAdminUser(profile)) {
+        applyingHashChangeRef.current = false;
+        window.history.replaceState(null, '', '#/gallery');
+        setDeveloperPortalOpen(false);
+        setDeveloperPortalUnlocked(false);
+        setAdminPinGateModalOpen(false);
+        setActiveSection('gallery');
+        setActiveFolderId('');
+        return;
+      }
+
+      setDeveloperPortalOpen(true);
+      if (parsed.kind === 'admin') {
+        setAdminRouteState({
+          ...DEFAULT_ADMIN_ROUTE_STATE,
+          tab: parsed.tab,
+          drawerUserId: parsed.drawerUserId,
+        });
+      } else {
+        setAdminRouteState({
+          tab: parsed.returnTab,
+          drawerUserId: '',
+          inspectingUserId: parsed.targetUid,
+          inspectSection: parsed.section,
+          inspectFolderId: parsed.folderId,
+          returnTab: parsed.returnTab,
+        });
+      }
+      if (!developerPortalUnlocked) {
+        setAdminPinGateModalOpen(true);
+      }
+    };
+
+    window.addEventListener('hashchange', handleHashOrPop);
+    window.addEventListener('popstate', handleHashOrPop);
+    return () => {
+      window.removeEventListener('hashchange', handleHashOrPop);
+      window.removeEventListener('popstate', handleHashOrPop);
+    };
+  }, [authReady, profile, lockerUnlocked, developerPortalUnlocked]);
 
   // Keep PreviewModal synchronized with latest file state (rename, favorite, transfer, delete, lock).
   useEffect(() => {
@@ -2499,6 +2806,64 @@ export default function App() {
   }
 
   if (developerPortalOpen && isAdminUser(profile)) {
+    if (!developerPortalUnlocked) {
+      return (
+        <div
+          data-testid="admin-pin-lock-gate"
+          className="min-h-screen w-full bg-gradient-to-br from-[#F5F1FF] via-[#FFFFFF] to-[#F1EBFF] flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.14)] p-8 text-center space-y-5">
+            <div className="w-16 h-16 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto">
+              <Lock className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <h1 className="text-lg font-bold text-[#1E1B4B]">
+                {t.adminPortalLockedTitle}
+              </h1>
+              <p className="text-xs text-[#6B5F93] leading-relaxed">
+                {t.adminPortalLockedDesc}
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="admin-pin-gate-unlock-btn"
+                onClick={() => setAdminPinGateModalOpen(true)}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] text-white text-xs font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] cursor-pointer whitespace-nowrap"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{t.unlockAdminPortalBtn}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="admin-pin-gate-exit-btn"
+                onClick={() => {
+                  setAdminPinGateModalOpen(false);
+                  setDeveloperPortalOpen(false);
+                  setDeveloperPortalUnlocked(false);
+                  setAdminRouteState(DEFAULT_ADMIN_ROUTE_STATE);
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{t.adminReturnDrive}</span>
+              </button>
+            </div>
+          </div>
+
+          <LockerPinModal
+            open={adminPinGateModalOpen}
+            mode="unlock"
+            title={t.adminPortalLockedTitle}
+            contextMessage={t.adminPortalLockedDesc}
+            onCheckDeveloperPin={handleTryDeveloperPin}
+            onClose={() => setAdminPinGateModalOpen(false)}
+            onSubmitPin={async (pin) => handleTryDeveloperPin(pin)}
+          />
+        </div>
+      );
+    }
+
     const portalUsers = autostartActive
       ? [
           profile,
@@ -2547,9 +2912,14 @@ export default function App() {
           supabaseHealth={supabaseHealth}
           onRecheckDatabaseSchema={recheckSupabaseHealth}
           onOpenSetupGuide={() => setSetupGuideOpen(true)}
+          routeState={adminRouteState}
+          onRouteChange={setAdminRouteState}
           onExit={() => {
             setPreviewFile(null);
             setDeveloperPortalOpen(false);
+            setDeveloperPortalUnlocked(false);
+            setAdminPinGateModalOpen(false);
+            setAdminRouteState(DEFAULT_ADMIN_ROUTE_STATE);
           }}
         />
         <PreviewModal

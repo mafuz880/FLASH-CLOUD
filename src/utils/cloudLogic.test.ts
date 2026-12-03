@@ -2472,3 +2472,79 @@ test('buildRecentUploaders returns top 4 distinct users ordered by latest file u
   assert.equal(top4[0].latestFile.id, 'f_u1_new');
   assert.equal(top4[0].latestUploadMs, 5000);
 });
+
+test('parseAppHashRoute, serializeAppHashRoute, and snapshot helpers preserve user, locker, admin, and inspect routes safely', async () => {
+  const {
+    parseAppHashRoute,
+    serializeAppHashRoute,
+    parseAppRouteSnapshot,
+    serializeAppRouteSnapshot,
+    isOAuthCallbackHash,
+  } = await import('./cloudLogic.ts');
+
+  // 1. Empty and OAuth token hashes are excluded
+  assert.equal(parseAppHashRoute(''), null);
+  assert.equal(parseAppHashRoute('#/'), null);
+  assert.equal(isOAuthCallbackHash('#access_token=abc&expires_in=3600'), true);
+  assert.equal(parseAppHashRoute('#access_token=abc&expires_in=3600'), null);
+
+  // 2. User section + folder round-trip
+  const folderRoute = { kind: 'user' as const, section: 'files' as const, folderId: 'fld_123' };
+  const folderHash = serializeAppHashRoute(folderRoute);
+  assert.equal(folderHash, '#/files?folder=fld_123');
+  assert.deepEqual(parseAppHashRoute(folderHash), folderRoute);
+
+  // Non-folder sections strip stray folder params
+  assert.deepEqual(parseAppHashRoute('#/trash?folder=fld_123'), {
+    kind: 'user',
+    section: 'trash',
+    folderId: '',
+  });
+
+  // Locker preserves deep folder param across reload
+  assert.deepEqual(parseAppHashRoute('#/locker?folder=vault_9'), {
+    kind: 'user',
+    section: 'locker',
+    folderId: 'vault_9',
+  });
+
+  // 3. Admin tabs & drawer round-trip
+  const adminRoute = {
+    kind: 'admin' as const,
+    tab: 'analytics' as const,
+    drawerUserId: 'usr_42',
+  };
+  const adminHash = serializeAppHashRoute(adminRoute);
+  assert.equal(adminHash, '#/admin/analytics?drawer=usr_42');
+  assert.deepEqual(parseAppHashRoute(adminHash), adminRoute);
+
+  assert.deepEqual(parseAppHashRoute('#/admin'), {
+    kind: 'admin',
+    tab: 'users',
+    drawerUserId: '',
+  });
+
+  // 4. Inspect Workspace sub-section, folder, and return tab round-trip
+  const inspectRoute = {
+    kind: 'admin_inspect' as const,
+    targetUid: 'uid-99',
+    section: 'locker' as const,
+    folderId: 'secret_folder',
+    returnTab: 'files' as const,
+  };
+  const inspectHash = serializeAppHashRoute(inspectRoute);
+  assert.equal(inspectHash, '#/admin/inspect/uid-99/locker?folder=secret_folder&from=files');
+  assert.deepEqual(parseAppHashRoute(inspectHash), inspectRoute);
+
+  // 5. Unsafe characters stripped from IDs
+  assert.deepEqual(parseAppHashRoute('#/files?folder=%3Cscript%3Efld_1'), {
+    kind: 'user',
+    section: 'files',
+    folderId: 'scriptfld_1',
+  });
+
+  // 6. Snapshot persistence helper round-trip
+  const snap = serializeAppRouteSnapshot(inspectRoute);
+  assert.deepEqual(parseAppRouteSnapshot(snap), inspectRoute);
+  assert.equal(parseAppRouteSnapshot('not-json'), null);
+});

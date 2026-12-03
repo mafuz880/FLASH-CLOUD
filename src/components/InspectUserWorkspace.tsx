@@ -34,6 +34,9 @@ interface InspectUserWorkspaceProps {
   user: UserProfile;
   folders: CloudFolder[];
   files: CloudFile[];
+  activeSection?: NavSection;
+  activeFolderId?: string;
+  onNavigate?: (section: NavSection, folderId: string) => void;
   onPreviewFile: (file: CloudFile) => void;
   onRestoreFile?: (file: CloudFile) => void;
   onDeleteFile?: (file: CloudFile) => void;
@@ -46,14 +49,29 @@ export function InspectUserWorkspace({
   user,
   folders,
   files,
+  activeSection: controlledSection,
+  activeFolderId: controlledFolderId,
+  onNavigate,
   onPreviewFile,
   onRestoreFile,
   onDeleteFile,
   onExitInspect,
 }: InspectUserWorkspaceProps) {
   const { t } = useLanguage();
-  const [activeSection, setActiveSection] = useState<NavSection>('gallery');
-  const [activeFolderId, setActiveFolderId] = useState<string>('');
+  const [internalSection, setInternalSection] = useState<NavSection>('gallery');
+  const [internalFolderId, setInternalFolderId] = useState<string>('');
+  const activeSection = controlledSection ?? internalSection;
+  const activeFolderId = controlledFolderId ?? internalFolderId;
+
+  const commitNav = useCallback(
+    (nextSection: NavSection, nextFolderId: string) => {
+      if (controlledSection === undefined) setInternalSection(nextSection);
+      if (controlledFolderId === undefined) setInternalFolderId(nextFolderId);
+      onNavigate?.(nextSection, nextFolderId);
+    },
+    [controlledSection, controlledFolderId, onNavigate]
+  );
+
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortOrder, setSortOrder] = useState<FileSortOrder>('newest');
   const [galleryFilter, setGalleryFilter] = useState<GalleryMediaFilter>('all');
@@ -122,14 +140,12 @@ export function InspectUserWorkspace({
   );
 
   const handleSelectSection = (section: NavSection) => {
-    setActiveSection(section);
-    setActiveFolderId('');
+    commitNav(section, '');
     setSearchQuery('');
   };
 
   const handleOpenFolder = (folder: CloudFolder) => {
-    setActiveSection(folder.isLocked ? 'locker' : 'files');
-    setActiveFolderId(folder.id);
+    commitNav(folder.isLocked ? 'locker' : 'files', folder.id);
     setSearchQuery('');
   };
 
@@ -172,7 +188,7 @@ export function InspectUserWorkspace({
           onOpenUpload={onExitInspect}
           onOpenHelpline={noop}
           onOpenNewFolder={noop}
-          onSelectRootFiles={() => setActiveFolderId('')}
+          onSelectRootFiles={() => commitNav(activeSection, '')}
           onSelectSection={handleSelectSection}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
           inspectMode
@@ -192,9 +208,9 @@ export function InspectUserWorkspace({
                       ? userFolders.find((f) => f.id === activeFolder.parentId)
                       : null;
                     if (parent && Boolean(parent.isLocked) === Boolean(activeFolder.isLocked)) {
-                      setActiveFolderId(parent.id);
+                      commitNav(activeSection, parent.id);
                     } else {
-                      setActiveFolderId('');
+                      commitNav(activeSection, '');
                     }
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer"

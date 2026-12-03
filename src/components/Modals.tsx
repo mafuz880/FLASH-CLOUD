@@ -2860,6 +2860,7 @@ const LOCKER_ALPHA_ROW_3 = ['z', 'x', 'c', 'v', 'b', 'n', 'm'];
 interface LockerPinModalProps {
   open: boolean;
   mode: 'setup' | 'unlock';
+  title?: string;
   contextMessage?: string;
   onCheckDeveloperPin?: (pin: string) => boolean | Promise<boolean>;
   onClose: () => void;
@@ -2869,6 +2870,7 @@ interface LockerPinModalProps {
 export function LockerPinModal({
   open,
   mode,
+  title,
   contextMessage,
   onCheckDeveloperPin,
   onClose,
@@ -3219,7 +3221,7 @@ export function LockerPinModal({
               id="locker-pin-modal-title"
               className="text-sm sm:text-base font-bold text-[#1E1B4B] truncate"
             >
-              {mode === 'setup' ? t.createLockerPinTitle : t.unlockPrivateLockerTitle}
+              {title || (mode === 'setup' ? t.createLockerPinTitle : t.unlockPrivateLockerTitle)}
             </h2>
           </div>
 

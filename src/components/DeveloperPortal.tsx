@@ -47,12 +47,14 @@ import {
 } from 'lucide-react';
 import { LanguageToggle, localizeLockerPinError, useLanguage } from '../i18n/LanguageContext';
 import type {
+  AdminConsoleTab,
   AdminUserFilter,
   AdminUserSort,
   AdminUserSummary,
   CloudFile,
   CloudFolder,
   FileCategory,
+  NavSection,
   UserProfile,
 } from '../types/cloud';
 import {
@@ -92,9 +94,18 @@ import {
 } from './BrandMark';
 import { InspectUserWorkspace } from './InspectUserWorkspace';
 
-type ConsoleTab = 'users' | 'analytics' | 'activity' | 'files';
+type ConsoleTab = AdminConsoleTab;
 type AuditScopeFilter = 'all' | 'drive' | 'locker' | 'trash' | 'image' | 'video' | 'document';
 type ActivityFilter = 'all' | 'uploads' | 'users' | 'locker' | 'moderation';
+
+export interface DeveloperPortalRouteState {
+  tab: ConsoleTab;
+  drawerUserId: string;
+  inspectingUserId: string;
+  inspectSection: NavSection;
+  inspectFolderId: string;
+  returnTab: ConsoleTab;
+}
 
 interface DeveloperPortalProps {
   adminEmail: string;
@@ -118,6 +129,8 @@ interface DeveloperPortalProps {
   supabaseHealth?: LiveSupabaseHealthReport | null;
   onRecheckDatabaseSchema?: () => Promise<LiveSupabaseHealthReport>;
   onOpenSetupGuide?: () => void;
+  routeState?: DeveloperPortalRouteState;
+  onRouteChange?: (next: DeveloperPortalRouteState) => void;
 }
 
 function getInitials(name: string, email: string): string {
@@ -874,9 +887,56 @@ export function DeveloperPortal({
   supabaseHealth = null,
   onRecheckDatabaseSchema,
   onOpenSetupGuide,
+  routeState,
+  onRouteChange,
 }: DeveloperPortalProps) {
   const { lang, setLang, t } = useLanguage();
-  const [activeTab, setActiveTab] = useState<ConsoleTab>('users');
+  const [internalTab, setInternalTab] = useState<ConsoleTab>('users');
+  const [internalDrawerUserId, setInternalDrawerUserId] = useState('');
+  const [internalInspectingUserId, setInternalInspectingUserId] = useState('');
+  const [internalInspectSection, setInternalInspectSection] = useState<NavSection>('gallery');
+  const [internalInspectFolderId, setInternalInspectFolderId] = useState('');
+  const [internalReturnTab, setInternalReturnTab] = useState<ConsoleTab>('users');
+
+  const activeTab = routeState?.tab ?? internalTab;
+  const drawerUserId = routeState?.drawerUserId ?? internalDrawerUserId;
+  const inspectingUserId = routeState?.inspectingUserId ?? internalInspectingUserId;
+  const inspectSection = routeState?.inspectSection ?? internalInspectSection;
+  const inspectFolderId = routeState?.inspectFolderId ?? internalInspectFolderId;
+  const returnTab = routeState?.returnTab ?? internalReturnTab;
+
+  const commitAdminRoute = useCallback(
+    (patch: Partial<DeveloperPortalRouteState>) => {
+      const next: DeveloperPortalRouteState = {
+        tab: patch.tab ?? activeTab,
+        drawerUserId: patch.drawerUserId ?? drawerUserId,
+        inspectingUserId: patch.inspectingUserId ?? inspectingUserId,
+        inspectSection: patch.inspectSection ?? inspectSection,
+        inspectFolderId: patch.inspectFolderId ?? inspectFolderId,
+        returnTab: patch.returnTab ?? returnTab,
+      };
+      if (!routeState) {
+        setInternalTab(next.tab);
+        setInternalDrawerUserId(next.drawerUserId);
+        setInternalInspectingUserId(next.inspectingUserId);
+        setInternalInspectSection(next.inspectSection);
+        setInternalInspectFolderId(next.inspectFolderId);
+        setInternalReturnTab(next.returnTab);
+      }
+      onRouteChange?.(next);
+    },
+    [
+      activeTab,
+      drawerUserId,
+      inspectingUserId,
+      inspectSection,
+      inspectFolderId,
+      returnTab,
+      routeState,
+      onRouteChange,
+    ]
+  );
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [migrationSqlCopied, setMigrationSqlCopied] = useState(false);
   const [recheckingSchema, setRecheckingSchema] = useState(false);
@@ -904,10 +964,6 @@ export function DeveloperPortal({
   const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(() => new Set());
   const [csvExported, setCsvExported] = useState(false);
   const [copiedUid, setCopiedUid] = useState('');
-
-  // Quick User Drawer vs Full Workspace Inspector
-  const [drawerUserId, setDrawerUserId] = useState('');
-  const [inspectingUserId, setInspectingUserId] = useState('');
 
   // Storage Analytics window & hover readout
   const [growthWindowDays, setGrowthWindowDays] = useState<7 | 14 | 30>(14);
@@ -1017,7 +1073,7 @@ export function DeveloperPortal({
         } else if (restoreConfirmTarget && !restoreBusy) {
           setRestoreConfirmTarget(null);
         } else if (drawerUserId) {
-          setDrawerUserId('');
+          commitAdminRoute({ drawerUserId: '' });
         }
       }
     };
@@ -1034,6 +1090,7 @@ export function DeveloperPortal({
     restoreConfirmTarget,
     restoreBusy,
     drawerUserId,
+    commitAdminRoute,
   ]);
 
   useEffect(() => {
@@ -1255,21 +1312,27 @@ export function DeveloperPortal({
   );
 
   const handleOpenUserDrawer = (uid: string) => {
-    setDrawerUserId(uid);
-    setActiveTab('users');
+    commitAdminRoute({ drawerUserId: uid });
     setMobileMenuOpen(false);
   };
 
   const handleInspectFullWorkspace = (uid: string) => {
-    setDrawerUserId('');
-    setInspectingUserId(uid);
-    setActiveTab('users');
+    commitAdminRoute({
+      drawerUserId: '',
+      inspectingUserId: uid,
+      inspectSection: 'gallery',
+      inspectFolderId: '',
+      returnTab: activeTab,
+    });
     setMobileMenuOpen(false);
   };
 
   const handleSwitchConsoleTab = (tab: ConsoleTab) => {
-    setActiveTab(tab);
-    setInspectingUserId('');
+    commitAdminRoute({
+      tab,
+      inspectingUserId: '',
+      drawerUserId: '',
+    });
     setMobileMenuOpen(false);
   };
 
@@ -2068,6 +2131,17 @@ export function DeveloperPortal({
     </>
   );
 
+  if (inspectingUserId && !inspectingSummary && loading) {
+    return (
+      <div className="min-h-screen w-full bg-white flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3 text-xs font-semibold text-[#5423B8]">
+          <RefreshCw className="w-6 h-6 animate-spin" aria-hidden="true" />
+          <span>{t.loadingApp}</span>
+        </div>
+      </div>
+    );
+  }
+
   if (inspectingSummary) {
     return (
       <>
@@ -2075,6 +2149,14 @@ export function DeveloperPortal({
           user={inspectingSummary.user}
           folders={folders}
           files={files}
+          activeSection={inspectSection}
+          activeFolderId={inspectFolderId}
+          onNavigate={(nextSection, nextFolderId) =>
+            commitAdminRoute({
+              inspectSection: nextSection,
+              inspectFolderId: nextFolderId,
+            })
+          }
           onPreviewFile={onPreviewFile}
           onRestoreFile={
             onRestoreFiles
@@ -2092,7 +2174,14 @@ export function DeveloperPortal({
                 }
               : undefined
           }
-          onExitInspect={() => setInspectingUserId('')}
+          onExitInspect={() =>
+            commitAdminRoute({
+              inspectingUserId: '',
+              inspectSection: 'gallery',
+              inspectFolderId: '',
+              tab: returnTab,
+            })
+          }
         />
         {actionConfirmModals}
       </>
@@ -2217,7 +2306,7 @@ export function DeveloperPortal({
                       data-testid={`admin-recent-uploader-${entry.user.uid}`}
                       title={`@${displayName} · ${entry.latestFile.name} (${formatShortDate(entry.latestUploadMs)})`}
                       onClick={() => {
-                        setDrawerUserId(entry.user.uid);
+                        commitAdminRoute({ drawerUserId: entry.user.uid });
                         setMobileMenuOpen(false);
                       }}
                       className={`w-full flex items-center justify-between gap-2 px-5 lg:px-6 py-1.5 text-left text-[12px] transition-colors cursor-pointer min-w-0 ${
@@ -4281,14 +4370,14 @@ export function DeveloperPortal({
         >
           <div
             className="fixed inset-0 bg-[#1E1B4B]/35 backdrop-blur-xs"
-            onClick={() => setDrawerUserId('')}
+            onClick={() => commitAdminRoute({ drawerUserId: '' })}
           />
           <aside className="relative z-10 w-full max-w-md h-full bg-white border-l border-[#EAE1FF] shadow-[-12px_0_40px_rgba(84,35,184,0.12)] flex flex-col">
             <div className="px-5 py-4 border-b border-[#EAE1FF] bg-[#FAF8FF] flex items-center justify-between gap-3">
               <p className="text-sm font-bold text-[#1E1B4B]">{t.adminDrawerTitle}</p>
               <button
                 type="button"
-                onClick={() => setDrawerUserId('')}
+                onClick={() => commitAdminRoute({ drawerUserId: '' })}
                 aria-label={t.close}
                 className="w-8 h-8 rounded-full border border-[#DFD5FA] bg-white flex items-center justify-center text-[#5423B8] hover:bg-[#F2ECFF] transition-colors cursor-pointer"
               >

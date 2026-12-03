@@ -3299,7 +3299,7 @@ export default function App() {
               </button>
             </div>
           ) : dataLoading ? (
-            <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-1.5 sm:gap-2.5 lg:gap-4">
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3 lg:gap-4">
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
@@ -3378,7 +3378,7 @@ export default function App() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-7 gap-1.5 sm:gap-2.5 lg:gap-4">
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3 lg:gap-4">
               {visibleItems.folders.map((folder) => {
                 const stats = computeFolderStats(folder, files, folders);
                 return (

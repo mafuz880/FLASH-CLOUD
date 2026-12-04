@@ -96,26 +96,26 @@ export function SupabaseSetupModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-xs p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 ecube:bg-[#0C0C14]/35 backdrop-blur-xs p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="supabase-setup-modal-title"
     >
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white border border-[#DFD5FA] shadow-[0_24px_64px_rgba(30,27,75,0.22)] overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white ecube:bg-white border border-[#DFD5FA] ecube:border-[#DCDCE6] shadow-[0_24px_64px_rgba(30,27,75,0.22)] ecube:shadow-[0_24px_64px_rgba(12,12,20,0.16)] overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-[#E5DCFA] flex items-center justify-between gap-4 bg-[#FAF8FF]">
+        <div className="px-5 py-4 border-b border-[#E5DCFA] ecube:border-[#DCDCE6] flex items-center justify-between gap-4 bg-[#FAF8FF] ecube:bg-[#F7F7FA]">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#EFE9FE] text-[#5423B8] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#EFE9FE] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center shrink-0">
               <Database className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h2
                 id="supabase-setup-modal-title"
-                className="text-base font-bold text-[#1E1B4B] truncate"
+                className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] truncate"
               >
                 {t.setupModalTitle}
               </h2>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-xs text-slate-500 ecube:text-[#4A4A58] truncate">
                 {links.projectRef
                   ? `Connected project: ${links.projectRef}`
                   : 'Copy SQL schema and verify live database readiness'}
@@ -126,22 +126,22 @@ export function SupabaseSetupModal({
             type="button"
             onClick={onClose}
             aria-label="Close setup assistant"
-            className="w-8 h-8 rounded-lg border border-transparent hover:border-[#DFD5FA] hover:bg-white text-slate-500 hover:text-[#1E1B4B] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            className="w-8 h-8 rounded-lg border border-transparent hover:border-[#DFD5FA] hover:bg-white text-slate-500 hover:text-[#1E1B4B] ecube:hover:border-[#DCDCE6] ecube:hover:bg-[#EAEAF2] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6 text-sm text-[#1E1B4B]">
+        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6 text-sm text-[#1E1B4B] ecube:text-[#0C0C14]">
           {/* Step 1: Live Connection & Table Verification */}
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
-                <h3 className="text-sm font-bold text-[#1E1B4B]">
+                <h3 className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                   01. Live Connection & Database Check
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                   Verifies environment keys and whether all four required tables exist in Supabase.
                 </p>
               </div>
@@ -150,7 +150,7 @@ export function SupabaseSetupModal({
                 data-testid="run-live-supabase-check"
                 onClick={() => void handleRunCheck()}
                 disabled={checking}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5423B8] hover:bg-[#44199C] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] disabled:opacity-60 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 {checking ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -161,19 +161,19 @@ export function SupabaseSetupModal({
               </button>
             </div>
 
-            <div className="rounded-xl border border-[#E5DCFA] divide-y divide-[#EFE9FE] bg-white">
+            <div className="rounded-xl border border-[#E5DCFA] divide-y divide-[#EFE9FE] bg-white ecube:border-[#DCDCE6] ecube:divide-[#E6E6EE] ecube:bg-[#F7F7FA]">
               <div className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
-                <span className="font-semibold text-[#1E1B4B]">
+                <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                   Vercel / Environment Keys (URL & Public Key)
                 </span>
                 {activeConfig.configured ? (
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                    <CheckCircle2 className="w-3.5 h-3.5 ecube:text-emerald-600" />
                     <span>Connected</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                    <AlertCircle className="w-3.5 h-3.5" />
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                    <AlertCircle className="w-3.5 h-3.5 ecube:text-amber-600" />
                     <span>
                       {!activeConfig.hasUrl && !activeConfig.hasKey
                         ? 'Missing Keys'
@@ -190,22 +190,22 @@ export function SupabaseSetupModal({
                   key={row.table}
                   className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
                 >
-                  <span className="font-mono text-[#1E1B4B] tabular-nums">public.{row.table}</span>
+                  <span className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14] tabular-nums">public.{row.table}</span>
                   {checking ? (
-                    <span className="text-slate-400">Checking...</span>
+                    <span className="text-slate-400 ecube:text-[#4A4A58]">Checking...</span>
                   ) : row.status === 'ready' ? (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                      <CheckCircle2 className="w-3.5 h-3.5 ecube:text-emerald-600" />
                       <span>Table Ready</span>
                     </span>
                   ) : row.status === 'missing' ? (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-red-700 whitespace-nowrap">
-                      <AlertCircle className="w-3.5 h-3.5" />
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-red-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                      <AlertCircle className="w-3.5 h-3.5 ecube:text-red-600" />
                       <span>SQL Setup Needed</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                      <AlertCircle className="w-3.5 h-3.5" />
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                      <AlertCircle className="w-3.5 h-3.5 ecube:text-amber-600" />
                       <span>Awaiting Keys / Network</span>
                     </span>
                   )}
@@ -218,22 +218,22 @@ export function SupabaseSetupModal({
                     data-testid="setup-user-deleted-column-row"
                     className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
                   >
-                    <span className="font-mono text-[#1E1B4B]">public.files (user_deleted column)</span>
+                    <span className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14]">public.files (user_deleted column)</span>
                     {checking ? (
-                      <span className="text-slate-400">Checking...</span>
+                      <span className="text-slate-400 ecube:text-[#4A4A58]">Checking...</span>
                     ) : health.userDeletedColumnStatus === 'ready' ? (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <CheckCircle2 className="w-3.5 h-3.5 ecube:text-emerald-600" />
                         <span>Column Ready</span>
                       </span>
                     ) : health.userDeletedColumnStatus === 'missing' ? (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                        <AlertCircle className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5 ecube:text-amber-600" />
                         <span>Update SQL Needed</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                        <AlertCircle className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5 ecube:text-amber-600" />
                         <span>Awaiting Keys / Network</span>
                       </span>
                     )}
@@ -243,24 +243,24 @@ export function SupabaseSetupModal({
                     data-testid="setup-sub-admin-column-row"
                     className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
                   >
-                    <span className="font-mono text-[#1E1B4B]">
+                    <span className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14]">
                       public.user_profiles (is_sub_admin column)
                     </span>
                     {checking ? (
-                      <span className="text-slate-400">Checking...</span>
+                      <span className="text-slate-400 ecube:text-[#4A4A58]">Checking...</span>
                     ) : health.subAdminColumnStatus === 'ready' ? (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <CheckCircle2 className="w-3.5 h-3.5 ecube:text-emerald-600" />
                         <span>Column Ready</span>
                       </span>
                     ) : health.subAdminColumnStatus === 'missing' ? (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                        <AlertCircle className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5 ecube:text-amber-600" />
                         <span>Update SQL Needed</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                        <AlertCircle className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5 ecube:text-amber-600" />
                         <span>Awaiting Keys / Network</span>
                       </span>
                     )}
@@ -270,22 +270,22 @@ export function SupabaseSetupModal({
                     data-testid="setup-admin-settings-table-row"
                     className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
                   >
-                    <span className="font-mono text-[#1E1B4B]">public.admin_settings</span>
+                    <span className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14]">public.admin_settings</span>
                     {checking ? (
-                      <span className="text-slate-400">Checking...</span>
+                      <span className="text-slate-400 ecube:text-[#4A4A58]">Checking...</span>
                     ) : health.adminSettingsTableStatus === 'ready' ? (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 whitespace-nowrap">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <CheckCircle2 className="w-3.5 h-3.5 ecube:text-emerald-600" />
                         <span>Table Ready</span>
                       </span>
                     ) : health.adminSettingsTableStatus === 'missing' ? (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                        <AlertCircle className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5 ecube:text-amber-600" />
                         <span>Update SQL Needed</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 whitespace-nowrap">
-                        <AlertCircle className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 ecube:text-[#0C0C14] whitespace-nowrap">
+                        <AlertCircle className="w-3.5 h-3.5 ecube:text-amber-600" />
                         <span>Awaiting Keys / Network</span>
                       </span>
                     )}
@@ -296,13 +296,13 @@ export function SupabaseSetupModal({
           </section>
 
           {/* Step 2: 1-Click Copy SQL & Direct Open Link */}
-          <section className="pt-4 border-t border-[#E5DCFA] space-y-3">
+          <section className="pt-4 border-t border-[#E5DCFA] ecube:border-[#DCDCE6] space-y-3">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
-                <h3 className="text-sm font-bold text-[#1E1B4B]">
+                <h3 className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                   02. Run SQL Schema in Supabase Dashboard
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5 leading-relaxed">
                   Click <strong>Copy SQL</strong> below, open the Supabase SQL Editor, paste it, and
                   click <strong>Run</strong> (bottom-right). Then click <strong>Check Live Setup</strong> above.
                 </p>
@@ -312,16 +312,16 @@ export function SupabaseSetupModal({
                   type="button"
                   data-testid="copy-migration-sql-button"
                   onClick={() => void copyValue('migration-sql', USER_DELETED_MIGRATION_SQL)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 ecube:border-amber-600/35 ecube:bg-amber-50 ecube:hover:bg-amber-100 ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
                 >
                   {copiedId === 'migration-sql' ? (
                     <>
-                      <Check className="w-3.5 h-3.5" />
+                      <Check className="w-3.5 h-3.5 ecube:text-emerald-600" />
                       <span>{t.copied}</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy className="w-3.5 h-3.5 ecube:text-amber-700" />
                       <span>{t.copyMigrationSqlBtn}</span>
                     </>
                   )}
@@ -330,7 +330,7 @@ export function SupabaseSetupModal({
                   type="button"
                   data-testid="copy-supabase-sql-button"
                   onClick={() => void copyValue('sql', schemaSql)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFE9FE] text-[#5423B8] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFE9FE] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
                 >
                   {copiedId === 'sql' ? (
                     <>
@@ -348,7 +348,7 @@ export function SupabaseSetupModal({
                   href={links.sqlEditorUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1E1B4B] hover:bg-[#2F2A6B] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1E1B4B] hover:bg-[#2F2A6B] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold transition-colors whitespace-nowrap"
                 >
                   <span>Open SQL Editor</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -356,17 +356,17 @@ export function SupabaseSetupModal({
               </div>
             </div>
 
-            <pre className="p-3.5 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed max-h-48 overflow-auto border border-slate-800 select-all">
+            <pre className="p-3.5 rounded-xl bg-slate-950 ecube:bg-[#F7F7FA] text-slate-100 ecube:text-[#0C0C14] font-mono text-[11px] leading-relaxed max-h-48 overflow-auto border border-slate-800 ecube:border-[#DCDCE6] select-all">
               <code>{schemaSql}</code>
             </pre>
           </section>
 
           {/* Step 3: Google OAuth & Bilingual Vercel Redirect Diagnostic */}
-          <section className="pt-4 border-t border-[#E5DCFA] space-y-3">
+          <section className="pt-4 border-t border-[#E5DCFA] ecube:border-[#DCDCE6] space-y-3">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
-                <h3 className="text-sm font-bold text-[#1E1B4B]">{t.setupStep3Title}</h3>
-                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                <h3 className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">{t.setupStep3Title}</h3>
+                <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5 leading-relaxed">
                   {t.setupStep3Subtitle}
                 </p>
               </div>
@@ -375,7 +375,7 @@ export function SupabaseSetupModal({
                   href={links.authProvidersUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-[#5423B8] text-xs font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold transition-colors whitespace-nowrap"
                 >
                   <span>{t.setupOpenGoogleProviderBtn}</span>
                   <ExternalLink className="w-3 h-3" />
@@ -385,7 +385,7 @@ export function SupabaseSetupModal({
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="open-supabase-url-config"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold transition-colors whitespace-nowrap"
                 >
                   <span>{t.setupOpenUrlConfigBtn}</span>
                   <ExternalLink className="w-3 h-3" />
@@ -393,20 +393,22 @@ export function SupabaseSetupModal({
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#E5DCFA] divide-y divide-[#EFE9FE] bg-[#FAF8FF]">
+            <div className="rounded-xl border border-[#E5DCFA] divide-y divide-[#EFE9FE] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:divide-[#E6E6EE] ecube:bg-[#F7F7FA]">
               {currentOrigin && (
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-500">
+                    <div className="text-[11px] font-semibold text-slate-500 ecube:text-[#4A4A58]">
                       {t.setupCurrentOriginLabel}
                     </div>
-                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
+                    <div className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14] truncate mt-0.5">
                       {currentOrigin}
                     </div>
                   </div>
                   <span
                     className={`text-[11px] font-semibold whitespace-nowrap ${
-                      oauthResolution.isPreviewOrigin ? 'text-amber-700' : 'text-emerald-700'
+                      oauthResolution.isPreviewOrigin
+                        ? 'text-amber-700 ecube:text-[#0C0C14] ecube:px-2 ecube:py-0.5 ecube:rounded-full ecube:bg-amber-50 ecube:border ecube:border-amber-600/30'
+                        : 'text-emerald-700 ecube:text-[#0C0C14] ecube:px-2 ecube:py-0.5 ecube:rounded-full ecube:bg-emerald-50 ecube:border ecube:border-emerald-600/30'
                     }`}
                   >
                     {oauthResolution.isPreviewOrigin ? t.setupPreviewBadge : t.setupProdBadge}
@@ -417,12 +419,12 @@ export function SupabaseSetupModal({
               {oauthResolution.redirectTo && (
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-500">
+                    <div className="text-[11px] font-semibold text-slate-500 ecube:text-[#4A4A58]">
                       {t.setupOAuthTargetLabel}
                     </div>
                     <div
                       data-testid="oauth-active-return-url"
-                      className="font-mono text-[#5423B8] font-semibold truncate mt-0.5"
+                      className="font-mono text-[#5423B8] ecube:text-[#0C0C14] font-semibold truncate mt-0.5"
                     >
                       {oauthResolution.redirectTo}
                     </div>
@@ -433,17 +435,17 @@ export function SupabaseSetupModal({
               {links.googleCallbackUrl && (
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-500">
+                    <div className="text-[11px] font-semibold text-slate-500 ecube:text-[#4A4A58]">
                       Google Cloud Authorized Redirect URI
                     </div>
-                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
+                    <div className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14] truncate mt-0.5">
                       {links.googleCallbackUrl}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => void copyValue('callback', links.googleCallbackUrl)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] hover:bg-[#EFE9FE] ecube:bg-white ecube:border-[#DCDCE6] ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {copiedId === 'callback' ? (
                       <>
@@ -463,12 +465,12 @@ export function SupabaseSetupModal({
               {canonicalOrigin && (
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-500">
+                    <div className="text-[11px] font-semibold text-slate-500 ecube:text-[#4A4A58]">
                       {t.setupSiteUrlLabel}
                     </div>
                     <div
                       data-testid="canonical-site-url-value"
-                      className="font-mono text-[#1E1B4B] truncate mt-0.5"
+                      className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14] truncate mt-0.5"
                     >
                       {canonicalOrigin}
                     </div>
@@ -476,7 +478,7 @@ export function SupabaseSetupModal({
                   <button
                     type="button"
                     onClick={() => void copyValue('site-url', canonicalOrigin)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] hover:bg-[#EFE9FE] ecube:bg-white ecube:border-[#DCDCE6] ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {copiedId === 'site-url' ? (
                       <>
@@ -496,17 +498,17 @@ export function SupabaseSetupModal({
               {redirectWildcard && (
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-500">
+                    <div className="text-[11px] font-semibold text-slate-500 ecube:text-[#4A4A58]">
                       {t.setupRedirectWildcardLabel}
                     </div>
-                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
+                    <div className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14] truncate mt-0.5">
                       {redirectWildcard}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => void copyValue('redirect-wildcard', redirectWildcard)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] hover:bg-[#EFE9FE] ecube:bg-white ecube:border-[#DCDCE6] ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {copiedId === 'redirect-wildcard' ? (
                       <>
@@ -526,17 +528,17 @@ export function SupabaseSetupModal({
               {exactOriginUrl && (
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-500">
+                    <div className="text-[11px] font-semibold text-slate-500 ecube:text-[#4A4A58]">
                       {t.setupRedirectExactLabel}
                     </div>
-                    <div className="font-mono text-[#1E1B4B] truncate mt-0.5">
+                    <div className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14] truncate mt-0.5">
                       {exactOriginUrl}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => void copyValue('redirect-exact', exactOriginUrl)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold cursor-pointer hover:bg-[#EFE9FE] whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#DFD5FA] text-[#5423B8] hover:bg-[#EFE9FE] ecube:bg-white ecube:border-[#DCDCE6] ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {copiedId === 'redirect-exact' ? (
                       <>
@@ -554,10 +556,10 @@ export function SupabaseSetupModal({
               )}
             </div>
 
-            <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3 space-y-1.5 leading-relaxed">
+            <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 ecube:text-[#0C0C14] ecube:bg-amber-50 ecube:border-amber-600/30 rounded-xl px-3.5 py-3 space-y-1.5 leading-relaxed">
               <p className="font-bold">{t.setupVercelFixTitle}</p>
-              <p className="text-amber-900">{t.setupVercelFixDesc}</p>
-              <ol className="list-decimal list-inside space-y-1 pt-1 text-amber-950 font-medium">
+              <p className="text-amber-900 ecube:text-[#4A4A58]">{t.setupVercelFixDesc}</p>
+              <ol className="list-decimal list-inside space-y-1 pt-1 text-amber-950 ecube:text-[#0C0C14] font-medium">
                 <li>{t.setupVercelStep1}</li>
                 <li>{t.setupVercelStep2}</li>
                 <li>{t.setupVercelStep3}</li>
@@ -567,9 +569,9 @@ export function SupabaseSetupModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-[#E5DCFA] bg-[#FAF8FF] flex items-center justify-between gap-3 flex-wrap text-xs">
-          <div className="flex items-center gap-2 text-slate-500">
-            <ShieldCheck className="w-4 h-4 text-[#5423B8] shrink-0" />
+        <div className="px-5 py-3.5 border-t border-[#E5DCFA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] flex items-center justify-between gap-3 flex-wrap text-xs">
+          <div className="flex items-center gap-2 text-slate-500 ecube:text-[#4A4A58]">
+            <ShieldCheck className="w-4 h-4 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
             <span>
               {health?.schemaUpToDate
                 ? 'Database tables & columns verified and ready.'
@@ -581,7 +583,7 @@ export function SupabaseSetupModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            className="px-4 py-2 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             Done
           </button>

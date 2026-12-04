@@ -15,8 +15,17 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      try {
+        if (window.localStorage.getItem('flash_cloud_theme_v1') === 'ecube') {
+          document.documentElement.setAttribute('data-theme', 'ecube');
+          document.documentElement.classList.remove('dark');
+          document.documentElement.style.colorScheme = 'light';
+        }
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-white text-slate-900 antialiased selection:bg-[#5423B8]/15 selection:text-[#5423B8]">
+  <body class="bg-white ecube:bg-[#F3F3F7] text-[#1E1B4B] ecube:text-[#0C0C14] antialiased selection:bg-[#5423B8]/15 ecube:selection:bg-[#0C0C14]/15 selection:text-[#5423B8] ecube:selection:text-[#0C0C14]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

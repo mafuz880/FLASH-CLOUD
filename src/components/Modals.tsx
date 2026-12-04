@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowBigUp,
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
+  Clock,
   CloudUpload,
   Copy,
   CornerDownLeft,
@@ -39,12 +41,17 @@ import { HELPLINE_EMAIL, sendHelplineEmailViaGmail } from '../services/gmailServ
 import {
   MAX_BATCH_UPLOAD_FILES,
   MAX_UPLOAD_FILE_BYTES,
+  RECENT_UPLOAD_SPEED_STORAGE_KEY,
   SCHEMA_LIMITS,
   USER_DELETED_MIGRATION_SQL,
   buildGalleryThumbnailUrl,
   buildStorageUrl,
   clampPanOffset,
+  advanceUploadThroughputTracker,
   computeBatchUploadProgress,
+  estimatePreUploadTotalEta,
+  estimateUploadSpeedAndEta,
+  filterOutDuplicateQueueFiles,
   computeFocalZoomState,
   computePullDismissVisuals,
   computeRotatedMediaFrame,
@@ -52,28 +59,41 @@ import {
   computeTwoFingerRotationStep,
   formatFileSize,
   formatShortDate,
+  inspectQueueDuplicates,
   isSchemaOrRlsErrorMessage,
   mergeUploadQueueFiles,
+  parseRecentUploadSpeedSnapshot,
+  resolveBaselineUploadSpeed,
   resolveCarouselPagerSlots,
   resolveTargetSlideDirection,
+  serializeRecentUploadSpeedSnapshot,
   shouldDismissVerticalSwipe,
   snapRotationToQuarterTurn,
   stepCarouselIndex,
   validateLockerPin,
+  type BaselineUploadSpeedResult,
   type MediaPanOffset,
+  type UploadThroughputTracker,
 } from '../utils/cloudLogic';
 import {
+  formatActiveBatchTotalEta,
   formatBatchCompletedCount,
+  formatDuplicateWarningSummary,
+  formatPreUploadTotalEta,
   formatQueueOverflowWarning,
   formatQueueSummary,
   formatSelectedFilesSummary,
+  formatTransferSpeed,
+  formatUploadEta,
   localizeLockerPinError,
   useLanguage,
 } from '../i18n/LanguageContext';
+import { useTheme } from '../theme/ThemeContext';
 
 interface UploadModalProps {
   open: boolean;
   folders: CloudFolder[];
+  existingFiles?: CloudFile[];
   defaultFolderId: string;
   isLockerMode?: boolean;
   initialFiles?: File[];
@@ -88,9 +108,47 @@ interface UploadModalProps {
   onOpenSetupGuide?: () => void;
 }
 
+function readBaselineUploadSpeed(): BaselineUploadSpeedResult {
+  let savedSnapshot = null;
+  let downlinkMbps: number | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      savedSnapshot = parseRecentUploadSpeedSnapshot(
+        window.localStorage.getItem(RECENT_UPLOAD_SPEED_STORAGE_KEY)
+      );
+    } catch {
+      savedSnapshot = null;
+    }
+    try {
+      const nav = window.navigator as Navigator & {
+        connection?: { downlink?: number };
+      };
+      if (typeof nav?.connection?.downlink === 'number') {
+        downlinkMbps = nav.connection.downlink;
+      }
+    } catch {
+      downlinkMbps = null;
+    }
+  }
+  return resolveBaselineUploadSpeed({ savedSnapshot, downlinkMbps });
+}
+
+function persistRecentUploadSpeed(bytesPerSec: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serialized = serializeRecentUploadSpeedSnapshot(bytesPerSec, Date.now());
+    if (serialized) {
+      window.localStorage.setItem(RECENT_UPLOAD_SPEED_STORAGE_KEY, serialized);
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
 export function UploadModal({
   open,
   folders,
+  existingFiles = [],
   defaultFolderId,
   isLockerMode = false,
   initialFiles,
@@ -102,15 +160,28 @@ export function UploadModal({
 }: UploadModalProps) {
   const { lang, t } = useLanguage();
   const inputRef = useRef<HTMLInputElement>(null);
+  const duplicateBannerRef = useRef<HTMLDivElement>(null);
   const completedRef = useRef<Set<number>>(new Set());
   const selectedFilesRef = useRef<File[]>([]);
   const pendingProgressRef = useRef<Record<number, number>>({});
+  const liveProgressRef = useRef<Record<number, number>>({});
+  const batchTrackerRef = useRef<UploadThroughputTracker | null>(null);
+  const fileTrackersRef = useRef<Record<number, UploadThroughputTracker>>({});
   const progressFlushTimerRef = useRef<number | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [targetFolderId, setTargetFolderId] = useState<string>(defaultFolderId);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [progressMap, setProgressMap] = useState<Record<number, number>>({});
+  const [timingSnapshot, setTimingSnapshot] = useState<{
+    batch: UploadThroughputTracker | null;
+    files: Record<number, UploadThroughputTracker>;
+  }>({ batch: null, files: {} });
+  const [baselineSpeed, setBaselineSpeed] = useState<BaselineUploadSpeedResult>(() =>
+    readBaselineUploadSpeed()
+  );
+  const [uploadTickNowMs, setUploadTickNowMs] = useState<number>(() => Date.now());
+  const [acknowledgedDupKeys, setAcknowledgedDupKeys] = useState<Set<string>>(() => new Set());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sqlCopied, setSqlCopied] = useState(false);
   const [showInlineFolder, setShowInlineFolder] = useState(false);
@@ -131,6 +202,11 @@ export function UploadModal({
     if (Object.keys(patch).length === 0) return;
     pendingProgressRef.current = {};
     setProgressMap((prev) => ({ ...prev, ...patch }));
+    setTimingSnapshot({
+      batch: batchTrackerRef.current,
+      files: { ...fileTrackersRef.current },
+    });
+    setUploadTickNowMs(Date.now());
   };
 
   const appendFilesToQueue = (incoming: File[]) => {
@@ -164,9 +240,14 @@ export function UploadModal({
         progressFlushTimerRef.current = null;
       }
       pendingProgressRef.current = {};
+      liveProgressRef.current = {};
+      batchTrackerRef.current = null;
+      fileTrackersRef.current = {};
       selectedFilesRef.current = [];
       setSelectedFiles([]);
       setProgressMap({});
+      setTimingSnapshot({ batch: null, files: {} });
+      setAcknowledgedDupKeys(new Set());
       setErrorMsg(null);
       setSqlCopied(false);
       completedRef.current.clear();
@@ -185,10 +266,25 @@ export function UploadModal({
     setShowInlineFolder(!isLockerMode && currentFolders.length === 0);
     setNewFolderName(!isLockerMode && currentFolders.length === 0 ? 'My Files' : '');
     setErrorMsg(null);
+    liveProgressRef.current = {};
+    batchTrackerRef.current = null;
+    fileTrackersRef.current = {};
     setProgressMap({});
+    setTimingSnapshot({ batch: null, files: {} });
+    setBaselineSpeed(readBaselineUploadSpeed());
+    setAcknowledgedDupKeys(new Set());
     completedRef.current.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, defaultFolderId, isLockerMode]);
+
+  React.useEffect(() => {
+    if (!uploading) return;
+    setUploadTickNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setUploadTickNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [uploading]);
 
   React.useEffect(() => {
     if (!open || !initialFiles || initialFiles.length === 0 || uploading) return;
@@ -221,13 +317,64 @@ export function UploadModal({
     }
   }, [open, folders, defaultFolderId, targetFolderId, isLockerMode]);
 
+  const duplicateInspection = React.useMemo(
+    () => inspectQueueDuplicates(selectedFiles, existingFiles, acknowledgedDupKeys),
+    [selectedFiles, existingFiles, acknowledgedDupKeys]
+  );
+
   if (!open) return null;
 
   const batchSummary = computeBatchUploadProgress(selectedFiles, progressMap);
+  const preUploadTotalSeconds =
+    !uploading && batchSummary.totalBytes > 0
+      ? estimatePreUploadTotalEta({
+          totalBytes: batchSummary.totalBytes,
+          baselineBytesPerSec: baselineSpeed.bytesPerSec,
+        })
+      : null;
+  const batchEtaSummary = uploading
+    ? estimateUploadSpeedAndEta({
+        tracker: timingSnapshot.batch,
+        uploadedBytes: batchSummary.uploadedBytes,
+        totalBytes: batchSummary.totalBytes,
+        nowMs: Math.max(uploadTickNowMs, timingSnapshot.batch?.lastSampleMs ?? 0),
+        isFinalizing:
+          batchSummary.overallPercent >= 98 &&
+          batchSummary.completedFiles < batchSummary.totalFiles,
+      })
+    : null;
+  const activeWarmupEtaSeconds =
+    uploading &&
+    batchEtaSummary &&
+    !batchEtaSummary.isFinalizing &&
+    (batchEtaSummary.isCalculating || batchEtaSummary.etaSeconds === null)
+      ? estimatePreUploadTotalEta({
+          totalBytes: Math.max(0, batchSummary.totalBytes - batchSummary.uploadedBytes),
+          baselineBytesPerSec: baselineSpeed.bytesPerSec,
+        })
+      : null;
 
   const handleFilesAdded = (list: FileList | null) => {
     if (!list || list.length === 0) return;
     appendFilesToQueue(Array.from(list));
+  };
+
+  const handleSkipDuplicates = () => {
+    const next = filterOutDuplicateQueueFiles(selectedFiles, duplicateInspection.matchedIndices);
+    selectedFilesRef.current = next;
+    setSelectedFiles(next);
+    setErrorMsg(null);
+  };
+
+  const handleUploadDuplicatesAnyway = () => {
+    setAcknowledgedDupKeys((prev) => {
+      const next = new Set(prev);
+      for (const match of duplicateInspection.unacknowledgedMatches) {
+        next.add(match.signature);
+      }
+      return next;
+    });
+    setErrorMsg(null);
   };
 
   const handleCreateFolder = async () => {
@@ -248,11 +395,22 @@ export function UploadModal({
       setErrorMsg(t.chooseOneFileError);
       return;
     }
+    if (duplicateInspection.unacknowledgedMatches.length > 0) {
+      setErrorMsg(t.duplicateConfirmRequiredError);
+      duplicateBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
+    const startMs = Date.now();
     setUploading(true);
     setErrorMsg(null);
     completedRef.current.clear();
     pendingProgressRef.current = {};
+    liveProgressRef.current = {};
+    batchTrackerRef.current = advanceUploadThroughputTracker(null, 0, startMs);
+    fileTrackersRef.current = {};
     setProgressMap({});
+    setTimingSnapshot({ batch: batchTrackerRef.current, files: {} });
+    setUploadTickNowMs(startMs);
     try {
       let destinationId = targetFolderId;
       if ((!destinationId && !isLockerMode) || showInlineFolder) {
@@ -263,25 +421,64 @@ export function UploadModal({
         setNewFolderName('');
       }
       await onUploadFiles(selectedFiles, destinationId, (idx, pct) => {
-        if (pct >= 100) {
+        const now = Date.now();
+        const safePct = Math.min(100, Math.max(0, Number.isFinite(pct) ? pct : 0));
+        liveProgressRef.current[idx] = safePct;
+
+        const targetFile = selectedFilesRef.current[idx];
+        if (targetFile && safePct > 0 && safePct < 100) {
+          const fileBytes = Math.round(Math.max(0, targetFile.size) * (safePct / 100));
+          fileTrackersRef.current[idx] = advanceUploadThroughputTracker(
+            fileTrackersRef.current[idx] ?? null,
+            fileBytes,
+            now
+          );
+        }
+
+        const liveBatch = computeBatchUploadProgress(
+          selectedFilesRef.current,
+          liveProgressRef.current
+        );
+        batchTrackerRef.current = advanceUploadThroughputTracker(
+          batchTrackerRef.current,
+          liveBatch.uploadedBytes,
+          now
+        );
+
+        if (safePct >= 100) {
           completedRef.current.add(idx);
           pendingProgressRef.current[idx] = 100;
           flushPendingProgress();
           return;
         }
-        pendingProgressRef.current[idx] = pct;
+        pendingProgressRef.current[idx] = safePct;
         if (progressFlushTimerRef.current === null) {
           progressFlushTimerRef.current = window.setTimeout(flushPendingProgress, 80);
         }
       });
       flushPendingProgress();
+      const measuredRate = batchTrackerRef.current?.emaBytesPerSec ?? 0;
+      if (measuredRate > 0) {
+        persistRecentUploadSpeed(measuredRate);
+        setBaselineSpeed(readBaselineUploadSpeed());
+      }
       selectedFilesRef.current = [];
+      liveProgressRef.current = {};
+      batchTrackerRef.current = null;
+      fileTrackersRef.current = {};
       setSelectedFiles([]);
       setProgressMap({});
+      setTimingSnapshot({ batch: null, files: {} });
+      setAcknowledgedDupKeys(new Set());
       completedRef.current.clear();
       onClose();
     } catch (err) {
       flushPendingProgress();
+      const partialRate = batchTrackerRef.current?.emaBytesPerSec ?? 0;
+      if (partialRate > 0) {
+        persistRecentUploadSpeed(partialRate);
+        setBaselineSpeed(readBaselineUploadSpeed());
+      }
       // Remove files that already uploaded & saved so retrying only uploads remaining files.
       if (completedRef.current.size > 0) {
         const done = new Set(completedRef.current);
@@ -289,6 +486,10 @@ export function UploadModal({
         selectedFilesRef.current = remaining;
         setSelectedFiles(remaining);
         setProgressMap({});
+        liveProgressRef.current = {};
+        batchTrackerRef.current = null;
+        fileTrackersRef.current = {};
+        setTimingSnapshot({ batch: null, files: {} });
         completedRef.current.clear();
       }
       setErrorMsg(err instanceof Error ? err.message : t.uploadFailed);
@@ -299,13 +500,13 @@ export function UploadModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/35 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upload-modal-title"
     >
-      <div className="w-full max-w-lg rounded-3xl bg-white border border-[#E5DCFA] shadow-[0_24px_64px_rgba(84,35,184,0.22)] overflow-hidden flex flex-col max-h-[92vh]">
-        <div className="px-5 sm:px-6 py-4 bg-gradient-to-r from-[#5423B8] to-[#6D38E8] text-white flex items-center justify-between shrink-0">
+      <div className="w-full max-w-lg rounded-3xl bg-white ecube:bg-white border border-[#E5DCFA] ecube:border-[#DCDCE6] shadow-[0_24px_64px_rgba(84,35,184,0.22)] ecube:shadow-[0_24px_64px_rgba(12,12,20,0.16)] overflow-hidden flex flex-col max-h-[92vh]">
+        <div className="px-5 sm:px-6 py-4 bg-gradient-to-r from-[#5423B8] to-[#6D38E8] ecube:bg-none ecube:bg-[#F7F7FA] ecube:border-b ecube:border-[#E2E2EC] text-white ecube:text-[#0C0C14] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             {isLockerMode ? <Lock className="w-5 h-5" /> : <CloudUpload className="w-5 h-5" />}
             <h2 id="upload-modal-title" className="text-base font-bold">
@@ -316,7 +517,7 @@ export function UploadModal({
             type="button"
             onClick={() => !uploading && onClose()}
             aria-label={t.close}
-            className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer"
+            className="p-1.5 rounded-full hover:bg-white/20 ecube:hover:bg-[#0C0C14]/10 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -328,7 +529,7 @@ export function UploadModal({
             <div className="flex items-center justify-between mb-1.5">
               <label
                 htmlFor="upload-folder-select"
-                className="text-xs font-semibold text-[#1E1B4B]"
+                className="text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]"
               >
                 {isLockerMode ? t.lockerDestinationLabel : t.destinationFolderLabel}
               </label>
@@ -336,7 +537,7 @@ export function UploadModal({
                 <button
                   type="button"
                   onClick={() => setShowInlineFolder((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#5423B8] ecube:text-[#0C0C14] hover:underline cursor-pointer"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                   <span>{showInlineFolder ? t.chooseExisting : t.newFolder}</span>
@@ -352,13 +553,13 @@ export function UploadModal({
                   onChange={(e) => setNewFolderName(e.target.value)}
                   placeholder={t.newFolderPlaceholder}
                   maxLength={100}
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30"
+                  className="flex-1 px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#0C0C14] ecube:placeholder:text-[#4A4A58]/60 focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 ecube:focus:ring-[#0C0C14]/20"
                 />
                 {(activeFolders.length > 0 || isLockerMode) && (
                   <button
                     type="button"
                     onClick={handleCreateFolder}
-                    className="px-4 py-2 rounded-xl bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#43189C] cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#5423B8] text-white hover:bg-[#43189C] ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold cursor-pointer"
                   >
                     {t.create}
                   </button>
@@ -369,7 +570,7 @@ export function UploadModal({
                 id="upload-folder-select"
                 value={targetFolderId}
                 onChange={(e) => setTargetFolderId(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30"
+                className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#0C0C14] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 ecube:focus:ring-[#0C0C14]/20"
               >
                 {isLockerMode && <option value="">{t.lockerVaultRoot}</option>}
                 {activeFolders.map((folder) => (
@@ -395,8 +596,8 @@ export function UploadModal({
             }}
             className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
               dragging
-                ? 'border-[#5423B8] bg-[#F2ECFF]'
-                : 'border-[#D9CEFA] bg-[#FAF8FF] hover:border-[#5423B8]/60'
+                ? 'border-[#5423B8] bg-[#F2ECFF] ecube:border-[#0C0C14] ecube:bg-[#EAEAF2]'
+                : 'border-[#D9CEFA] bg-[#FAF8FF] hover:border-[#5423B8]/60 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:border-[#0C0C14]/50'
             }`}
           >
             <input
@@ -410,19 +611,19 @@ export function UploadModal({
               className="sr-only"
               id="flash-cloud-file-input"
             />
-            <CloudUpload className="w-10 h-10 text-[#5423B8] mx-auto mb-2" />
-            <p className="text-sm font-semibold text-[#1E1B4B]">
+            <CloudUpload className="w-10 h-10 text-[#5423B8] ecube:text-[#0C0C14] mx-auto mb-2" />
+            <p className="text-sm font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
               {t.dropFilesPrompt}
             </p>
-            <p className="text-xs text-slate-600 mt-1 mb-1">
+            <p className="text-xs text-slate-600 ecube:text-[#4A4A58] mt-1 mb-1">
               {t.maxBatchSubtitle}
             </p>
-            <p className="text-[11px] font-semibold text-amber-700 mb-4">
+            <p className="text-[11px] font-semibold text-amber-700 ecube:text-[#0C0C14] mb-4">
               {t.maxUploadWarning}
             </p>
             <label
               htmlFor="flash-cloud-file-input"
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold cursor-pointer shadow-sm transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer shadow-sm ecube:shadow-none transition-colors"
             >
               {t.chooseFilesBtn}
             </label>
@@ -431,11 +632,11 @@ export function UploadModal({
           {/* Queue Summary + Overall Batch Progress + Selected Files Queue */}
           {selectedFiles.length > 0 && (
             <div className="space-y-3">
-              <div className="rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] px-3.5 py-2.5 space-y-2">
+              <div className="rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] px-3.5 py-2.5 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span
                     data-testid="upload-queue-summary"
-                    className="text-xs font-bold text-[#1E1B4B] tabular-nums"
+                    className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14] tabular-nums"
                   >
                     {formatQueueSummary(
                       lang,
@@ -449,7 +650,7 @@ export function UploadModal({
                       <button
                         type="button"
                         onClick={() => inputRef.current?.click()}
-                        className="text-xs font-semibold text-[#5423B8] hover:underline cursor-pointer whitespace-nowrap"
+                        className="text-xs font-semibold text-[#5423B8] ecube:text-[#0C0C14] hover:underline cursor-pointer whitespace-nowrap"
                       >
                         {t.addMoreFilesBtn}
                       </button>
@@ -458,9 +659,10 @@ export function UploadModal({
                         onClick={() => {
                           selectedFilesRef.current = [];
                           setSelectedFiles([]);
+                          setAcknowledgedDupKeys(new Set());
                           setErrorMsg(null);
                         }}
-                        className="text-xs font-semibold text-slate-500 hover:text-red-600 cursor-pointer whitespace-nowrap"
+                        className="text-xs font-semibold text-slate-500 hover:text-red-600 ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] cursor-pointer whitespace-nowrap"
                       >
                         {t.clearQueueBtn}
                       </button>
@@ -468,7 +670,7 @@ export function UploadModal({
                   ) : (
                     <span
                       data-testid="upload-batch-progress-label"
-                      className="text-xs font-bold text-[#5423B8] tabular-nums"
+                      className="text-xs font-bold text-[#5423B8] ecube:text-[#0C0C14] tabular-nums"
                     >
                       {formatBatchCompletedCount(
                         lang,
@@ -480,24 +682,169 @@ export function UploadModal({
                   )}
                 </div>
 
+                {!uploading && preUploadTotalSeconds !== null && (
+                  <div
+                    data-testid="upload-preupload-eta-row"
+                    className="flex items-center justify-between gap-2 text-[11px] tabular-nums pt-1.5 border-t border-[#DFD5FA]/60 ecube:border-[#DCDCE6]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-slate-600 ecube:text-[#4A4A58] font-medium whitespace-nowrap">
+                      <Clock
+                        className="w-3 h-3 text-[#5423B8] ecube:text-[#0C0C14] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span data-testid="upload-preupload-speed">
+                        {t.estimatedSpeedPrefix} ~{formatTransferSpeed(baselineSpeed.bytesPerSec, lang)}
+                        {baselineSpeed.source === 'recent'
+                          ? ` (${t.speedSourceRecent})`
+                          : baselineSpeed.source === 'network'
+                          ? ` (${t.speedSourceNetwork})`
+                          : ''}
+                      </span>
+                    </span>
+                    <span
+                      data-testid="upload-preupload-total-eta"
+                      className="font-bold text-[#1E1B4B] ecube:text-[#0C0C14] whitespace-nowrap"
+                    >
+                      {formatPreUploadTotalEta(preUploadTotalSeconds, lang)}
+                    </span>
+                  </div>
+                )}
+
                 {uploading && (
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 ecube:text-[#4A4A58]">
                       <span>{t.batchProgressLabel}</span>
                       <span className="tabular-nums">
                         {formatFileSize(batchSummary.uploadedBytes)} /{' '}
                         {formatFileSize(batchSummary.totalBytes)}
                       </span>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-[#E5DCFA] overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-[#E5DCFA] ecube:bg-[#DCDCE6] overflow-hidden">
                       <div
-                        className="h-full bg-gradient-to-r from-[#5423B8] to-[#7C3AED] transition-all duration-150"
+                        className="h-full bg-gradient-to-r from-[#5423B8] to-[#7C3AED] ecube:bg-none ecube:bg-[#0C0C14] transition-all duration-150"
                         style={{ width: `${batchSummary.overallPercent}%` }}
                       />
                     </div>
+                    {batchEtaSummary && (
+                      <div
+                        data-testid="upload-batch-eta-row"
+                        className="flex items-center justify-between gap-2 text-[11px] tabular-nums pt-0.5"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-slate-600 ecube:text-[#4A4A58] font-medium whitespace-nowrap">
+                          <Clock
+                            className="w-3 h-3 text-[#5423B8] ecube:text-[#0C0C14] shrink-0"
+                            aria-hidden="true"
+                          />
+                          {batchEtaSummary.bytesPerSec !== null && !batchEtaSummary.isCalculating ? (
+                            <span
+                              data-testid="upload-batch-speed"
+                              className="font-semibold text-[#5423B8] ecube:text-[#0C0C14]"
+                            >
+                              {formatTransferSpeed(batchEtaSummary.bytesPerSec, lang)}
+                            </span>
+                          ) : batchEtaSummary.isFinalizing ? (
+                            <span>{t.finalizing}</span>
+                          ) : (
+                            <span>
+                              {t.estimatedSpeedPrefix} ~
+                              {formatTransferSpeed(baselineSpeed.bytesPerSec, lang)}
+                            </span>
+                          )}
+                        </span>
+                        {(batchEtaSummary.isFinalizing ||
+                          (!batchEtaSummary.isCalculating && batchEtaSummary.etaSeconds !== null) ||
+                          activeWarmupEtaSeconds !== null) && (
+                          <span
+                            data-testid="upload-batch-eta"
+                            className="font-bold text-[#1E1B4B] ecube:text-[#0C0C14] whitespace-nowrap"
+                          >
+                            {batchEtaSummary.isFinalizing
+                              ? t.finalizing
+                              : formatActiveBatchTotalEta(
+                                  !batchEtaSummary.isCalculating &&
+                                    batchEtaSummary.etaSeconds !== null
+                                    ? batchEtaSummary.etaSeconds
+                                    : activeWarmupEtaSeconds!,
+                                  lang
+                                )}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
+
+              {!uploading && duplicateInspection.matches.length > 0 && (
+                duplicateInspection.unacknowledgedMatches.length > 0 ? (
+                  <div
+                    ref={duplicateBannerRef}
+                    data-testid="upload-duplicate-warning-banner"
+                    role="alert"
+                    className="rounded-2xl border border-amber-300 bg-amber-50 text-amber-950 ecube:border-amber-600/40 ecube:bg-amber-50 ecube:text-[#0C0C14] px-3.5 py-3 space-y-2.5"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle
+                        className="w-4 h-4 text-amber-600 ecube:text-amber-700 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <p className="text-xs font-medium leading-relaxed [overflow-wrap:anywhere]">
+                        {formatDuplicateWarningSummary(
+                          lang,
+                          duplicateInspection.unacknowledgedMatches.length,
+                          (() => {
+                            const names = duplicateInspection.unacknowledgedMatches
+                              .map((m) => m.file.name)
+                              .slice(0, 2)
+                              .join(', ');
+                            const extra = duplicateInspection.unacknowledgedMatches.length - 2;
+                            return extra > 0 ? `${names} +${extra}` : names;
+                          })()
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        data-testid="upload-skip-duplicates-btn"
+                        onClick={handleSkipDuplicates}
+                        className="px-3 py-1.5 rounded-full border border-amber-300 bg-white hover:bg-amber-100/70 text-amber-950 ecube:border-[#0C0C14] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        {t.skipDuplicatesBtn}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="upload-anyway-btn"
+                        onClick={handleUploadDuplicatesAnyway}
+                        className="px-3 py-1.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        {t.uploadAnywayBtn}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    data-testid="upload-duplicate-confirmed-banner"
+                    className="rounded-xl border border-emerald-200 bg-emerald-50/75 text-emerald-900 ecube:border-emerald-600/35 ecube:bg-emerald-50 ecube:text-[#0C0C14] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                      <CheckCircle2
+                        className="w-3.5 h-3.5 text-emerald-600 ecube:text-emerald-700 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{t.duplicateConfirmedNotice}</span>
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="upload-skip-duplicates-after-confirm-btn"
+                      onClick={handleSkipDuplicates}
+                      className="font-semibold underline hover:no-underline cursor-pointer whitespace-nowrap"
+                    >
+                      {t.skipDuplicatesBtn}
+                    </button>
+                  </div>
+                )
+              )}
 
               {(() => {
                 const maxRenderedRows = 150;
@@ -521,27 +868,111 @@ export function UploadModal({
                   <ul className="max-h-52 overflow-y-auto space-y-2 pr-1">
                     {visibleRows.map(({ file, idx }) => {
                       const pct = progressMap[idx] ?? 0;
+                      const duplicateMatch = duplicateInspection.matchByIndex[idx];
+                      const isUnconfirmedDuplicate = duplicateInspection.unacknowledgedIndices.has(idx);
+                      const fileTracker = timingSnapshot.files[idx] ?? null;
+                      const fileTiming =
+                        uploading && pct > 0 && pct < 98
+                          ? estimateUploadSpeedAndEta({
+                              tracker: fileTracker,
+                              uploadedBytes: Math.round(Math.max(0, file.size) * (pct / 100)),
+                              totalBytes: file.size,
+                              nowMs: Math.max(uploadTickNowMs, fileTracker?.lastSampleMs ?? 0),
+                            })
+                          : null;
+
                       return (
                         <li
                           key={`${file.name}-${file.size}-${idx}`}
-                          className="rounded-xl border border-[#EDE7FD] bg-[#FAF8FF] px-3 py-2 flex items-center justify-between gap-3"
+                          className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-3 ${
+                            !uploading && isUnconfirmedDuplicate
+                              ? 'border-amber-300 bg-amber-50/70 ecube:border-amber-600/40 ecube:bg-amber-50/70'
+                              : 'border-[#EDE7FD] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA]'
+                          }`}
                         >
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-[#1E1B4B] leading-snug line-clamp-2 [overflow-wrap:anywhere]">
+                            <p className="text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] leading-snug line-clamp-2 [overflow-wrap:anywhere]">
                               {file.name}
                             </p>
-                            <p className="text-[11px] text-slate-500 tabular-nums">
-                              {formatFileSize(file.size)}
-                              {uploading
-                                ? pct >= 98 && pct < 100
-                                  ? ` · ${t.finalizing}`
-                                  : ` · ${pct}%`
-                                : ''}
+                            <p className="text-[11px] text-slate-500 ecube:text-[#4A4A58] tabular-nums flex flex-wrap items-center gap-x-1">
+                              <span>{formatFileSize(file.size)}</span>
+                              {!uploading && duplicateMatch && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span
+                                    data-testid={`upload-file-duplicate-note-${idx}`}
+                                    className={
+                                      isUnconfirmedDuplicate
+                                        ? 'font-semibold text-amber-800 ecube:text-[#0C0C14]'
+                                        : 'font-medium text-emerald-700 ecube:text-[#4A4A58]'
+                                    }
+                                  >
+                                    {t.alreadyUploadedBadge} (
+                                    {duplicateMatch.isLocked
+                                      ? t.duplicateLockerLocation
+                                      : t.duplicateDriveLocation}
+                                    )
+                                  </span>
+                                </>
+                              )}
+                              {uploading && (
+                                pct >= 100 ? (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-semibold text-emerald-700 ecube:text-[#0C0C14]">
+                                      100%
+                                    </span>
+                                  </>
+                                ) : pct >= 98 ? (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-medium text-[#5423B8] ecube:text-[#0C0C14]">
+                                      {t.finalizing}
+                                    </span>
+                                  </>
+                                ) : pct === 0 ? (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span>{t.queuedLabel}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
+                                      {pct}%
+                                    </span>
+                                    {fileTiming &&
+                                      fileTiming.bytesPerSec !== null &&
+                                      !fileTiming.isCalculating && (
+                                        <>
+                                          <span aria-hidden="true">·</span>
+                                          <span
+                                            data-testid={`upload-file-speed-${idx}`}
+                                            className="font-medium text-[#5423B8] ecube:text-[#0C0C14]"
+                                          >
+                                            {formatTransferSpeed(fileTiming.bytesPerSec, lang)}
+                                          </span>
+                                        </>
+                                      )}
+                                    <span aria-hidden="true">·</span>
+                                    <span
+                                      data-testid={`upload-file-eta-${idx}`}
+                                      className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]"
+                                    >
+                                      {!fileTiming ||
+                                      fileTiming.isCalculating ||
+                                      fileTiming.etaSeconds === null
+                                        ? t.calculatingEta
+                                        : formatUploadEta(fileTiming.etaSeconds, lang)}
+                                    </span>
+                                  </>
+                                )
+                              )}
                             </p>
                             {uploading && (
-                              <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#E5DCFA] overflow-hidden">
+                              <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#E5DCFA] ecube:bg-[#DCDCE6] overflow-hidden">
                                 <div
-                                  className="h-full bg-[#5423B8] transition-all"
+                                  className="h-full bg-[#5423B8] ecube:bg-[#0C0C14] transition-all"
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>
@@ -556,18 +987,18 @@ export function UploadModal({
                                 setSelectedFiles(next);
                               }}
                               aria-label={`Remove ${file.name} from queue`}
-                              className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                              className="p-1 text-slate-400 hover:text-red-600 ecube:text-[#4A4A58] ecube:hover:text-red-600 cursor-pointer"
                             >
                               <X className="w-4 h-4" />
                             </button>
                           ) : pct >= 100 ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 ecube:text-emerald-700 shrink-0" />
                           ) : null}
                         </li>
                       );
                     })}
                     {hiddenCount > 0 && (
-                      <li className="rounded-xl border border-dashed border-[#DFD5FA] bg-[#FAF8FF] px-3 py-2 text-center text-[11px] font-semibold text-slate-600 tabular-nums">
+                      <li className="rounded-xl border border-dashed border-[#DFD5FA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] px-3 py-2 text-center text-[11px] font-semibold text-slate-600 ecube:text-[#4A4A58] tabular-nums">
                         {lang === 'bn'
                           ? `আরও ${hiddenCount}টি ফাইল কিউতে রয়েছে`
                           : `+ ${hiddenCount} more files queued`}
@@ -581,10 +1012,10 @@ export function UploadModal({
 
         </div>
 
-        <div className="px-5 sm:px-6 py-4 border-t border-[#EFEAFF] bg-[#FAF8FF] shrink-0 space-y-3">
+        <div className="px-5 sm:px-6 py-4 border-t border-[#EFEAFF] bg-[#FAF8FF] ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA] shrink-0 space-y-3">
           {errorMsg && (
             <div
-              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 space-y-2"
+              className="rounded-xl border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/30 ecube:bg-red-50 ecube:text-[#0C0C14] px-3 py-2.5 text-xs font-medium space-y-2"
               role="alert"
             >
               <p className="leading-relaxed [overflow-wrap:anywhere]">{errorMsg}</p>
@@ -602,7 +1033,7 @@ export function UploadModal({
                         // Clipboard blocked in restricted iframe
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-100/60 text-red-800 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-100/60 text-red-800 ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
                   >
                     {sqlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{sqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
@@ -612,7 +1043,7 @@ export function UploadModal({
                       type="button"
                       data-testid="upload-open-setup-guide-button"
                       onClick={onOpenSetupGuide}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
                     >
                       <Database className="w-3.5 h-3.5" />
                       <span>{t.setupGuideButton}</span>
@@ -628,7 +1059,7 @@ export function UploadModal({
               type="button"
               disabled={uploading}
               onClick={onClose}
-              className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-slate-700 hover:bg-[#F7F4FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {t.cancel}
             </button>
@@ -636,7 +1067,7 @@ export function UploadModal({
               type="button"
               disabled={uploading || selectedFiles.length === 0}
               onClick={handleStartUpload}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-sm ecube:shadow-none cursor-pointer disabled:opacity-50"
             >
               {uploading ? (
                 <>
@@ -715,10 +1146,10 @@ function PreviewThumbnailTile({
       aria-label={item.name}
       aria-current={active ? 'true' : undefined}
       title={item.name}
-      className={`relative w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-[14px] overflow-hidden bg-black flex items-center justify-center transition-[transform,opacity,box-shadow] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+      className={`relative w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-[14px] overflow-hidden bg-black ecube:bg-[#EAEAF2] flex items-center justify-center transition-[transform,opacity,box-shadow] duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ecube:focus-visible:ring-[#0C0C14] ${
         active
-          ? 'scale-110 mx-1 ring-2 ring-white opacity-100 shadow-[0_4px_14px_rgba(255,255,255,0.22)]'
-          : 'ring-1 ring-white/15 opacity-55 hover:opacity-90 hover:scale-105'
+          ? 'scale-110 mx-1 ring-2 ring-white ecube:ring-[#0C0C14] opacity-100 shadow-[0_4px_14px_rgba(255,255,255,0.22)] ecube:shadow-[0_4px_14px_rgba(12,12,20,0.22)]'
+          : 'ring-1 ring-white/15 ecube:ring-[#0C0C14]/18 opacity-55 hover:opacity-90 hover:scale-105'
       }`}
     >
       {item.category === 'image' && !thumbFailed && thumbSrc ? (
@@ -755,13 +1186,13 @@ function PreviewThumbnailTile({
             aria-label={videoLabel}
             className="absolute inset-0 flex items-center justify-center bg-black/25"
           >
-            <span className="w-5 h-5 rounded-full bg-black/65 border border-white/30 text-white flex items-center justify-center">
-              <Play className="w-2.5 h-2.5 fill-white ml-0.5" />
+            <span className="w-5 h-5 rounded-full bg-black/65 border border-white/30 text-white ecube:bg-white/95 ecube:border-[#0C0C14]/25 ecube:text-[#0C0C14] flex items-center justify-center">
+              <Play className="w-2.5 h-2.5 fill-white ecube:fill-[#0C0C14] ml-0.5" />
             </span>
           </span>
         </div>
       ) : (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 px-1 text-[#C4B5FD]">
+        <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 px-1 text-[#C4B5FD] ecube:text-[#0C0C14]">
           {item.category === 'audio' ? (
             <Music className="w-4 h-4 sm:w-5 sm:h-5" />
           ) : item.category === 'document' ? (
@@ -771,7 +1202,7 @@ function PreviewThumbnailTile({
           ) : (
             <FileIcon className="w-4 h-4 sm:w-5 sm:h-5" />
           )}
-          <span className="text-[8px] font-mono font-bold tracking-wider text-white/75 truncate max-w-full">
+          <span className="text-[8px] font-mono font-bold tracking-wider text-white/75 ecube:text-[#4A4A58] truncate max-w-full">
             {ext}
           </span>
         </div>
@@ -913,10 +1344,10 @@ function PreviewSlideMedia({
             className="w-full h-full object-contain shadow-2xl"
           />
         ) : (
-          <div className="bg-neutral-950 rounded-2xl p-6 sm:p-8 border border-white/15 text-center max-w-sm mx-4 text-white">
-            <ImageOff className="w-11 h-11 text-[#A78BFA] mx-auto mb-3" />
-            <p className="text-sm font-bold text-white mb-1 break-words">{slotFile.name}</p>
-            <p className="text-xs text-white/65 mb-4">{t.previewUnavailableImg}</p>
+          <div className="bg-neutral-950 ecube:bg-white rounded-2xl p-6 sm:p-8 border border-white/15 ecube:border-[#DCDCE6] text-center max-w-sm mx-4 text-white ecube:text-[#0C0C14] ecube:shadow-lg">
+            <ImageOff className="w-11 h-11 text-[#A78BFA] ecube:text-[#0C0C14] mx-auto mb-3" />
+            <p className="text-sm font-bold text-white ecube:text-[#0C0C14] mb-1 break-words">{slotFile.name}</p>
+            <p className="text-xs text-white/65 ecube:text-[#4A4A58] mb-4">{t.previewUnavailableImg}</p>
             {isCenter && (
               <button
                 type="button"
@@ -924,7 +1355,7 @@ function PreviewSlideMedia({
                   setUseFallbackSrc(false);
                   setImgFailed(false);
                 }}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#6D38DE] cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] text-white hover:bg-[#6D38DE] ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold cursor-pointer"
               >
                 {t.retryPreview}
               </button>
@@ -975,16 +1406,16 @@ function PreviewSlideMedia({
               aria-hidden="true"
               className="absolute inset-0 flex items-center justify-center pointer-events-none"
             >
-              <span className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-sm border border-white/25 text-white flex items-center justify-center shadow-lg">
-                <Play className="w-6 h-6 fill-white ml-0.5" />
+              <span className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-sm border border-white/25 text-white ecube:bg-white/95 ecube:border-[#0C0C14]/25 ecube:text-[#0C0C14] flex items-center justify-center shadow-lg">
+                <Play className="w-6 h-6 fill-white ecube:fill-[#0C0C14] ml-0.5" />
               </span>
             </span>
           </div>
         )
       ) : slotFile.category === 'audio' ? (
-        <div className="w-full max-w-md mx-4 bg-neutral-950 rounded-2xl p-6 border border-white/15 text-center space-y-4">
-          <Music className="w-11 h-11 text-[#A78BFA] mx-auto" />
-          <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
+        <div className="w-full max-w-md mx-4 bg-neutral-950 ecube:bg-white rounded-2xl p-6 border border-white/15 ecube:border-[#DCDCE6] text-center space-y-4 ecube:shadow-lg">
+          <Music className="w-11 h-11 text-[#A78BFA] ecube:text-[#0C0C14] mx-auto" />
+          <p className="text-sm font-semibold text-white ecube:text-[#0C0C14] [overflow-wrap:anywhere]">
             {slotFile.name}
           </p>
           {isCenter && <audio key={slotFile.id} src={inlineUrl} controls className="w-full" />}
@@ -999,15 +1430,15 @@ function PreviewSlideMedia({
           }`}
         />
       ) : (
-        <div className="bg-neutral-950 rounded-2xl p-6 sm:p-8 border border-white/15 text-center max-w-sm mx-4">
-          <FileIcon className="w-11 h-11 text-[#A78BFA] mx-auto mb-3" />
-          <p className="text-sm font-bold text-white mb-1 break-words">{slotFile.name}</p>
-          <p className="text-xs text-white/65 mb-5">{t.previewUnavailableDoc}</p>
+        <div className="bg-neutral-950 ecube:bg-white rounded-2xl p-6 sm:p-8 border border-white/15 ecube:border-[#DCDCE6] text-center max-w-sm mx-4 ecube:shadow-lg">
+          <FileIcon className="w-11 h-11 text-[#A78BFA] ecube:text-[#0C0C14] mx-auto mb-3" />
+          <p className="text-sm font-bold text-white ecube:text-[#0C0C14] mb-1 break-words">{slotFile.name}</p>
+          <p className="text-xs text-white/65 ecube:text-[#4A4A58] mb-5">{t.previewUnavailableDoc}</p>
           {isCenter && (
             <a
               href={downloadUrl}
               download={slotFile.name}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#6D38DE]"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white hover:bg-[#6D38DE] ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold"
             >
               <Download className="w-4 h-4" />
               <span>{t.downloadFileBtn}</span>
@@ -1909,12 +2340,12 @@ export function PreviewModal({
             ? 'opacity 185ms cubic-bezier(0.16, 1, 0.3, 1)'
             : 'none',
         }}
-        className="absolute inset-0 bg-black pointer-events-none motion-reduce:transition-none"
+        className="absolute inset-0 bg-black ecube:bg-[#F3F3F7] pointer-events-none motion-reduce:transition-none"
       />
       {/* Top Floating Pure Black Scrim Header */}
       <header
         aria-hidden={shouldHideChrome}
-        className={`absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/95 via-black/65 to-transparent px-3 sm:px-6 pt-3 pb-6 sm:py-3.5 sm:pb-6 flex items-center justify-between gap-3 transition-all duration-200 ease-out motion-reduce:transition-none ${
+        className={`absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/95 via-black/65 to-transparent ecube:from-[#F3F3F7]/95 ecube:via-[#F3F3F7]/80 ecube:to-transparent px-3 sm:px-6 pt-3 pb-6 sm:py-3.5 sm:pb-6 flex items-center justify-between gap-3 transition-all duration-200 ease-out motion-reduce:transition-none ${
           shouldHideChrome
             ? 'opacity-0 -translate-y-2 pointer-events-none'
             : 'opacity-100 translate-y-0'
@@ -1922,12 +2353,12 @@ export function PreviewModal({
       >
         <div className="min-w-0 flex-1">
           <h2
-            className="text-xs sm:text-sm font-semibold text-white leading-snug truncate"
+            className="text-xs sm:text-sm font-semibold text-white ecube:text-[#0C0C14] leading-snug truncate"
             title={file.name}
           >
             {file.name}
           </h2>
-          <p className="text-[11px] sm:text-xs text-white/65 tabular-nums mt-0.5 truncate">
+          <p className="text-[11px] sm:text-xs text-white/65 ecube:text-[#4A4A58] tabular-nums mt-0.5 truncate">
             <span>
               {safeIndex + 1} / {carouselFiles.length}
             </span>
@@ -1952,8 +2383,8 @@ export function PreviewModal({
             title={t.rotateFileAria}
             className={`min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
               ((Math.round(rotationDeg) % 360) + 360) % 360 !== 0
-                ? 'border-white bg-white text-black hover:bg-white/90'
-                : 'border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40'
+                ? 'border-white bg-white text-black ecube:border-[#0C0C14] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] hover:bg-white/90 ecube:hover:bg-[#DDDDE8]'
+                : 'border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40 ecube:border-[#DCDCE6] ecube:bg-white/95 ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] ecube:hover:border-[#0C0C14]/35'
             }`}
           >
             <RotateCw className="w-4 h-4" />
@@ -1965,18 +2396,18 @@ export function PreviewModal({
               aria-label={file.isFavorite ? t.unfavourite : t.addToFavourite}
               className={`min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
                 file.isFavorite
-                  ? 'border-white bg-white text-black hover:bg-white/90'
-                  : 'border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40'
+                  ? 'border-white bg-white text-black ecube:border-[#0C0C14] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] hover:bg-white/90 ecube:hover:bg-[#DDDDE8]'
+                  : 'border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40 ecube:border-[#DCDCE6] ecube:bg-white/95 ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] ecube:hover:border-[#0C0C14]/35'
               }`}
             >
-              <Star className={`w-4 h-4 ${file.isFavorite ? 'fill-black' : ''}`} />
+              <Star className={`w-4 h-4 ${file.isFavorite ? 'fill-black ecube:fill-[#0C0C14]' : ''}`} />
             </button>
           )}
           <a
             href={effectiveDownloadUrl}
             download={file.name}
             aria-label={`${t.download} ${file.name}`}
-            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 rounded-full border border-white bg-white hover:bg-white/90 text-black text-xs font-semibold transition-colors shadow-sm"
+            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 rounded-full border border-white bg-white hover:bg-white/90 text-black ecube:border-[#0C0C14] ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:text-[#0C0C14] text-xs font-semibold transition-colors shadow-sm ecube:shadow-none"
           >
             <Download className="w-4 h-4" />
             <span className="hidden sm:inline">{t.download}</span>
@@ -1989,7 +2420,7 @@ export function PreviewModal({
                 requestClose();
               }}
               aria-label={`${t.delete} ${file.name}`}
-              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40 flex items-center justify-center transition-colors cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40 ecube:border-[#DCDCE6] ecube:bg-white/95 ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] ecube:hover:border-[#0C0C14]/35 flex items-center justify-center transition-colors cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -1998,7 +2429,7 @@ export function PreviewModal({
             type="button"
             onClick={requestClose}
             aria-label={t.close}
-            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40 flex items-center justify-center transition-colors cursor-pointer"
+            className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 rounded-full border border-white/20 bg-black/65 text-white hover:bg-white/15 hover:border-white/40 ecube:border-[#DCDCE6] ecube:bg-white/95 ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] ecube:hover:border-[#0C0C14]/35 flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -2130,7 +2561,7 @@ export function PreviewModal({
               resetZoom();
             }}
             aria-label={t.resetZoomAria}
-            className="absolute bottom-3 right-3 sm:bottom-4 sm:right-5 z-30 h-7 px-2.5 rounded-full bg-black/85 hover:bg-neutral-900 backdrop-blur-md border border-white/25 text-white text-[11px] font-semibold tabular-nums shadow-[0_6px_18px_rgba(0,0,0,0.65)] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="absolute bottom-3 right-3 sm:bottom-4 sm:right-5 z-30 h-7 px-2.5 rounded-full bg-black/85 hover:bg-neutral-900 backdrop-blur-md border border-white/25 text-white ecube:bg-white/95 ecube:hover:bg-[#EAEAF2] ecube:border-[#DCDCE6] ecube:text-[#0C0C14] text-[11px] font-semibold tabular-nums shadow-[0_6px_18px_rgba(0,0,0,0.65)] ecube:shadow-[0_6px_18px_rgba(12,12,20,0.12)] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <span>{zoomScale.toFixed(1)}x</span>
             <RotateCcw className="w-3 h-3 shrink-0 opacity-85" />
@@ -2259,7 +2690,7 @@ export function PreviewModal({
           }`}
         >
           <div
-            className={`w-fit max-w-[92vw] sm:max-w-3xl rounded-[26px] bg-black/90 backdrop-blur-md border border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.85)] px-2 py-1 flex items-center justify-center ${
+            className={`w-fit max-w-[92vw] sm:max-w-3xl rounded-[26px] bg-black/90 backdrop-blur-md border border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.85)] ecube:bg-white/95 ecube:border-[#DCDCE6] ecube:shadow-[0_16px_40px_rgba(12,12,20,0.14)] px-2 py-1 flex items-center justify-center ${
               shouldHideChrome ? 'pointer-events-none' : 'pointer-events-auto'
             }`}
           >
@@ -2358,17 +2789,17 @@ export function NamePromptModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/35 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="name-prompt-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-3xl bg-white border border-[#E5DCFA] shadow-2xl p-6 space-y-4"
+        className="w-full max-w-sm rounded-3xl bg-white ecube:bg-white border border-[#E5DCFA] ecube:border-[#DCDCE6] shadow-2xl p-6 space-y-4"
       >
         <div className="flex items-center justify-between">
-          <h2 id="name-prompt-title" className="text-base font-bold text-[#1E1B4B]">
+          <h2 id="name-prompt-title" className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
             {title}
           </h2>
           <button
@@ -2376,7 +2807,7 @@ export function NamePromptModal({
             disabled={busy}
             onClick={onClose}
             aria-label="Close modal"
-            className="p-1 rounded-full hover:bg-[#F5F1FF] text-slate-500 cursor-pointer disabled:opacity-50"
+            className="p-1 rounded-full hover:bg-[#F5F1FF] text-slate-500 ecube:hover:bg-[#EAEAF2] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -2385,7 +2816,7 @@ export function NamePromptModal({
         <div>
           <label
             htmlFor="name-prompt-input"
-            className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
+            className="block text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5"
           >
             {label}
           </label>
@@ -2396,13 +2827,13 @@ export function NamePromptModal({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             maxLength={maxLength}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#0C0C14] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 ecube:focus:ring-[#0C0C14]/20"
           />
         </div>
 
         {errorMsg && (
           <p
-            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 leading-relaxed"
+            className="rounded-xl border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/30 ecube:bg-red-50 ecube:text-[#0C0C14] px-3 py-2 text-xs font-medium leading-relaxed"
             role="alert"
           >
             {errorMsg}
@@ -2414,14 +2845,14 @@ export function NamePromptModal({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="px-4 py-2 rounded-full border border-[#DFD5FA] text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
+            className="px-4 py-2 rounded-full border border-[#DFD5FA] text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer disabled:opacity-50"
           >
             {t.cancel}
           </button>
           <button
             type="submit"
             disabled={busy || !value.trim()}
-            className="px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            className="px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-50 cursor-pointer"
           >
             {busy ? t.saving : submitLabel}
           </button>
@@ -2477,19 +2908,19 @@ export function ConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/35 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
     >
-      <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E5DCFA] shadow-2xl p-6 space-y-4">
-        <h2 id="confirm-modal-title" className="text-base font-bold text-[#1E1B4B] [overflow-wrap:anywhere]">
+      <div className="w-full max-w-sm rounded-3xl bg-white ecube:bg-white border border-[#E5DCFA] ecube:border-[#DCDCE6] shadow-2xl p-6 space-y-4">
+        <h2 id="confirm-modal-title" className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] [overflow-wrap:anywhere]">
           {title}
         </h2>
-        <p className="text-xs text-slate-600 leading-relaxed [overflow-wrap:anywhere]">{message}</p>
+        <p className="text-xs text-slate-600 ecube:text-[#4A4A58] leading-relaxed [overflow-wrap:anywhere]">{message}</p>
         {errorMsg && (
           <div
-            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 leading-relaxed space-y-2"
+            className="rounded-xl border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/30 ecube:bg-red-50 ecube:text-[#0C0C14] px-3 py-2.5 text-xs font-medium leading-relaxed space-y-2"
             role="alert"
           >
             <p className="[overflow-wrap:anywhere]">{errorMsg}</p>
@@ -2507,7 +2938,7 @@ export function ConfirmModal({
                       // Clipboard blocked in restricted iframe
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-100/60 text-red-800 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-100/60 text-red-800 ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
                 >
                   {sqlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{sqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
@@ -2520,7 +2951,7 @@ export function ConfirmModal({
                       onClose();
                       onOpenSetupGuide();
                     }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
                   >
                     <Database className="w-3.5 h-3.5" />
                     <span>{t.setupGuideButton}</span>
@@ -2535,7 +2966,7 @@ export function ConfirmModal({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="px-4 py-2 rounded-full border border-[#DFD5FA] text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
+            className="px-4 py-2 rounded-full border border-[#DFD5FA] text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer disabled:opacity-50"
           >
             {t.cancel}
           </button>
@@ -2554,7 +2985,7 @@ export function ConfirmModal({
                 setBusy(false);
               }
             }}
-            className="px-5 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            className="px-5 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border ecube:border-red-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-50 cursor-pointer"
           >
             {busy ? (lang === 'bn' ? 'মুছে ফেলা হচ্ছে...' : 'Deleting...') : confirmLabel}
           </button>
@@ -2669,16 +3100,16 @@ export function TransferFolderModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/35 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="transfer-folder-title"
     >
       <form
         onSubmit={handleConfirmTransfer}
-        className="w-full max-w-md rounded-3xl bg-white border border-[#E5DCFA] shadow-[0_24px_64px_rgba(84,35,184,0.22)] overflow-hidden flex flex-col max-h-[88vh]"
+        className="w-full max-w-md rounded-3xl bg-white ecube:bg-white border border-[#E5DCFA] ecube:border-[#DCDCE6] shadow-[0_24px_64px_rgba(84,35,184,0.22)] ecube:shadow-[0_24px_64px_rgba(12,12,20,0.16)] overflow-hidden flex flex-col max-h-[88vh]"
       >
-        <div className="px-5 py-4 bg-gradient-to-r from-[#5423B8] to-[#6D38E8] text-white flex items-center justify-between shrink-0">
+        <div className="px-5 py-4 bg-gradient-to-r from-[#5423B8] to-[#6D38E8] ecube:bg-none ecube:bg-[#F7F7FA] ecube:border-b ecube:border-[#E2E2EC] text-white ecube:text-[#0C0C14] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <FolderInput className="w-5 h-5" />
             <h2 id="transfer-folder-title" className="text-base font-bold">
@@ -2690,20 +3121,20 @@ export function TransferFolderModal({
             disabled={busy}
             onClick={onClose}
             aria-label={t.close}
-            className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer"
+            className="p-1.5 rounded-full hover:bg-white/20 ecube:hover:bg-[#0C0C14]/10 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
-          <div className="rounded-2xl border border-[#EDE7FD] bg-[#FAF8FF] px-3.5 py-2.5">
-            <p className="text-xs font-bold text-[#1E1B4B] leading-snug line-clamp-2 [overflow-wrap:anywhere]">
+          <div className="rounded-2xl border border-[#EDE7FD] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] px-3.5 py-2.5">
+            <p className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14] leading-snug line-clamp-2 [overflow-wrap:anywhere]">
               {singleFile
                 ? singleFile.name
                 : formatSelectedFilesSummary(lang, files.length)}
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+            <p className="text-[11px] text-slate-500 ecube:text-[#4A4A58] mt-0.5 truncate">
               {unlockFromLocker
                 ? t.transferLockerSubtitle
                 : singleFile
@@ -2714,13 +3145,13 @@ export function TransferFolderModal({
 
           <div>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-[#1E1B4B]">
+              <span className="text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                 {t.chooseDestFolder}
               </span>
               <button
                 type="button"
                 onClick={() => setShowNewFolder((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#5423B8] ecube:text-[#0C0C14] hover:underline cursor-pointer"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
                 <span>{showNewFolder ? t.hideNewFolder : t.newFolder}</span>
@@ -2735,13 +3166,13 @@ export function TransferFolderModal({
                   onChange={(e) => setNewFolderName(e.target.value)}
                   placeholder={t.newFolderPlaceholder}
                   maxLength={100}
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30"
+                  className="flex-1 px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#0C0C14] ecube:placeholder:text-[#4A4A58]/60 focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 ecube:focus:ring-[#0C0C14]/20"
                 />
                 <button
                   type="button"
                   disabled={busy || !newFolderName.trim()}
                   onClick={handleCreateAndSelect}
-                  className="px-3.5 py-2 rounded-xl bg-[#5423B8] text-white text-xs font-semibold hover:bg-[#43189C] disabled:opacity-50 cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl bg-[#5423B8] text-white hover:bg-[#43189C] ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   {t.create}
                 </button>
@@ -2754,7 +3185,7 @@ export function TransferFolderModal({
               aria-label={t.destinationFolderLabel}
             >
               {activeFolders.length === 0 ? (
-                <p className="text-xs text-slate-500 py-3 text-center">
+                <p className="text-xs text-slate-500 ecube:text-[#4A4A58] py-3 text-center">
                   {t.noUnlockedFolders}
                 </p>
               ) : (
@@ -2773,30 +3204,30 @@ export function TransferFolderModal({
                       }}
                       className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
                         isCurrent
-                          ? 'border-[#EFEAFF] bg-slate-50 text-slate-400 cursor-not-allowed'
+                          ? 'border-[#EFEAFF] bg-slate-50 text-slate-400 ecube:border-[#EAEAF0] ecube:bg-[#F7F7FA] ecube:text-[#4A4A58]/60 cursor-not-allowed'
                           : isSelected
-                          ? 'border-[#5423B8] bg-[#F2ECFF] text-[#1E1B4B] cursor-pointer'
-                          : 'border-[#EDE7FD] bg-white hover:bg-[#FAF8FF] text-[#1E1B4B] cursor-pointer'
+                          ? 'border-[#5423B8] bg-[#F2ECFF] text-[#1E1B4B] ecube:border-[#0C0C14] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] cursor-pointer'
+                          : 'border-[#EDE7FD] bg-white hover:bg-[#FAF8FF] text-[#1E1B4B] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#F7F7FA] ecube:text-[#0C0C14] cursor-pointer'
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
                         <Folder
                           className={`w-4 h-4 shrink-0 ${
                             isCurrent
-                              ? 'text-slate-300'
+                              ? 'text-slate-300 ecube:text-[#4A4A58]/50'
                               : isSelected
-                              ? 'text-[#5423B8] fill-[#5423B8]/15'
-                              : 'text-[#5423B8]'
+                              ? 'text-[#5423B8] fill-[#5423B8]/15 ecube:text-[#0C0C14] ecube:fill-[#0C0C14]/15'
+                              : 'text-[#5423B8] ecube:text-[#4A4A58]'
                           }`}
                         />
                         <span className="text-xs font-semibold truncate">{folder.name}</span>
                       </span>
                       {isCurrent ? (
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 shrink-0">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 ecube:text-[#4A4A58] shrink-0">
                           {t.currentBadge}
                         </span>
                       ) : isSelected ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#5423B8] shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                       ) : null}
                     </button>
                   );
@@ -2807,7 +3238,7 @@ export function TransferFolderModal({
 
           {errorMsg && (
             <p
-              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 leading-relaxed"
+              className="rounded-xl border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/30 ecube:bg-red-50 ecube:text-[#0C0C14] px-3 py-2 text-xs font-medium leading-relaxed"
               role="alert"
             >
               {errorMsg}
@@ -2815,12 +3246,12 @@ export function TransferFolderModal({
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-[#EFEAFF] bg-[#FAF8FF] flex items-center justify-end gap-2 shrink-0">
+        <div className="px-5 py-3.5 border-t border-[#EFEAFF] bg-[#FAF8FF] ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA] flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer"
+            className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer"
           >
             {t.cancel}
           </button>
@@ -2831,7 +3262,7 @@ export function TransferFolderModal({
               ((!selectedFolderId || (!unlockFromLocker && allAlreadyInFolder(selectedFolderId))) &&
                 !(showNewFolder && newFolderName.trim()))
             }
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-50 cursor-pointer"
           >
             {busy ? (
               <>
@@ -2877,6 +3308,7 @@ export function LockerPinModal({
   onSubmitPin,
 }: LockerPinModalProps) {
   const { lang, t } = useLanguage();
+  const { isEcube } = useTheme();
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [activeField, setActiveField] = useState<'pin' | 'confirm'>('pin');
@@ -3100,7 +3532,7 @@ export function LockerPinModal({
     return (
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <label htmlFor={inputId} className="text-xs font-semibold text-slate-600">
+          <label htmlFor={inputId} className="text-xs font-semibold text-slate-600 ecube:text-[#4A4A58]">
             {labelText}
           </label>
           <div className="flex items-center gap-2.5">
@@ -3109,12 +3541,12 @@ export function LockerPinModal({
                 type="button"
                 disabled={busy || isCoolingDown}
                 onClick={handleClearActive}
-                className="text-[11px] font-semibold text-slate-500 hover:text-[#1E2430] transition-colors cursor-pointer disabled:opacity-40"
+                className="text-[11px] font-semibold text-slate-500 hover:text-[#1E2430] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] transition-colors cursor-pointer disabled:opacity-40"
               >
                 {t.clearBtn}
               </button>
             )}
-            <span className="text-[11px] font-semibold text-[#5423B8] tabular-nums">
+            <span className="text-[11px] font-semibold text-[#5423B8] ecube:text-[#0C0C14] tabular-nums">
               {count}/{maxLen}
             </span>
           </div>
@@ -3126,11 +3558,11 @@ export function LockerPinModal({
           aria-label={labelText}
           className={`relative flex items-center gap-2 px-3 py-2.5 rounded-2xl border transition-colors cursor-pointer ${
             isFocusedField
-              ? 'border-[#5423B8]/70 bg-[#FAF8FF]'
-              : 'border-slate-200 bg-white hover:bg-slate-50/70'
+              ? 'border-[#5423B8]/70 bg-[#FAF8FF] ecube:border-[#0C0C14]/70 ecube:bg-[#F7F7FA]'
+              : 'border-slate-200 bg-white hover:bg-slate-50/70 ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#F7F7FA]'
           }`}
         >
-          <KeyRound className="w-4 h-4 text-[#5423B8]/80 shrink-0" aria-hidden="true" />
+          <KeyRound className="w-4 h-4 text-[#5423B8]/80 ecube:text-[#0C0C14] shrink-0" aria-hidden="true" />
           <div className="flex-1 grid grid-cols-6 gap-1.5">
             {Array.from({ length: maxLen }).map((_, idx) => {
               const ch = chars[idx];
@@ -3140,10 +3572,10 @@ export function LockerPinModal({
                   key={idx}
                   className={`h-9 rounded-lg border flex items-center justify-center text-base font-bold tabular-nums select-none transition-colors ${
                     ch
-                      ? 'border-slate-300 bg-white text-[#1E2430]'
+                      ? 'border-slate-300 bg-white text-[#1E2430] ecube:border-[#0C0C14]/45 ecube:bg-white ecube:text-[#0C0C14]'
                       : isNextCursor
-                      ? 'border-[#5423B8] bg-white'
-                      : 'border-slate-200/80 bg-white/70 text-slate-300'
+                      ? 'border-[#5423B8] bg-white ecube:border-[#0C0C14] ecube:bg-white ecube:text-[#0C0C14]'
+                      : 'border-slate-200/80 bg-white/70 text-slate-300 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#4A4A58]/40'
                   }`}
                 >
                   {ch ? (showPin ? ch : '•') : isNextCursor ? '_' : ''}
@@ -3171,7 +3603,7 @@ export function LockerPinModal({
                 setShowPin((v) => !v);
               }}
               aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-[#1E2430] hover:bg-black/5 cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-[#1E2430] hover:bg-black/5 ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer shrink-0"
             >
               {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -3183,34 +3615,34 @@ export function LockerPinModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 ecube:bg-[#0C0C14]/35 backdrop-blur-[2px] p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="locker-pin-modal-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full sm:max-w-[420px] rounded-t-3xl sm:rounded-3xl bg-white shadow-[0_-12px_40px_rgba(15,23,42,0.16)] sm:shadow-[0_24px_64px_rgba(15,23,42,0.22)] overflow-hidden flex flex-col max-h-[92dvh]"
+        className="w-full sm:max-w-[420px] rounded-t-3xl sm:rounded-3xl bg-white ecube:bg-white ecube:border ecube:border-[#DCDCE6] shadow-[0_-12px_40px_rgba(15,23,42,0.16)] sm:shadow-[0_24px_64px_rgba(15,23,42,0.22)] ecube:shadow-[0_24px_64px_rgba(12,12,20,0.16)] overflow-hidden flex flex-col max-h-[92dvh]"
       >
         {/* Mobile bottom-sheet grab handle */}
-        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 bg-white shrink-0">
-          <span className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 bg-white ecube:bg-white shrink-0">
+          <span className="w-10 h-1 rounded-full bg-slate-300 ecube:bg-[#DCDCE6]" aria-hidden="true" />
         </div>
 
         {/* Minimal Header: Back/Close | Title | Compact A-Z Header Switch */}
-        <div className="px-4 sm:px-5 pt-2 sm:pt-4 pb-2 bg-white flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-5 pt-2 sm:pt-4 pb-2 bg-white ecube:bg-white flex items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
             aria-label={t.close}
-            className="w-10 h-10 -ml-1.5 rounded-full flex items-center justify-center text-[#5423B8] hover:bg-[#F5F1FF] active:bg-[#EAE1FF] transition-colors cursor-pointer disabled:opacity-50"
+            className="w-10 h-10 -ml-1.5 rounded-full flex items-center justify-center text-[#5423B8] hover:bg-[#F5F1FF] active:bg-[#EAE1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] ecube:active:bg-[#DDDDE8] transition-colors cursor-pointer disabled:opacity-50"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
 
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-full bg-[#F5F1FF] text-[#5423B8] flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-full bg-[#F5F1FF] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center shrink-0">
               {mode === 'setup' ? (
                 <ShieldCheck className="w-4 h-4" />
               ) : (
@@ -3219,7 +3651,7 @@ export function LockerPinModal({
             </div>
             <h2
               id="locker-pin-modal-title"
-              className="text-sm sm:text-base font-bold text-[#1E1B4B] truncate"
+              className="text-sm sm:text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] truncate"
             >
               {title || (mode === 'setup' ? t.createLockerPinTitle : t.unlockPrivateLockerTitle)}
             </h2>
@@ -3228,9 +3660,9 @@ export function LockerPinModal({
           <span className="w-10 shrink-0" aria-hidden="true" />
         </div>
 
-        {/* White Upper PIN Entry Body */}
-        <div className="px-4 sm:px-5 pt-1 pb-4 space-y-3 overflow-y-auto bg-white">
-          <p className="text-xs text-slate-500 leading-relaxed">
+        {/* Upper PIN Entry Body */}
+        <div className="px-4 sm:px-5 pt-1 pb-4 space-y-3 overflow-y-auto bg-white ecube:bg-white">
+          <p className="text-xs text-slate-500 ecube:text-[#4A4A58] leading-relaxed">
             {contextMessage || (mode === 'setup' ? t.setupPinDesc : t.unlockPinDesc)}
           </p>
 
@@ -3247,7 +3679,7 @@ export function LockerPinModal({
 
           {errorMsg && (
             <p
-              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 leading-relaxed"
+              className="rounded-xl border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/30 ecube:bg-red-50 ecube:text-[#0C0C14] px-3 py-2 text-xs font-medium leading-relaxed"
               role="alert"
             >
               {isCoolingDown
@@ -3264,10 +3696,10 @@ export function LockerPinModal({
           type="submit"
           data-testid="locker-next-submit-bar"
           disabled={busy || isCoolingDown}
-          className={`w-full h-12 px-5 flex items-center justify-between text-sm font-semibold text-white transition-colors duration-150 shrink-0 cursor-pointer disabled:opacity-50 ${
+          className={`w-full h-12 px-5 flex items-center justify-between text-sm font-semibold transition-colors duration-150 shrink-0 cursor-pointer disabled:opacity-50 ${
             isPinReady && !busy && !isCoolingDown
-              ? 'bg-[#2D3340] hover:bg-[#1E2430] active:bg-[#141821]'
-              : 'bg-[#8E929B] hover:bg-[#7F848E]'
+              ? 'bg-[#2D3340] hover:bg-[#1E2430] active:bg-[#141821] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:active:bg-[#D0D0DF] ecube:border-t ecube:border-[#0C0C14] ecube:text-[#0C0C14]'
+              : 'bg-[#8E929B] hover:bg-[#7F848E] text-white ecube:bg-[#E4E4EE] ecube:hover:bg-[#DCDCE6] ecube:border-t ecube:border-[#DCDCE6] ecube:text-[#4A4A58]'
           }`}
         >
           <span className="flex items-center gap-2">
@@ -3285,10 +3717,10 @@ export function LockerPinModal({
           <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
         </button>
 
-        {/* Minimal Borderless Light Grey Keypad Dock (bKash-style 3x4 default + clean A-Z mode) */}
+        {/* Minimal Borderless Keypad Dock (bKash-style 3x4 default + clean A-Z mode) */}
         <div
           data-testid="locker-virtual-keyboard"
-          className="bg-[#F1F2F4] pb-[max(0.5rem,env(safe-area-inset-bottom))] select-none shrink-0"
+          className="bg-[#F1F2F4] ecube:bg-[#F3F3F7] ecube:border-t ecube:border-[#DCDCE6] pb-[max(0.5rem,env(safe-area-inset-bottom))] select-none shrink-0"
         >
           {keypadMode === 'num' ? (
             <div className="grid grid-cols-3 pt-1">
@@ -3299,7 +3731,7 @@ export function LockerPinModal({
                   data-key={digit}
                   disabled={busy || isCoolingDown}
                   onClick={() => handleAppendChar(digit)}
-                  className="h-14 sm:h-[54px] w-full flex items-center justify-center text-[25px] sm:text-[24px] font-normal tabular-nums text-[#1E2430] bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
+                  className="h-14 sm:h-[54px] w-full flex items-center justify-center text-[25px] sm:text-[24px] font-normal tabular-nums text-[#1E2430] ecube:text-[#0C0C14] bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] ecube:hover:bg-[#0C0C14]/[0.05] ecube:active:bg-[#0C0C14]/[0.1] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
                 >
                   {digit}
                 </button>
@@ -3313,9 +3745,9 @@ export function LockerPinModal({
                 aria-label="Switch to A-Z letters & symbols"
                 disabled={busy || isCoolingDown}
                 onClick={() => setKeypadMode('abc')}
-                className="h-14 sm:h-[54px] w-full flex items-center justify-center bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
+                className="h-14 sm:h-[54px] w-full flex items-center justify-center bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] ecube:hover:bg-[#0C0C14]/[0.05] ecube:active:bg-[#0C0C14]/[0.1] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
               >
-                <span className="px-3.5 h-9 rounded-full bg-[#DCE0E6] text-[#2D3340] text-xs font-bold tracking-wider flex items-center justify-center">
+                <span className="px-3.5 h-9 rounded-full bg-[#DCE0E6] text-[#2D3340] ecube:bg-white ecube:text-[#0C0C14] ecube:border ecube:border-[#DCDCE6] text-xs font-bold tracking-wider flex items-center justify-center">
                   A-Z
                 </span>
               </button>
@@ -3326,7 +3758,7 @@ export function LockerPinModal({
                 data-key="0"
                 disabled={busy || isCoolingDown}
                 onClick={() => handleAppendChar('0')}
-                className="h-14 sm:h-[54px] w-full flex items-center justify-center text-[25px] sm:text-[24px] font-normal tabular-nums text-[#1E2430] bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
+                className="h-14 sm:h-[54px] w-full flex items-center justify-center text-[25px] sm:text-[24px] font-normal tabular-nums text-[#1E2430] ecube:text-[#0C0C14] bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] ecube:hover:bg-[#0C0C14]/[0.05] ecube:active:bg-[#0C0C14]/[0.1] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
               >
                 0
               </button>
@@ -3338,9 +3770,9 @@ export function LockerPinModal({
                 aria-label="Backspace"
                 disabled={busy || isCoolingDown}
                 onClick={handleBackspace}
-                className="h-14 sm:h-[54px] w-full flex items-center justify-center bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
+                className="h-14 sm:h-[54px] w-full flex items-center justify-center bg-transparent hover:bg-black/[0.04] active:bg-black/[0.09] ecube:hover:bg-[#0C0C14]/[0.05] ecube:active:bg-[#0C0C14]/[0.1] transition-colors duration-100 cursor-pointer select-none disabled:opacity-40 focus:outline-none focus-visible:bg-black/[0.06]"
               >
-                <span className="inline-flex items-center justify-center text-[#686F7A]">
+                <span className="inline-flex items-center justify-center text-[#686F7A] ecube:text-[#0C0C14]">
                   <svg
                     viewBox="0 0 32 22"
                     fill="none"
@@ -3354,7 +3786,7 @@ export function LockerPinModal({
                     />
                     <path
                       d="M15.5 7.5L22.5 14.5M22.5 7.5L15.5 14.5"
-                      stroke="#FFFFFF"
+                      stroke={isEcube ? '#FFFFFF' : '#FFFFFF'}
                       strokeWidth="2.1"
                       strokeLinecap="round"
                     />
@@ -3375,7 +3807,7 @@ export function LockerPinModal({
                       data-key={display}
                       disabled={busy || isCoolingDown}
                       onClick={() => handleAppendChar(display)}
-                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:active:bg-[#DDDDE8] ecube:text-[#0C0C14] ecube:border ecube:border-[#DCDCE6] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] ecube:shadow-none active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                     >
                       {display}
                     </button>
@@ -3394,7 +3826,7 @@ export function LockerPinModal({
                       data-key={display}
                       disabled={busy || isCoolingDown}
                       onClick={() => handleAppendChar(display)}
-                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:active:bg-[#DDDDE8] ecube:text-[#0C0C14] ecube:border ecube:border-[#DCDCE6] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] ecube:shadow-none active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                     >
                       {display}
                     </button>
@@ -3411,13 +3843,13 @@ export function LockerPinModal({
                   aria-pressed={shiftActive}
                   disabled={busy || isCoolingDown}
                   onClick={() => setShiftActive((v) => !v)}
-                  className={`col-span-1 h-11 rounded-lg flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40 ${
+                  className={`col-span-1 h-11 rounded-lg flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.16)] ecube:shadow-none active:scale-95 transition-all cursor-pointer disabled:opacity-40 ${
                     shiftActive
-                      ? 'bg-[#2D3340] text-white'
-                      : 'bg-[#D8DCE3] hover:bg-[#CBD1DA] text-[#1E2430]'
+                      ? 'bg-[#2D3340] text-white ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14]'
+                      : 'bg-[#D8DCE3] hover:bg-[#CBD1DA] text-[#1E2430] ecube:bg-[#E4E4EE] ecube:hover:bg-[#DCDCE6] ecube:text-[#0C0C14] ecube:border ecube:border-[#DCDCE6]'
                   }`}
                 >
-                  <ArrowBigUp className={`w-4 h-4 ${shiftActive ? 'fill-white' : ''}`} />
+                  <ArrowBigUp className={`w-4 h-4 ${shiftActive ? 'fill-white ecube:fill-[#0C0C14]' : ''}`} />
                 </button>
 
                 {LOCKER_ALPHA_ROW_3.map((ch) => {
@@ -3429,7 +3861,7 @@ export function LockerPinModal({
                       data-key={display}
                       disabled={busy || isCoolingDown}
                       onClick={() => handleAppendChar(display)}
-                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                      className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:active:bg-[#DDDDE8] ecube:text-[#0C0C14] ecube:border ecube:border-[#DCDCE6] text-sm font-semibold shadow-[0_1px_0_rgba(15,23,42,0.16)] ecube:shadow-none active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                     >
                       {display}
                     </button>
@@ -3442,7 +3874,7 @@ export function LockerPinModal({
                   aria-label="Backspace"
                   disabled={busy || isCoolingDown}
                   onClick={handleBackspace}
-                  className="col-span-2 h-11 rounded-lg bg-[#D8DCE3] hover:bg-[#CBD1DA] active:bg-[#BEC5D0] text-[#1E2430] flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                  className="col-span-2 h-11 rounded-lg bg-[#D8DCE3] hover:bg-[#CBD1DA] active:bg-[#BEC5D0] text-[#1E2430] ecube:bg-[#E4E4EE] ecube:hover:bg-[#DCDCE6] ecube:text-[#0C0C14] ecube:border ecube:border-[#DCDCE6] flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.16)] ecube:shadow-none active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                 >
                   <Delete className="w-4 h-4" />
                 </button>
@@ -3455,7 +3887,7 @@ export function LockerPinModal({
                   data-key="mode-123"
                   disabled={busy || isCoolingDown}
                   onClick={() => setKeypadMode('num')}
-                  className="h-11 rounded-lg bg-[#D8DCE3] hover:bg-[#CBD1DA] text-[#1E2430] text-xs font-bold tracking-wider shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                  className="h-11 rounded-lg bg-[#D8DCE3] hover:bg-[#CBD1DA] text-[#1E2430] ecube:bg-[#E4E4EE] ecube:hover:bg-[#DCDCE6] ecube:text-[#0C0C14] ecube:border ecube:border-[#DCDCE6] text-xs font-bold tracking-wider shadow-[0_1px_0_rgba(15,23,42,0.16)] ecube:shadow-none active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                 >
                   123
                 </button>
@@ -3466,7 +3898,7 @@ export function LockerPinModal({
                     data-key={sym}
                     disabled={busy || isCoolingDown}
                     onClick={() => handleAppendChar(sym)}
-                    className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] text-base font-bold shadow-[0_1px_0_rgba(15,23,42,0.16)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                    className="h-11 rounded-lg bg-white hover:bg-slate-50 active:bg-slate-200 text-[#1E2430] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:active:bg-[#DDDDE8] ecube:text-[#0C0C14] ecube:border ecube:border-[#DCDCE6] text-base font-bold shadow-[0_1px_0_rgba(15,23,42,0.16)] ecube:shadow-none active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                   >
                     {sym}
                   </button>
@@ -3477,7 +3909,7 @@ export function LockerPinModal({
                   aria-label="Submit PIN"
                   disabled={busy || isCoolingDown}
                   onClick={() => void submitCurrentPin()}
-                  className="h-11 rounded-lg bg-[#2D3340] hover:bg-[#1E2430] text-white flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.2)] active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                  className="h-11 rounded-lg bg-[#2D3340] hover:bg-[#1E2430] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] flex items-center justify-center shadow-[0_1px_0_rgba(15,23,42,0.2)] ecube:shadow-none active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                 >
                   <CornerDownLeft className="w-4 h-4 stroke-[2.2]" />
                 </button>
@@ -3608,13 +4040,13 @@ export function HelplineModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-[2px] p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/35 backdrop-blur-[2px] p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="helpline-modal-title"
     >
-      <div className="w-full max-w-md rounded-3xl bg-white border border-[#E5DCFA] shadow-[0_24px_64px_rgba(84,35,184,0.22)] overflow-hidden flex flex-col max-h-[92vh]">
-        <div className="px-5 py-4 bg-gradient-to-r from-[#5423B8] to-[#6D38E8] text-white flex items-center justify-between shrink-0">
+      <div className="w-full max-w-md rounded-3xl bg-white ecube:bg-white border border-[#E5DCFA] ecube:border-[#DCDCE6] shadow-[0_24px_64px_rgba(84,35,184,0.22)] ecube:shadow-[0_24px_64px_rgba(12,12,20,0.16)] overflow-hidden flex flex-col max-h-[92vh]">
+        <div className="px-5 py-4 bg-gradient-to-r from-[#5423B8] to-[#6D38E8] ecube:bg-none ecube:bg-[#F7F7FA] ecube:border-b ecube:border-[#E2E2EC] text-white ecube:text-[#0C0C14] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <LifeBuoy className="w-5 h-5" />
             <h2 id="helpline-modal-title" className="text-base font-bold">
@@ -3626,7 +4058,7 @@ export function HelplineModal({
             disabled={sending}
             onClick={onClose}
             aria-label={t.close}
-            className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer disabled:opacity-50"
+            className="p-1.5 rounded-full hover:bg-white/20 ecube:hover:bg-[#0C0C14]/10 transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -3634,10 +4066,10 @@ export function HelplineModal({
 
         <div className="p-5 space-y-4 overflow-y-auto">
           {sentInfo ? (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center space-y-2.5">
-              <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-              <h3 className="text-sm font-bold text-emerald-950">{t.emailSentTitle}</h3>
-              <p className="text-xs text-emerald-800 leading-relaxed">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 ecube:border-emerald-600/30 ecube:bg-emerald-50 p-5 text-center space-y-2.5">
+              <CheckCircle2 className="w-10 h-10 text-emerald-600 ecube:text-emerald-700 mx-auto" />
+              <h3 className="text-sm font-bold text-emerald-950 ecube:text-[#0C0C14]">{t.emailSentTitle}</h3>
+              <p className="text-xs text-emerald-800 ecube:text-[#0C0C14] leading-relaxed">
                 {lang === 'bn' ? (
                   <>
                     আপনার বার্তা সরাসরি <span className="font-semibold">{sentInfo.sentFrom}</span> থেকে{' '}
@@ -3654,24 +4086,24 @@ export function HelplineModal({
               <button
                 type="button"
                 onClick={() => setSentInfo(null)}
-                className="mt-1 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
+                className="mt-1 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100 ecube:bg-white ecube:border-emerald-600/35 ecube:text-[#0C0C14] ecube:hover:bg-emerald-100 text-xs font-semibold cursor-pointer"
               >
                 {t.sendAnotherMessage}
               </button>
             </div>
           ) : (
             <>
-              <div className="rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] p-3.5 space-y-2.5">
+              <div className="rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="min-w-0 flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center shrink-0">
                       <Mail className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 ecube:text-[#4A4A58]">
                         {t.helplineEmailToLabel}
                       </p>
-                      <p className="text-sm font-bold text-[#5423B8] break-all select-all">
+                      <p className="text-sm font-bold text-[#5423B8] ecube:text-[#0C0C14] break-all select-all">
                         {HELPLINE_EMAIL}
                       </p>
                     </div>
@@ -3679,12 +4111,12 @@ export function HelplineModal({
                   <button
                     type="button"
                     onClick={() => void handleCopyEmail()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold shrink-0 cursor-pointer transition-colors"
                   >
                     {copiedEmail ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="text-emerald-700">{t.copied}</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 ecube:text-emerald-700" />
+                        <span className="text-emerald-700 ecube:text-[#0C0C14]">{t.copied}</span>
                       </>
                     ) : (
                       <>
@@ -3696,14 +4128,14 @@ export function HelplineModal({
                 </div>
 
                 {canSendDirectly ? (
-                  <div className="pt-2 border-t border-[#E9E0FC] flex items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-500 font-medium shrink-0">{t.fromGmailLabel}</span>
-                    <span className="font-semibold text-[#1E1B4B] truncate" title={userEmail}>
+                  <div className="pt-2 border-t border-[#E9E0FC] ecube:border-[#E2E2EC] flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-500 ecube:text-[#4A4A58] font-medium shrink-0">{t.fromGmailLabel}</span>
+                    <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] truncate" title={userEmail}>
                       {userEmail}
                     </span>
                   </div>
                 ) : (
-                  <p className="pt-2 border-t border-[#E9E0FC] text-[11px] text-slate-600 leading-relaxed">
+                  <p className="pt-2 border-t border-[#E9E0FC] ecube:border-[#E2E2EC] text-[11px] text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
                     {t.signInToSendDirect}
                   </p>
                 )}
@@ -3712,29 +4144,29 @@ export function HelplineModal({
               {confirming && canSendDirectly ? (
                 <div
                   data-testid="helpline-confirm-box"
-                  className="rounded-2xl border border-[#DFD5FA] bg-[#F7F4FF] p-4 space-y-3"
+                  className="rounded-2xl border border-[#DFD5FA] bg-[#F7F4FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] p-4 space-y-3"
                 >
-                  <p className="text-xs font-bold text-[#1E1B4B]">
+                  <p className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                     {t.confirmSendTitle}
                   </p>
-                  <p className="text-xs text-slate-600 leading-relaxed">
+                  <p className="text-xs text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
                     {lang === 'bn' ? (
                       <>
-                        <span className="font-semibold text-[#1E1B4B]">{userEmail}</span> থেকে{' '}
-                        <span className="font-semibold text-[#5423B8]">{HELPLINE_EMAIL}</span>-এ পাঠাবেন?
+                        <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">{userEmail}</span> থেকে{' '}
+                        <span className="font-semibold text-[#5423B8] ecube:text-[#0C0C14]">{HELPLINE_EMAIL}</span>-এ পাঠাবেন?
                       </>
                     ) : (
                       <>
-                        Send from <span className="font-semibold text-[#1E1B4B]">{userEmail}</span> to{' '}
-                        <span className="font-semibold text-[#5423B8]">{HELPLINE_EMAIL}</span>?
+                        Send from <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">{userEmail}</span> to{' '}
+                        <span className="font-semibold text-[#5423B8] ecube:text-[#0C0C14]">{HELPLINE_EMAIL}</span>?
                       </>
                     )}
                   </p>
-                  <div className="rounded-xl bg-white border border-[#E5DCFA] p-3 space-y-1 text-xs">
-                    <p className="font-semibold text-[#1E1B4B] truncate">
+                  <div className="rounded-xl bg-white border border-[#E5DCFA] ecube:bg-white ecube:border-[#DCDCE6] p-3 space-y-1 text-xs">
+                    <p className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] truncate">
                       {t.subjectLabel}: {trimmedSubject}
                     </p>
-                    <p className="text-slate-600 whitespace-pre-wrap break-words max-h-28 overflow-y-auto">
+                    <p className="text-slate-600 ecube:text-[#4A4A58] whitespace-pre-wrap break-words max-h-28 overflow-y-auto">
                       {trimmedMessage}
                     </p>
                   </div>
@@ -3744,7 +4176,7 @@ export function HelplineModal({
                   <div>
                     <label
                       htmlFor="helpline-subject"
-                      className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
+                      className="block text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5"
                     >
                       {t.subjectLabel}
                     </label>
@@ -3756,14 +4188,14 @@ export function HelplineModal({
                       onChange={(e) => setSubject(e.target.value)}
                       maxLength={120}
                       placeholder={t.subjectPlaceholder}
-                      className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 disabled:opacity-60"
+                      className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#0C0C14] ecube:placeholder:text-[#4A4A58]/60 focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 ecube:focus:ring-[#0C0C14]/20 disabled:opacity-60"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="helpline-message"
-                      className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
+                      className="block text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5"
                     >
                       {t.yourMessageLabel}
                     </label>
@@ -3778,7 +4210,7 @@ export function HelplineModal({
                       }}
                       maxLength={1000}
                       placeholder={t.messagePlaceholder}
-                      className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 resize-none disabled:opacity-60"
+                      className="w-full px-3.5 py-2 rounded-xl border border-[#DFD5FA] bg-[#FAF8FF] text-sm text-[#1E1B4B] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#0C0C14] ecube:placeholder:text-[#4A4A58]/60 focus:outline-none focus:ring-2 focus:ring-[#5423B8]/30 ecube:focus:ring-[#0C0C14]/20 resize-none disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -3787,7 +4219,7 @@ export function HelplineModal({
               {sendError && (
                 <p
                   role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 leading-relaxed"
+                  className="rounded-xl border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/30 ecube:bg-red-50 ecube:text-[#0C0C14] px-3 py-2 text-xs font-medium leading-relaxed"
                 >
                   {sendError}
                 </p>
@@ -3796,12 +4228,12 @@ export function HelplineModal({
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-[#EFEAFF] bg-[#FAF8FF] flex items-center justify-end gap-2.5 shrink-0">
+        <div className="px-5 py-3.5 border-t border-[#EFEAFF] bg-[#FAF8FF] ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA] flex items-center justify-end gap-2.5 shrink-0">
           {sentInfo ? (
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold cursor-pointer"
+              className="px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer"
             >
               {t.done}
             </button>
@@ -3811,7 +4243,7 @@ export function HelplineModal({
                 type="button"
                 disabled={sending}
                 onClick={() => setConfirming(false)}
-                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer disabled:opacity-50"
               >
                 {t.cancel}
               </button>
@@ -3820,7 +4252,7 @@ export function HelplineModal({
                 data-testid="helpline-confirm-send-button"
                 disabled={sending}
                 onClick={() => void handleConfirmSend()}
-                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-sm ecube:shadow-none transition-colors cursor-pointer disabled:opacity-50"
               >
                 {sending ? (
                   <>
@@ -3840,7 +4272,7 @@ export function HelplineModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] cursor-pointer"
+                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white text-xs font-semibold text-slate-700 hover:bg-[#F7F4FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer"
               >
                 {t.close}
               </button>
@@ -3849,7 +4281,7 @@ export function HelplineModal({
                   type="button"
                   data-testid="helpline-send-button"
                   onClick={handleRequestConfirm}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-sm ecube:shadow-none transition-colors cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{t.sendEmailBtn}</span>
@@ -3857,7 +4289,7 @@ export function HelplineModal({
               ) : (
                 <a
                   href={mailtoHref}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm transition-colors"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-sm ecube:shadow-none transition-colors"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{t.openEmailAppBtn}</span>

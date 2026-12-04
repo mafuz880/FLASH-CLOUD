@@ -2548,3 +2548,205 @@ test('parseAppHashRoute, serializeAppHashRoute, and snapshot helpers preserve us
   assert.deepEqual(parseAppRouteSnapshot(snap), inspectRoute);
   assert.equal(parseAppRouteSnapshot('not-json'), null);
 });
+
+test('parseAppTheme validates supported themes and safely falls back to flade-purple', async () => {
+  const { APP_THEME_STORAGE_KEY, parseAppTheme } = await import('./cloudLogic.ts');
+
+  assert.equal(APP_THEME_STORAGE_KEY, 'flash_cloud_theme_v1');
+  assert.equal(parseAppTheme('ecube'), 'ecube');
+  assert.equal(parseAppTheme('  ECUBE  '), 'ecube');
+  assert.equal(parseAppTheme('flade-purple'), 'flade-purple');
+  assert.equal(parseAppTheme(null), 'flade-purple');
+  assert.equal(parseAppTheme('midnight-neon'), 'flade-purple');
+});
+
+test('advanceUploadThroughputTracker and estimateUploadSpeedAndEta compute smooth EMA speed and countdowns', async () => {
+  const { advanceUploadThroughputTracker, estimateUploadSpeedAndEta } = await import('./cloudLogic.ts');
+
+  const t0 = 1_700_000_000_000;
+  let tracker = advanceUploadThroughputTracker(null, 0, t0);
+
+  // Warm-up before meaningful bytes move returns calculating state
+  const warmup = estimateUploadSpeedAndEta({
+    tracker,
+    uploadedBytes: 0,
+    totalBytes: 20 * 1024 * 1024,
+    nowMs: t0 + 200,
+  });
+  assert.equal(warmup.isCalculating, true);
+  assert.equal(warmup.etaSeconds, null);
+
+  // 2 MB uploaded over 2 seconds -> ~1 MB/s throughput, 18 MB remaining -> ~18s left
+  tracker = advanceUploadThroughputTracker(tracker, 2 * 1024 * 1024, t0 + 2000);
+  const steady = estimateUploadSpeedAndEta({
+    tracker,
+    uploadedBytes: 2 * 1024 * 1024,
+    totalBytes: 20 * 1024 * 1024,
+    nowMs: t0 + 2000,
+  });
+  assert.equal(steady.isCalculating, false);
+  assert.ok(steady.bytesPerSec !== null && steady.bytesPerSec > 900 * 1024);
+  assert.ok(steady.etaSeconds !== null && steady.etaSeconds >= 17 && steady.etaSeconds <= 19);
+
+  // One second heartbeat between progress updates decrements remaining time smoothly
+  const nextTick = estimateUploadSpeedAndEta({
+    tracker,
+    uploadedBytes: 2 * 1024 * 1024,
+    totalBytes: 20 * 1024 * 1024,
+    nowMs: t0 + 3000,
+  });
+  assert.ok(nextTick.etaSeconds !== null && nextTick.etaSeconds <= (steady.etaSeconds ?? 99));
+
+  // Finalizing state suppresses countdown cleanly
+  const finalizing = estimateUploadSpeedAndEta({
+    tracker,
+    uploadedBytes: 19_800_000,
+    totalBytes: 20 * 1024 * 1024,
+    nowMs: t0 + 20000,
+    isFinalizing: true,
+  });
+  assert.equal(finalizing.isFinalizing, true);
+  assert.equal(finalizing.etaSeconds, null);
+});
+
+test('resolveBaselineUploadSpeed and estimatePreUploadTotalEta use recent upload speed or browser downlink cleanly', async () => {
+  const {
+    DEFAULT_BASELINE_UPLOAD_BYTES_PER_SEC,
+    RECENT_UPLOAD_SPEED_TTL_MS,
+    estimatePreUploadTotalEta,
+    parseRecentUploadSpeedSnapshot,
+    resolveBaselineUploadSpeed,
+    serializeRecentUploadSpeedSnapshot,
+  } = await import('./cloudLogic.ts');
+
+  const now = 1_700_000_000_000;
+  const serialized = serializeRecentUploadSpeedSnapshot(3 * 1024 * 1024, now);
+  assert.ok(serialized);
+
+  const parsed = parseRecentUploadSpeedSnapshot(serialized, now + 5000);
+  assert.ok(parsed);
+  assert.equal(parsed.bytesPerSec, 3 * 1024 * 1024);
+
+  // Recent measured upload speed takes priority over downlink
+  const recentResolved = resolveBaselineUploadSpeed({
+    savedSnapshot: parsed,
+    downlinkMbps: 100,
+  });
+  assert.equal(recentResolved.source, 'recent');
+  assert.equal(recentResolved.bytesPerSec, 3 * 1024 * 1024);
+
+  // Expired snapshot falls back to browser downlink (conservative 40% uplink estimate)
+  assert.equal(
+    parseRecentUploadSpeedSnapshot(serialized, now + RECENT_UPLOAD_SPEED_TTL_MS + 1000),
+    null
+  );
+  const networkResolved = resolveBaselineUploadSpeed({
+    savedSnapshot: null,
+    downlinkMbps: 40, // 40 Mbps = 5 MB/s -> *0.4 = 2,000,000 B/s
+  });
+  assert.equal(networkResolved.source, 'network');
+  assert.equal(networkResolved.bytesPerSec, 2_000_000);
+
+  // Fallback default when neither recent nor downlink exists
+  const defaultResolved = resolveBaselineUploadSpeed({
+    savedSnapshot: null,
+    downlinkMbps: null,
+  });
+  assert.equal(defaultResolved.source, 'default');
+  assert.equal(defaultResolved.bytesPerSec, DEFAULT_BASELINE_UPLOAD_BYTES_PER_SEC);
+
+  // Combined total time calculation
+  const totalEta = estimatePreUploadTotalEta({
+    totalBytes: 30 * 1024 * 1024,
+    baselineBytesPerSec: 2 * 1024 * 1024,
+  });
+  assert.equal(totalEta, 15);
+  assert.equal(estimatePreUploadTotalEta({ totalBytes: 0, baselineBytesPerSec: 1_000_000 }), null);
+});
+
+test('inspectQueueDuplicates matches active Drive/Locker files by normalized name+size, ignores Trash, and supports skip/acknowledge', async () => {
+  const { inspectQueueDuplicates, filterOutDuplicateQueueFiles } = await import('./cloudLogic.ts');
+
+  const existing = [
+    {
+      id: 'f_drive',
+      ownerId: 'u1',
+      name: 'Report.pdf',
+      folderId: 'fld_1',
+      mimeType: 'application/pdf',
+      category: 'document' as const,
+      sizeBytes: 2048,
+      storageKey: 'tg--1',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: false,
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    },
+    {
+      id: 'f_locker',
+      ownerId: 'u1',
+      name: 'Secret.png',
+      folderId: '',
+      mimeType: 'image/png',
+      category: 'image' as const,
+      sizeBytes: 4096,
+      storageKey: 'tg--2',
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: true,
+      createdAtMs: 2,
+      updatedAtMs: 2,
+    },
+    {
+      id: 'f_trashed',
+      ownerId: 'u1',
+      name: 'Old.zip',
+      folderId: '',
+      mimeType: 'application/zip',
+      category: 'other' as const,
+      sizeBytes: 8192,
+      storageKey: 'tg--3',
+      isFavorite: false,
+      isTrashed: true,
+      trashedAt: '2026-01-01',
+      isLocked: false,
+      createdAtMs: 3,
+      updatedAtMs: 3,
+    },
+  ];
+
+  const makeMockFile = (name: string, size: number) => ({ name, size } as unknown as File);
+  const queued = [
+    makeMockFile('  report.pdf ', 2048), // matches active Drive file (case/trim insensitive)
+    makeMockFile('Secret.png', 4096), // matches active Locker file
+    makeMockFile('Secret.png', 9999), // same name, different size -> NOT duplicate
+    makeMockFile('Old.zip', 8192), // in Trash -> NOT duplicate
+    makeMockFile('BrandNew.jpg', 1024),
+  ];
+
+  const first = inspectQueueDuplicates(queued, existing);
+  assert.equal(first.matches.length, 2);
+  assert.equal(first.unacknowledgedMatches.length, 2);
+  assert.equal(first.matchByIndex[0]?.id, 'f_drive');
+  assert.equal(first.matchByIndex[1]?.isLocked, true);
+  assert.equal(first.matchByIndex[2], undefined);
+  assert.equal(first.matchByIndex[3], undefined);
+
+  // Acknowledging first duplicate keeps second unacknowledged if newly added
+  const ack = new Set<string>([first.matches[0].signature]);
+  const partialAck = inspectQueueDuplicates(queued, existing, ack);
+  assert.equal(partialAck.matches.length, 2);
+  assert.equal(partialAck.unacknowledgedMatches.length, 1);
+  assert.equal(partialAck.unacknowledgedMatches[0].index, 1);
+
+  // Filtering out duplicates removes only matched indices
+  const remaining = filterOutDuplicateQueueFiles(queued, first.matchedIndices);
+  assert.equal(remaining.length, 3);
+  assert.deepEqual(
+    remaining.map((f) => `${f.name}:${f.size}`),
+    ['Secret.png:9999', 'Old.zip:8192', 'BrandNew.jpg:1024']
+  );
+});

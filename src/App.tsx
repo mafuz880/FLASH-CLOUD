@@ -2740,10 +2740,10 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F6F3FF]">
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F3FF] ecube:bg-[#F3F3F7]">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 rounded-full border-4 border-[#DDD6FE] border-t-[#5423B8] animate-spin" />
-          <p className="text-sm font-semibold text-[#5423B8]">{t.loadingApp}</p>
+          <div className="w-10 h-10 rounded-full border-4 border-[#DDD6FE] border-t-[#5423B8] ecube:border-[#DCDCE6] ecube:border-t-[#0C0C14] animate-spin" />
+          <p className="text-sm font-semibold text-[#5423B8] ecube:text-[#0C0C14]">{t.loadingApp}</p>
         </div>
       </div>
     );
@@ -2810,17 +2810,17 @@ export default function App() {
       return (
         <div
           data-testid="admin-pin-lock-gate"
-          className="min-h-screen w-full bg-gradient-to-br from-[#F5F1FF] via-[#FFFFFF] to-[#F1EBFF] flex items-center justify-center p-4"
+          className="min-h-screen w-full bg-gradient-to-br from-[#F5F1FF] via-[#FFFFFF] to-[#F1EBFF] ecube:bg-none ecube:bg-[#F3F3F7] flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.14)] p-8 text-center space-y-5">
-            <div className="w-16 h-16 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto">
+          <div className="w-full max-w-md rounded-3xl border border-[#DFD5FA] ecube:border-[#DCDCE6] bg-white ecube:bg-white shadow-[0_24px_60px_rgba(84,35,184,0.14)] ecube:shadow-[0_24px_60px_rgba(12,12,20,0.10)] p-8 text-center space-y-5">
+            <div className="w-16 h-16 rounded-2xl bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center mx-auto">
               <Lock className="w-8 h-8" />
             </div>
             <div className="space-y-2">
-              <h1 className="text-lg font-bold text-[#1E1B4B]">
+              <h1 className="text-lg font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                 {t.adminPortalLockedTitle}
               </h1>
-              <p className="text-xs text-[#6B5F93] leading-relaxed">
+              <p className="text-xs text-[#6B5F93] ecube:text-[#4A4A58] leading-relaxed">
                 {t.adminPortalLockedDesc}
               </p>
             </div>
@@ -2829,7 +2829,7 @@ export default function App() {
                 type="button"
                 data-testid="admin-pin-gate-unlock-btn"
                 onClick={() => setAdminPinGateModalOpen(true)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] text-white text-xs font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] text-white ecube:bg-none ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] ecube:shadow-none cursor-pointer whitespace-nowrap"
               >
                 <Lock className="w-3.5 h-3.5" />
                 <span>{t.unlockAdminPortalBtn}</span>
@@ -2843,7 +2843,7 @@ export default function App() {
                   setDeveloperPortalUnlocked(false);
                   setAdminRouteState(DEFAULT_ADMIN_ROUTE_STATE);
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{t.adminReturnDrive}</span>
@@ -3168,21 +3168,21 @@ export default function App() {
       onDragOver={handlePageDragOver}
       onDragLeave={handlePageDragLeave}
       onDrop={handlePageDrop}
-      className="min-h-screen w-full bg-white text-[#1E1B4B] flex relative"
+      className="min-h-screen w-full bg-white ecube:bg-[#F3F3F7] text-[#1E1B4B] ecube:text-[#0C0C14] flex relative"
     >
       {pageDragActive && (
         <div
           data-testid="page-drop-overlay"
-          className="fixed inset-0 z-40 pointer-events-none bg-[#5423B8]/12 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-40 pointer-events-none bg-[#5423B8]/12 ecube:bg-[#0C0C14]/30 backdrop-blur-[2px] flex items-center justify-center p-4"
         >
-          <div className="max-w-md w-full rounded-3xl border-2 border-dashed border-[#5423B8] bg-white/95 px-6 py-8 text-center shadow-[0_24px_64px_rgba(84,35,184,0.22)]">
-            <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto mb-3">
+          <div className="max-w-md w-full rounded-3xl border-2 border-dashed border-[#5423B8] ecube:border-[#0C0C14] bg-white/95 ecube:bg-white px-6 py-8 text-center shadow-[0_24px_64px_rgba(84,35,184,0.22)] ecube:shadow-[0_24px_64px_rgba(12,12,20,0.16)]">
+            <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center mx-auto mb-3">
               <CloudUpload className="w-7 h-7" />
             </div>
-            <h2 className="text-base font-bold text-[#1E1B4B] mb-1">
+            <h2 className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1">
               {t.pageDropTitle}
             </h2>
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
               {activeSection === 'locker' && lockerUnlocked
                 ? t.pageDropSubtitleLocker
                 : t.pageDropSubtitleCloud}
@@ -3210,7 +3210,7 @@ export default function App() {
       />
 
       {/* Right Main Viewport */}
-      <div className="flex-1 min-w-0 min-h-screen flex flex-col relative bg-white">
+      <div className="flex-1 min-w-0 min-h-screen flex flex-col relative bg-white ecube:bg-[#F3F3F7]">
         <TopBar
           activeSection={activeSection}
           activeFolder={activeFolder}
@@ -3248,7 +3248,7 @@ export default function App() {
                       setActiveFolderId('');
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:border ecube:border-[#DCDCE6] ecube:text-[#0C0C14] text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>{t.back}</span>
@@ -3260,7 +3260,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setNewFolderOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                   <span>{t.newFolder}</span>
@@ -3268,15 +3268,15 @@ export default function App() {
               )}
 
             {activeSection === 'locker' && lockerUnlocked && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                <Lock className="w-3 h-3" />
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 ecube:bg-emerald-50 ecube:border-emerald-600/30 ecube:text-[#0C0C14] text-[11px] font-semibold">
+                <Lock className="w-3 h-3 ecube:text-emerald-700" />
                 <span>{t.privateVaultUnlocked}</span>
               </span>
             )}
 
             {activeSection === 'gallery' && (
               <div
-                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA]"
+                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA] ecube:bg-[#EAEAF2] ecube:border-[#DCDCE6]"
                 role="tablist"
                 aria-label="Gallery media filter"
               >
@@ -3295,8 +3295,8 @@ export default function App() {
                     onClick={() => setGalleryFilter(tab.id)}
                     className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       galleryFilter === tab.id
-                        ? 'bg-[#5423B8] text-white shadow-sm'
-                        : 'text-[#4338CA] hover:bg-white/70'
+                        ? 'bg-[#5423B8] text-white ecube:bg-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/15 shadow-sm'
+                        : 'text-[#4338CA] hover:bg-white/70 ecube:text-[#4A4A58] ecube:hover:bg-white/70 ecube:hover:text-[#0C0C14]'
                     }`}
                   >
                     {tab.label}
@@ -3306,13 +3306,13 @@ export default function App() {
             )}
 
             {activeSection === 'trash' && (
-              <p className="text-xs text-slate-500 font-medium">
+              <p className="text-xs text-slate-500 ecube:text-[#4A4A58] font-medium">
                 {t.trashInfoBar}
               </p>
             )}
 
             {searchQuery.trim() && (
-              <p className="text-xs text-[#5423B8] font-semibold">
+              <p className="text-xs text-[#5423B8] ecube:text-[#0C0C14] font-semibold">
                 {formatSearchResultsLabel(lang, searchQuery.trim())}
               </p>
             )}
@@ -3333,8 +3333,8 @@ export default function App() {
                 aria-pressed={selectionMode}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   selectionMode
-                    ? 'bg-[#5423B8] border-[#5423B8] text-white shadow-xs'
-                    : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8]'
+                    ? 'bg-[#5423B8] border-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border-[#0C0C14] ecube:text-[#0C0C14] shadow-xs'
+                    : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:border-[#DCDCE6] ecube:text-[#0C0C14]'
                 }`}
               >
                 <CheckSquare className="w-3.5 h-3.5 shrink-0" />
@@ -3346,7 +3346,7 @@ export default function App() {
                 type="button"
                 data-testid="lock-vault-button"
                 onClick={handleLockVault}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] border border-[#DFD5FA] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] border border-[#DFD5FA] text-[#5423B8] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:border-[#DCDCE6] ecube:text-[#0C0C14] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Lock className="w-3.5 h-3.5" />
                 <span>{t.lockVault}</span>
@@ -3363,9 +3363,9 @@ export default function App() {
                     onConfirm: handleEmptyTrash,
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border-red-600/30 ecube:text-[#0C0C14] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5 ecube:text-red-600" />
                 <span>{t.emptyTrash}</span>
               </button>
             )}
@@ -3379,12 +3379,12 @@ export default function App() {
         {showBulkBar && (
           <div
             data-testid="bulk-action-bar"
-            className="mx-2.5 sm:mx-4 lg:mx-6 mb-3 rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] px-3 sm:px-4 py-2.5 shadow-[0_8px_24px_rgba(84,35,184,0.08)] flex flex-wrap items-center justify-between gap-2"
+            className="mx-2.5 sm:mx-4 lg:mx-6 mb-3 rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white px-3 sm:px-4 py-2.5 shadow-[0_8px_24px_rgba(84,35,184,0.08)] ecube:shadow-[0_8px_24px_rgba(12,12,20,0.08)] flex flex-wrap items-center justify-between gap-2"
           >
             <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
               <span
                 data-testid="bulk-selected-count"
-                className="text-xs sm:text-sm font-bold text-[#1E1B4B] tabular-nums"
+                className="text-xs sm:text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14] tabular-nums"
               >
                 {formatSelectedCount(lang, totalSelectedCount)}
               </span>
@@ -3392,7 +3392,7 @@ export default function App() {
                 type="button"
                 data-testid="bulk-select-all-btn"
                 onClick={handleToggleSelectAll}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <CheckSquare className="w-3.5 h-3.5 shrink-0" />
                 <span>{allVisibleSelected ? t.deselectAll : t.selectAll}</span>
@@ -3407,9 +3407,9 @@ export default function App() {
                     disabled={totalSelectedCount === 0 || bulkActionBusy}
                     onClick={() => void handleBulkRestore()}
                     data-testid="bulk-recover-btn"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:border-emerald-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0 ecube:text-emerald-700" />
                     <span>{t.recover}</span>
                   </button>
                   <button
@@ -3424,9 +3424,9 @@ export default function App() {
                       })
                     }
                     data-testid="bulk-permanent-delete-btn"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border-red-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <Trash2 className="w-3.5 h-3.5 shrink-0 ecube:text-red-600" />
                     <span>{t.permanentDelete}</span>
                   </button>
                 </>
@@ -3438,7 +3438,7 @@ export default function App() {
                       disabled={bulkActionBusy}
                       onClick={() => void handleBulkDownload()}
                       data-testid="bulk-download-btn"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>{t.download}</span>
@@ -3449,7 +3449,7 @@ export default function App() {
                     disabled={totalSelectedCount === 0 || bulkActionBusy}
                     onClick={() => handleBulkRequestTransferLocker('unlock')}
                     data-testid="bulk-unlock-locker-btn"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
                     <Unlock className="w-3.5 h-3.5 shrink-0" />
                     <span>{t.moveOutOfLocker}</span>
@@ -3466,9 +3466,9 @@ export default function App() {
                       })
                     }
                     data-testid="bulk-permanent-delete-btn"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border-red-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <Trash2 className="w-3.5 h-3.5 shrink-0 ecube:text-red-600" />
                     <span>{t.permanentDelete}</span>
                   </button>
                 </>
@@ -3480,7 +3480,7 @@ export default function App() {
                       disabled={bulkActionBusy}
                       onClick={() => void handleBulkDownload()}
                       data-testid="bulk-download-btn"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>{t.download}</span>
@@ -3492,7 +3492,7 @@ export default function App() {
                       disabled={bulkActionBusy}
                       onClick={() => setTransferTargets(selectedFilesList)}
                       data-testid="bulk-transfer-btn"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                     >
                       <FolderInput className="w-3.5 h-3.5 shrink-0" />
                       <span>{t.moveSelectedFolder}</span>
@@ -3503,7 +3503,7 @@ export default function App() {
                     disabled={totalSelectedCount === 0 || bulkActionBusy}
                     onClick={() => void handleBulkToggleFavorite()}
                     data-testid="bulk-favorite-btn"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-amber-50 text-[#1E1B4B] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-amber-50 text-[#1E1B4B] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
                     <Star
                       className={`w-3.5 h-3.5 shrink-0 text-amber-500 ${
@@ -3517,7 +3517,7 @@ export default function App() {
                     disabled={totalSelectedCount === 0 || bulkActionBusy}
                     onClick={() => handleBulkRequestTransferLocker('lock')}
                     data-testid="bulk-lock-locker-btn"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
                     <Lock className="w-3.5 h-3.5 shrink-0" />
                     <span>{t.moveToLocker}</span>
@@ -3534,9 +3534,9 @@ export default function App() {
                       })
                     }
                     data-testid="bulk-trash-btn"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border-red-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                   >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <Trash2 className="w-3.5 h-3.5 shrink-0 ecube:text-red-600" />
                     <span>{t.delete}</span>
                   </button>
                 </>
@@ -3547,7 +3547,7 @@ export default function App() {
                 onClick={clearSelection}
                 aria-label={t.cancelSelection}
                 data-testid="bulk-cancel-btn"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#E5DCFA] bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#E5DCFA] bg-white hover:bg-slate-50 text-slate-600 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 <X className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">{t.cancelSelection}</span>
@@ -3600,17 +3600,17 @@ export default function App() {
           {dataError && (
             <div
               role="alert"
-              className="mb-3 rounded-2xl border border-red-200 bg-red-50/90 px-3.5 py-2.5 flex items-start justify-between gap-3 text-xs text-red-900"
+              className="mb-3 rounded-2xl border border-red-200 bg-red-50/90 text-red-900 ecube:border-red-600/30 ecube:bg-red-50 ecube:text-[#0C0C14] px-3.5 py-2.5 flex items-start justify-between gap-3 text-xs"
             >
               <div className="flex items-start gap-2 min-w-0">
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-red-600 ecube:text-red-600 shrink-0 mt-0.5" />
                 <div className="space-y-1.5 min-w-0">
                   <p className="leading-relaxed [overflow-wrap:anywhere]">{dataError}</p>
                   {/row-level security|sql|rls/i.test(dataError) && (
                     <button
                       type="button"
                       onClick={() => setSetupGuideOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
                     >
                       <span>{t.setupGuideButton}</span>
                     </button>
@@ -3621,7 +3621,7 @@ export default function App() {
                 type="button"
                 onClick={() => setDataError(null)}
                 aria-label="Dismiss sync error"
-                className="p-1 rounded-full text-red-700 hover:bg-red-100 shrink-0 cursor-pointer"
+                className="p-1 rounded-full text-red-700 hover:bg-red-100 ecube:text-[#0C0C14] ecube:hover:bg-red-100 shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -3630,10 +3630,10 @@ export default function App() {
           {uploadNotice && (
             <div
               role="status"
-              className="mb-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 flex items-start justify-between gap-3 text-xs text-amber-900"
+              className="mb-3 rounded-2xl border border-amber-200 bg-amber-50/90 text-amber-900 ecube:border-amber-600/30 ecube:bg-amber-50 ecube:text-[#0C0C14] px-3.5 py-2.5 flex items-start justify-between gap-3 text-xs"
             >
               <div className="flex items-start gap-2 min-w-0">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-amber-600 ecube:text-amber-700 shrink-0 mt-0.5" />
                 <p className="leading-relaxed [overflow-wrap:anywhere]">
                   {localizeUploadNotice(lang, uploadNotice)}
                 </p>
@@ -3642,27 +3642,27 @@ export default function App() {
                 type="button"
                 onClick={() => setUploadNotice(null)}
                 aria-label="Dismiss upload notice"
-                className="p-1 rounded-full text-amber-700 hover:bg-amber-100 shrink-0 cursor-pointer"
+                className="p-1 rounded-full text-amber-700 hover:bg-amber-100 ecube:text-[#0C0C14] ecube:hover:bg-amber-100 shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
           {activeSection === 'locker' && !lockerUnlocked ? (
-            <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] p-8 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto mb-4">
+            <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white p-8 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center mx-auto mb-4">
                 <Lock className="w-7 h-7" />
               </div>
-              <h2 className="text-base font-bold text-[#1E1B4B] mb-1.5">
+              <h2 className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5">
                 {t.lockedTitle}
               </h2>
-              <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+              <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mb-5 leading-relaxed">
                 {t.lockedDesc}
               </p>
               <button
                 type="button"
                 onClick={() => setLockerPinModalOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-sm ecube:shadow-none cursor-pointer whitespace-nowrap"
               >
                 <Lock className="w-3.5 h-3.5" />
                 <span>{hasLockerPin ? t.unlockLockerBtn : t.createLockerPinBtn}</span>
@@ -3673,13 +3673,13 @@ export default function App() {
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-36 sm:h-48 lg:h-52 rounded-2xl bg-[#F7F4FF] border border-[#EDE7FD] animate-pulse"
+                  className="h-36 sm:h-48 lg:h-52 rounded-2xl bg-[#F7F4FF] border border-[#EDE7FD] ecube:bg-[#EAEAF2] ecube:border-[#DCDCE6] animate-pulse"
                 />
               ))}
             </div>
           ) : visibleItems.folders.length === 0 && visibleItems.files.length === 0 ? (
-            <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] p-8 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto mb-4">
+            <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white p-8 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center mx-auto mb-4">
                 {activeSection === 'gallery' ? (
                   <ImageIcon className="w-7 h-7" />
                 ) : activeSection === 'trash' ? (
@@ -3692,7 +3692,7 @@ export default function App() {
                   <Upload className="w-7 h-7" />
                 )}
               </div>
-              <h2 className="text-base font-bold text-[#1E1B4B] mb-1.5">
+              <h2 className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5">
                 {searchQuery.trim()
                   ? t.emptySearchTitle
                   : activeSection === 'gallery'
@@ -3709,7 +3709,7 @@ export default function App() {
                   ? t.emptyFolderTitle
                   : t.emptyRootTitle}
               </h2>
-              <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+              <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mb-5 leading-relaxed">
                 {searchQuery.trim()
                   ? t.emptySearchDesc
                   : activeSection === 'gallery'
@@ -3730,7 +3730,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setNewFolderOpen(true)}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer whitespace-nowrap"
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
                       <span>{t.createFolderBtn}</span>
@@ -3739,7 +3739,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setUploadOpen(true)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-sm ecube:shadow-none cursor-pointer whitespace-nowrap"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>{t.uploadFilesBtn}</span>
@@ -3841,7 +3841,7 @@ export default function App() {
             onClick={() => setUploadOpen(true)}
             aria-label={t.uploadButton}
             title={t.uploadToCloudTitle}
-            className="pointer-events-auto absolute bottom-2.5 right-3 sm:bottom-3.5 sm:right-4 lg:bottom-4 lg:right-5 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-[#3B0CA3] hover:text-[#5423B8] hover:scale-110 active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8]"
+            className="pointer-events-auto absolute bottom-2.5 right-3 sm:bottom-3.5 sm:right-4 lg:bottom-4 lg:right-5 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-[#3B0CA3] hover:text-[#5423B8] ecube:text-[#0C0C14] ecube:hover:text-[#0C0C14]/75 hover:scale-110 active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ecube:focus-visible:ring-[#0C0C14]"
           >
             <CloudUploadMark className="w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11" />
           </button>
@@ -3852,6 +3852,7 @@ export default function App() {
       <UploadModal
         open={uploadOpen}
         folders={folders}
+        existingFiles={files}
         isLockerMode={activeSection === 'locker' && lockerUnlocked}
         defaultFolderId={
           activeSection === 'files' || (activeSection === 'locker' && lockerUnlocked)

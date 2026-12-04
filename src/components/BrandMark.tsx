@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { useTheme } from '../theme/ThemeContext';
 
 export function FlashCloudLogoIcon({ className = 'w-7 h-7' }: { className?: string }) {
   return (
@@ -14,7 +15,8 @@ export function FlashCloudLogoIcon({ className = 'w-7 h-7' }: { className?: stri
         stroke="currentColor"
         strokeWidth="2.4"
         strokeLinejoin="round"
-        fill="rgba(255,255,255,0.16)"
+        fill="currentColor"
+        fillOpacity="0.14"
       />
       <path
         d="M21 10.5L15.5 18H20L18.5 24.5L24.5 16.5H19.8L21 10.5Z"
@@ -53,6 +55,7 @@ export function CloudUploadMark({ className = 'w-9 h-9' }: { className?: string 
 
 export function SidebarTopWave() {
   const gradId = useId().replace(/:/g, '');
+  const { isEcube } = useTheme();
   return (
     <svg
       viewBox="0 0 240 86"
@@ -62,27 +65,30 @@ export function SidebarTopWave() {
       className="absolute inset-0 w-full h-full pointer-events-none"
       aria-hidden="true"
     >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="240" y2="80" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#6D38E8" />
-          <stop offset="55%" stopColor="#5B27C9" />
-          <stop offset="100%" stopColor="#7C4DFF" />
-        </linearGradient>
-      </defs>
+      {!isEcube && (
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="240" y2="80" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#6D38E8" />
+            <stop offset="55%" stopColor="#5B27C9" />
+            <stop offset="100%" stopColor="#7C4DFF" />
+          </linearGradient>
+        </defs>
+      )}
       <path
         d="M0 0H240V64C198 78 158 58 112 64C66 70 34 86 0 74V0Z"
-        fill={`url(#${gradId})`}
+        fill={isEcube ? '#E2E2EC' : `url(#${gradId})`}
       />
       <path
         d="M0 58C42 74 88 50 138 56C188 62 214 70 240 54V74C202 86 156 68 112 72C68 76 32 88 0 78V58Z"
-        fill="#A78BFA"
-        fillOpacity="0.35"
+        fill={isEcube ? '#C8C8D9' : '#A78BFA'}
+        fillOpacity={isEcube ? '0.6' : '0.35'}
       />
     </svg>
   );
 }
 
 export function SidebarBottomWave() {
+  const { isEcube } = useTheme();
   return (
     <svg
       viewBox="0 0 240 70"
@@ -94,19 +100,20 @@ export function SidebarBottomWave() {
     >
       <path
         d="M0 44C45 24 85 52 135 46C185 40 212 18 240 28V70H0V44Z"
-        fill="#A78BFA"
-        fillOpacity="0.28"
+        fill={isEcube ? '#DCDCE8' : '#A78BFA'}
+        fillOpacity={isEcube ? '0.55' : '0.28'}
       />
       <path
         d="M0 54C55 38 110 62 165 46C205 34 224 14 240 16V70H0V54Z"
-        fill="#7C3AED"
-        fillOpacity="0.45"
+        fill={isEcube ? '#CBCBDA' : '#7C3AED'}
+        fillOpacity={isEcube ? '0.72' : '0.45'}
       />
     </svg>
   );
 }
 
 export function CornerUploadWave() {
+  const { isEcube } = useTheme();
   return (
     <svg
       viewBox="0 0 260 170"
@@ -118,13 +125,13 @@ export function CornerUploadWave() {
     >
       <path
         d="M20 170C75 135 125 142 175 110C215 84 235 42 260 12V170H20Z"
-        fill="#DDD6FE"
-        fillOpacity="0.55"
+        fill={isEcube ? '#DDDDE9' : '#DDD6FE'}
+        fillOpacity={isEcube ? '0.75' : '0.55'}
       />
       <path
         d="M72 170C125 148 165 138 205 104C235 78 248 56 260 36V170H72Z"
-        fill="#C4B5FD"
-        fillOpacity="0.65"
+        fill={isEcube ? '#CBCBDA' : '#C4B5FD'}
+        fillOpacity={isEcube ? '0.92' : '0.65'}
       />
     </svg>
   );

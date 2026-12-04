@@ -1,17 +1,44 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant ecube (&:where([data-theme="ecube"], [data-theme="ecube"] *));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --fc-bg: #ffffff;
+  --fc-surface: #ffffff;
+  --fc-surface-soft: #faf8ff;
+  --fc-surface-tint: #f5f1ff;
+  --fc-border: #eae1ff;
+  --fc-border-strong: #dfd5fa;
+  --fc-text: #1e1b4b;
+  --fc-text-muted: #64748b;
+  --fc-accent: #5423b8;
+  --fc-on-accent: #ffffff;
+}
+
+html[data-theme="ecube"] {
+  --fc-bg: #f3f3f7;
+  --fc-surface: #ffffff;
+  --fc-surface-soft: #f7f7fa;
+  --fc-surface-tint: #eaeaf2;
+  --fc-border: #dcdce6;
+  --fc-border-strong: #0c0c14;
+  --fc-text: #0c0c14;
+  --fc-text-muted: #4a4a58;
+  --fc-accent: #0c0c14;
+  --fc-on-accent: #0c0c14;
+}
+
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #ffffff;
-    color: #1e1b4b;
+    background-color: var(--fc-bg);
+    color: var(--fc-text);
   }
 
   .tabular-nums {
@@ -19,7 +46,7 @@
   }
 }
 
-/* Subtle custom scrollbars matching Flash Cloud lavender palette */
+/* Subtle custom scrollbars matching active theme */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -36,6 +63,14 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(84, 35, 184, 0.4);
+}
+
+html[data-theme="ecube"] ::-webkit-scrollbar-thumb {
+  background: rgba(12, 12, 20, 0.22);
+}
+
+html[data-theme="ecube"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(12, 12, 20, 0.42);
 }
 
 @keyframes flashSheen {

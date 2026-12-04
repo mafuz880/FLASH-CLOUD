@@ -23,9 +23,10 @@ import {
   X,
 } from 'lucide-react';
 import type { CloudFile, CloudFolder, NavSection, UserProfile } from '../types/cloud';
-import { isAdminUser, isDeveloperAdminEmail, type ResolvedRecentItem } from '../utils/cloudLogic';
+import { isAdminUser, isDeveloperAdminEmail, type AppTheme, type ResolvedRecentItem } from '../utils/cloudLogic';
 import { AdminVerifiedBadge, FlashCloudLogoIcon, SidebarBottomWave, SidebarTopWave } from './BrandMark';
 import { LanguageToggle, useLanguage } from '../i18n/LanguageContext';
+import { useTheme } from '../theme/ThemeContext';
 import type { SwipeDrawerVisualState } from '../hooks/useSwipeDrawer';
 
 interface SidebarProps {
@@ -68,24 +69,15 @@ export function Sidebar({
   swipeState,
 }: SidebarProps) {
   const { t } = useLanguage();
+  const { theme: activeTheme, setTheme } = useTheme();
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [activeTheme, setActiveTheme] = useState<'flade-purple'>('flade-purple');
   const isDragging = Boolean(swipeState?.isDragging);
   const wantsMounted = mobileOpen || isDragging;
   const [rendered, setRendered] = useState(wantsMounted);
   const [animateIn, setAnimateIn] = useState(wantsMounted);
 
-  const handleSelectTheme = (themeId: 'flade-purple') => {
-    setActiveTheme(themeId);
-    try {
-      window.localStorage.setItem('flash_cloud_theme_v1', themeId);
-    } catch {
-      // Ignore storage access errors in restricted iframes
-    }
-  };
-
   const selectableThemes: {
-    id: 'flade-purple';
+    id: AppTheme;
     label: string;
     swatchClass: string;
   }[] = [
@@ -94,6 +86,11 @@ export function Sidebar({
       label: t.themeFladePurple,
       swatchClass: 'from-[#5423B8] to-[#C4B5FD]',
     },
+    {
+      id: 'ecube',
+      label: t.themeEcube,
+      swatchClass: 'from-[#F4F4F8] to-[#0C0C14]',
+    },
   ];
 
   const upcomingThemes: {
@@ -101,11 +98,6 @@ export function Sidebar({
     label: string;
     swatchClass: string;
   }[] = [
-    {
-      id: 'ecube',
-      label: t.themeEcube,
-      swatchClass: 'from-[#1E293B] to-[#6366F1]',
-    },
     {
       id: 'midnight-neon',
       label: t.themeUpcomingMidnight,
@@ -190,15 +182,15 @@ export function Sidebar({
   const sidebarContent = (
     <aside
       aria-label="Primary Sidebar"
-      className="w-[248px] md:w-[208px] lg:w-[248px] h-full flex flex-col justify-between bg-gradient-to-b from-[#F5F1FF] via-[#FAF8FF] to-[#F1EBFF] border-r border-[#EAE1FF] shadow-[4px_0_24px_rgba(84,35,184,0.06)] relative overflow-hidden select-none"
+      className="w-[248px] md:w-[208px] lg:w-[248px] h-full flex flex-col justify-between bg-gradient-to-b from-[#F5F1FF] via-[#FAF8FF] to-[#F1EBFF] ecube:bg-gradient-to-b ecube:from-[#F2F2F7] ecube:via-[#F7F7FA] ecube:to-[#ECECF3] border-r border-[#EAE1FF] ecube:border-[#DCDCE6] shadow-[4px_0_24px_rgba(84,35,184,0.06)] ecube:shadow-[4px_0_24px_rgba(12,12,20,0.06)] relative overflow-hidden select-none"
     >
       {/* Top Section: Wavy Brand Header + Navigation + Recent Opened + Locker + Actions */}
       <div className="flex-1 min-h-0 overflow-y-auto pb-2">
-        <div className="relative h-[72px] lg:h-[76px] px-4 flex items-center justify-between text-white">
+        <div className="relative h-[72px] lg:h-[76px] px-4 flex items-center justify-between text-white ecube:text-[#0C0C14]">
           <SidebarTopWave />
           <div className="relative z-10 flex items-center gap-2 lg:gap-2.5">
-            <FlashCloudLogoIcon className="w-6 h-6 lg:w-7 lg:h-7 text-white shrink-0" />
-            <div className="h-5 w-px bg-white/40" aria-hidden="true" />
+            <FlashCloudLogoIcon className="w-6 h-6 lg:w-7 lg:h-7 text-white ecube:text-[#0C0C14] shrink-0" />
+            <div className="h-5 w-px bg-white/40 ecube:bg-[#0C0C14]/30" aria-hidden="true" />
             <span className="text-[14px] lg:text-[15px] font-extrabold tracking-wide uppercase whitespace-nowrap">
               {t.brandName}
             </span>
@@ -207,7 +199,7 @@ export function Sidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label={t.closeMenu}
-            className="relative z-10 md:hidden p-2 rounded-full hover:bg-white/20 text-white cursor-pointer"
+            className="relative z-10 md:hidden p-2 rounded-full hover:bg-white/20 ecube:hover:bg-[#0C0C14]/10 text-white ecube:text-[#0C0C14] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -228,19 +220,21 @@ export function Sidebar({
                 aria-current={isActive ? 'page' : undefined}
                 className={`relative w-full flex items-center gap-3 lg:gap-3.5 px-5 lg:px-6 py-2.5 text-left text-[13.5px] lg:text-[14px] transition-colors cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? 'bg-[#E9E2FF] text-[#1E1B4B] font-bold'
-                    : 'text-[#312E81]/80 font-medium hover:bg-[#EFEAFF]/70 hover:text-[#1E1B4B]'
+                    ? 'bg-[#E9E2FF] text-[#1E1B4B] ecube:bg-[#E2E2EC] ecube:text-[#0C0C14] font-bold'
+                    : 'text-[#312E81]/80 font-medium hover:bg-[#EFEAFF]/70 hover:text-[#1E1B4B] ecube:text-[#0C0C14]/75 ecube:hover:bg-[#EAEAF2] ecube:hover:text-[#0C0C14]'
                 }`}
               >
                 {isActive && (
                   <span
-                    className="absolute left-0 top-1 bottom-1 w-1.5 rounded-r-full bg-[#5423B8]"
+                    className="absolute left-0 top-1 bottom-1 w-1.5 rounded-r-full bg-[#5423B8] ecube:bg-[#0C0C14]"
                     aria-hidden="true"
                   />
                 )}
                 <Icon
                   className={`w-[18px] h-[18px] shrink-0 ${
-                    isActive ? 'text-[#5423B8] fill-[#5423B8]/15' : 'text-[#4338CA]/75'
+                    isActive
+                      ? 'text-[#5423B8] fill-[#5423B8]/15 ecube:text-[#0C0C14] ecube:fill-[#0C0C14]/15'
+                      : 'text-[#4338CA]/75 ecube:text-[#0C0C14]/65'
                   }`}
                 />
                 <span>{item.label}</span>
@@ -252,15 +246,15 @@ export function Sidebar({
         {/* Recently Opened (between Favourite & Locker, max 4 items) */}
         <section
           aria-label={t.recentLabel}
-          className="mt-3 pt-3 border-t border-[#E6DDFC]/90"
+          className="mt-3 pt-3 border-t border-[#E6DDFC]/90 ecube:border-[#DCDCE6]"
         >
-          <div className="px-5 lg:px-6 mb-1.5 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70">
+          <div className="px-5 lg:px-6 mb-1.5 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70 ecube:text-[#4A4A58]">
             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>{t.recentLabel}</span>
           </div>
 
           {recentItems.length === 0 ? (
-            <p className="px-5 lg:px-6 py-1 text-[11px] text-slate-400">
+            <p className="px-5 lg:px-6 py-1 text-[11px] text-slate-400 ecube:text-[#4A4A58]/75">
               {t.noRecentItems}
             </p>
           ) : (
@@ -301,13 +295,15 @@ export function Sidebar({
                       }}
                       className={`w-full flex items-center gap-2.5 px-5 lg:px-6 py-1.5 text-left text-[12px] transition-colors cursor-pointer min-w-0 ${
                         isItemActive
-                          ? 'bg-[#E9E2FF]/80 text-[#5423B8] font-semibold'
-                          : 'text-[#312E81]/85 font-medium hover:bg-[#EFEAFF]/75 hover:text-[#1E1B4B]'
+                          ? 'bg-[#E9E2FF]/80 text-[#5423B8] ecube:bg-[#E2E2EC] ecube:text-[#0C0C14] font-semibold'
+                          : 'text-[#312E81]/85 font-medium hover:bg-[#EFEAFF]/75 hover:text-[#1E1B4B] ecube:text-[#0C0C14]/80 ecube:hover:bg-[#EAEAF2] ecube:hover:text-[#0C0C14]'
                       }`}
                     >
                       <RecentIcon
                         className={`w-3.5 h-3.5 shrink-0 ${
-                          isFolder ? 'text-[#5423B8] fill-[#5423B8]/15' : 'text-[#6D38E8]'
+                          isFolder
+                            ? 'text-[#5423B8] fill-[#5423B8]/15 ecube:text-[#0C0C14] ecube:fill-[#0C0C14]/15'
+                            : 'text-[#6D38E8] ecube:text-[#0C0C14]/75'
                         }`}
                         aria-hidden="true"
                       />
@@ -321,7 +317,7 @@ export function Sidebar({
         </section>
 
         {/* Private Locker Button */}
-        <div className="mt-3 pt-2.5 border-t border-[#E6DDFC]/90">
+        <div className="mt-3 pt-2.5 border-t border-[#E6DDFC]/90 ecube:border-[#DCDCE6]">
           <button
             type="button"
             data-testid="sidebar-locker-button"
@@ -332,13 +328,13 @@ export function Sidebar({
             aria-current={activeSection === 'locker' ? 'page' : undefined}
             className={`relative w-full flex items-center justify-between gap-2 px-5 lg:px-6 py-2.5 text-left text-[13.5px] lg:text-[14px] transition-colors cursor-pointer whitespace-nowrap ${
               activeSection === 'locker'
-                ? 'bg-[#E9E2FF] text-[#1E1B4B] font-bold'
-                : 'text-[#312E81]/80 font-medium hover:bg-[#EFEAFF]/70 hover:text-[#1E1B4B]'
+                ? 'bg-[#E9E2FF] text-[#1E1B4B] ecube:bg-[#E2E2EC] ecube:text-[#0C0C14] font-bold'
+                : 'text-[#312E81]/80 font-medium hover:bg-[#EFEAFF]/70 hover:text-[#1E1B4B] ecube:text-[#0C0C14]/75 ecube:hover:bg-[#EAEAF2] ecube:hover:text-[#0C0C14]'
             }`}
           >
             {activeSection === 'locker' && (
               <span
-                className="absolute left-0 top-1 bottom-1 w-1.5 rounded-r-full bg-[#5423B8]"
+                className="absolute left-0 top-1 bottom-1 w-1.5 rounded-r-full bg-[#5423B8] ecube:bg-[#0C0C14]"
                 aria-hidden="true"
               />
             )}
@@ -346,13 +342,17 @@ export function Sidebar({
               {lockerUnlocked ? (
                 <Unlock
                   className={`w-[18px] h-[18px] shrink-0 ${
-                    activeSection === 'locker' ? 'text-[#5423B8]' : 'text-[#4338CA]/75'
+                    activeSection === 'locker'
+                      ? 'text-[#5423B8] ecube:text-[#0C0C14]'
+                      : 'text-[#4338CA]/75 ecube:text-[#0C0C14]/65'
                   }`}
                 />
               ) : (
                 <Lock
                   className={`w-[18px] h-[18px] shrink-0 ${
-                    activeSection === 'locker' ? 'text-[#5423B8] fill-[#5423B8]/15' : 'text-[#4338CA]/75'
+                    activeSection === 'locker'
+                      ? 'text-[#5423B8] fill-[#5423B8]/15 ecube:text-[#0C0C14] ecube:fill-[#0C0C14]/15'
+                      : 'text-[#4338CA]/75 ecube:text-[#0C0C14]/65'
                   }`}
                 />
               )}
@@ -361,8 +361,8 @@ export function Sidebar({
             <span
               className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full ${
                 lockerUnlocked || inspectMode
-                  ? 'bg-emerald-100 text-emerald-700'
-                  : 'bg-[#EDE7FD] text-[#5423B8]'
+                  ? 'bg-emerald-100 text-emerald-700 ecube:bg-emerald-100 ecube:text-[#0C0C14] ecube:border ecube:border-emerald-600/35'
+                  : 'bg-[#EDE7FD] text-[#5423B8] ecube:bg-white ecube:text-[#0C0C14] ecube:border ecube:border-[#0C0C14]/25'
               }`}
             >
               {lockerUnlocked || inspectMode ? t.lockerOpenBadge : t.lockerPinBadge}
@@ -379,7 +379,7 @@ export function Sidebar({
                 onExitInspect?.();
                 onCloseMobile();
               }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] text-white text-[14px] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] ecube:bg-none ecube:bg-white ecube:hover:bg-[#E8E8F0] ecube:border-[1.5px] ecube:border-[#0C0C14] text-white ecube:text-[#0C0C14] text-[14px] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] ecube:shadow-[0_4px_12px_rgba(12,12,20,0.10)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span>{t.backToAdmin}</span>
@@ -392,7 +392,7 @@ export function Sidebar({
                   onOpenUpload();
                   onCloseMobile();
                 }}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] text-white text-[14px] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] ecube:bg-none ecube:bg-white ecube:hover:bg-[#E8E8F0] ecube:border-[1.5px] ecube:border-[#0C0C14] text-white ecube:text-[#0C0C14] text-[14px] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] ecube:shadow-[0_4px_12px_rgba(12,12,20,0.10)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-4 h-4 shrink-0" />
                 <span>{t.uploadButton}</span>
@@ -406,7 +406,7 @@ export function Sidebar({
                   onCloseMobile();
                 }}
                 title={`${t.helpline} · mail.flashcloud@gmail.com`}
-                className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-full border border-[#DFD5FA] bg-white/90 hover:bg-[#EFEAFF] text-[#5423B8] text-[13px] font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-full border border-[#DFD5FA] bg-white/90 hover:bg-[#EFEAFF] text-[#5423B8] ecube:border-[#CFCFE0] ecube:bg-white/90 ecube:hover:bg-[#E8E8F0] ecube:text-[#0C0C14] text-[13px] font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
               >
                 <LifeBuoy className="w-4 h-4 shrink-0" />
                 <span>{t.helpline}</span>
@@ -424,9 +424,9 @@ export function Sidebar({
         <section
           aria-label={t.themesLabel}
           data-testid="sidebar-themes-section"
-          className="mt-3 pt-3 border-t border-[#E6DDFC]/90 px-4 lg:px-6 pb-2"
+          className="mt-3 pt-3 border-t border-[#E6DDFC]/90 ecube:border-[#DCDCE6] px-4 lg:px-6 pb-2"
         >
-          <div className="mb-2 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70 px-1">
+          <div className="mb-2 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70 ecube:text-[#4A4A58] px-1">
             <Palette className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>{t.themesLabel}</span>
           </div>
@@ -440,27 +440,29 @@ export function Sidebar({
                   type="button"
                   data-testid={`sidebar-theme-${theme.id}`}
                   aria-pressed={isSelected}
-                  onClick={() => handleSelectTheme(theme.id)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-left text-[12px] transition-colors duration-150 cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ${
+                  onClick={() => setTheme(theme.id)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-left text-[12px] transition-colors duration-150 cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ecube:focus-visible:ring-[#0C0C14] ${
                     isSelected
-                      ? 'border-[#5423B8]/45 bg-[#E9E2FF]/90 text-[#1E1B4B] font-bold shadow-2xs'
-                      : 'border-[#E6DDFC] bg-white/80 hover:bg-[#EFEAFF] text-[#312E81]/85 font-medium'
+                      ? 'border-[#5423B8]/45 bg-[#E9E2FF]/90 text-[#1E1B4B] ecube:border-[#0C0C14] ecube:bg-white ecube:text-[#0C0C14] font-bold shadow-2xs'
+                      : 'border-[#E6DDFC] bg-white/80 hover:bg-[#EFEAFF] text-[#312E81]/85 ecube:border-[#DCDCE6] ecube:bg-white/75 ecube:hover:bg-[#E8E8F0] ecube:text-[#0C0C14] font-medium'
                   }`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${theme.swatchClass} ring-1 ring-black/10 shrink-0`}
+                      className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${theme.swatchClass} ring-1 ring-black/10 ecube:ring-[#0C0C14]/30 shrink-0`}
                       aria-hidden="true"
                     />
                     <span className="truncate">{theme.label}</span>
                   </span>
                   {isSelected && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#5423B8] text-white text-[9.5px] font-semibold shrink-0">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#5423B8] text-white ecube:bg-[#E7E7EF] ecube:border ecube:border-[#0C0C14]/30 ecube:text-[#0C0C14] text-[9.5px] font-semibold shrink-0">
                       <Check
                         className="w-2.5 h-2.5 shrink-0"
                         aria-hidden="true"
                       />
-                      <span>{t.themeDefaultBadge}</span>
+                      <span>
+                        {theme.id === 'flade-purple' ? t.themeDefaultBadge : t.themeActiveBadge}
+                      </span>
                     </span>
                   )}
                 </button>
@@ -474,16 +476,16 @@ export function Sidebar({
                 disabled
                 aria-disabled="true"
                 data-testid={`sidebar-theme-upcoming-${theme.id}`}
-                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border border-[#EAE3FB] bg-white/45 text-left text-[12px] font-medium text-slate-400 cursor-not-allowed whitespace-nowrap opacity-75"
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border border-[#EAE3FB] bg-white/45 ecube:border-[#DCDCE6] ecube:bg-white/45 text-left text-[12px] font-medium text-slate-400 ecube:text-[#0C0C14]/50 cursor-not-allowed whitespace-nowrap opacity-75"
               >
                 <span className="flex items-center gap-2 min-w-0">
                   <span
-                    className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${theme.swatchClass} opacity-45 ring-1 ring-black/10 shrink-0`}
+                    className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${theme.swatchClass} opacity-45 ring-1 ring-black/10 ecube:ring-[#0C0C14]/20 shrink-0`}
                     aria-hidden="true"
                   />
                   <span className="truncate">{theme.label}</span>
                 </span>
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EDE7FD]/80 text-[#6D5B97] text-[9.5px] font-semibold shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EDE7FD]/80 text-[#6D5B97] ecube:bg-[#E7E7EF] ecube:text-[#0C0C14]/70 text-[9.5px] font-semibold shrink-0">
                   <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                   <span>{t.themeSoonBadge}</span>
                 </span>
@@ -503,12 +505,12 @@ export function Sidebar({
               onClick={inspectMode ? () => onExitInspect?.() : onSignOut}
               aria-label={inspectMode ? t.backToDevPortal : t.signOut}
               title={inspectMode ? t.backToDevPortal : t.signOut}
-              className="p-2 rounded-lg text-[#5423B8] hover:bg-[#E9E2FF] transition-colors cursor-pointer shrink-0"
+              className="p-2 rounded-lg text-[#5423B8] hover:bg-[#E9E2FF] ecube:text-[#0C0C14] ecube:hover:bg-[#DFDFEA] transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-5 h-5" />
             </button>
-            <div className="h-9 w-px bg-[#D9CEFA]" aria-hidden="true" />
-            <div className="w-16 h-16 rounded-full p-0.5 ring-2 ring-[#6D38E8] bg-white overflow-hidden shrink-0">
+            <div className="h-9 w-px bg-[#D9CEFA] ecube:bg-[#CFCFE0]" aria-hidden="true" />
+            <div className="w-16 h-16 rounded-full p-0.5 ring-2 ring-[#6D38E8] bg-white ecube:ring-[#0C0C14] ecube:bg-white overflow-hidden shrink-0">
               {profile.photoURL && !avatarFailed ? (
                 <img
                   src={profile.photoURL}
@@ -518,16 +520,16 @@ export function Sidebar({
                   className="w-full h-full rounded-full object-cover"
                 />
               ) : (
-                <div className="w-full h-full rounded-full bg-[#DDD6FE] text-[#4C1D95] font-bold text-lg flex items-center justify-center">
+                <div className="w-full h-full rounded-full bg-[#DDD6FE] text-[#4C1D95] ecube:bg-[#E7E7EF] ecube:text-[#0C0C14] font-bold text-lg flex items-center justify-center">
                   {initials}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="space-y-1.5 text-[10.5px] text-[#1E1B4B]">
-            <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8]">
-              <UserIcon className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+          <div className="space-y-1.5 text-[10.5px] text-[#1E1B4B] ecube:text-[#0C0C14]">
+            <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8] ecube:border-[#D4D4E2]">
+              <UserIcon className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
               <div className="flex items-center gap-1 min-w-0 flex-1">
                 <span className="font-semibold truncate" title={profile.username}>
                   {profile.username || t.usernameLabel}
@@ -545,17 +547,17 @@ export function Sidebar({
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8]">
-              <Mail className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+            <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8] ecube:border-[#D4D4E2]">
+              <Mail className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
               <span className="truncate" title={profile.email}>
-                <span className="text-slate-500 mr-1">{t.emailShortLabel}</span>
+                <span className="text-slate-500 ecube:text-[#4A4A58] mr-1">{t.emailShortLabel}</span>
                 <span className="font-medium">{profile.email}</span>
               </span>
             </div>
             <div className="flex items-center gap-2 pb-1">
-              <Phone className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+              <Phone className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
               <span className="truncate tabular-nums" title={profile.phone}>
-                <span className="text-slate-500 mr-1">{t.phoneShortLabel}</span>
+                <span className="text-slate-500 ecube:text-[#4A4A58] mr-1">{t.phoneShortLabel}</span>
                 <span className="font-medium">{profile.phone || t.notProvided}</span>
               </span>
             </div>
@@ -593,7 +595,7 @@ export function Sidebar({
         >
           <div
             data-testid="mobile-sidebar-backdrop"
-            className="fixed inset-0 bg-[#1E1B4B]/40 backdrop-blur-[1px] touch-pan-y motion-reduce:transition-none"
+            className="fixed inset-0 bg-[#1E1B4B]/40 ecube:bg-[#0C0C14]/35 backdrop-blur-[1px] touch-pan-y motion-reduce:transition-none"
             style={{
               opacity: backdropOpacity,
               transition: isDragging ? 'none' : 'opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)',

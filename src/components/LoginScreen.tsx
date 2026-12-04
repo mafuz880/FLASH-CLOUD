@@ -18,6 +18,7 @@ import {
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { FlashCloudLogoIcon } from './BrandMark';
 import { LanguageToggle, localizeValidationError, useLanguage } from '../i18n/LanguageContext';
+import { useTheme } from '../theme/ThemeContext';
 import { getSupabaseConfigStatus } from '../lib/supabase';
 import {
   resolveCanonicalOAuthRedirect,
@@ -58,6 +59,7 @@ export function LoginScreen({
   onOpenSetupGuide,
 }: LoginScreenProps) {
   const { lang, t } = useLanguage();
+  const { theme: activeTheme, isEcube, setTheme } = useTheme();
   const isSupabaseActive = supabaseStatus?.configured ?? supabaseConfigured;
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [username, setUsername] = useState('');
@@ -135,24 +137,72 @@ export function LoginScreen({
     await onGoogleLogin('signup', username.trim(), phone.trim());
   };
 
+  const renderThemePill = (compact = false) => (
+    <div
+      role="group"
+      aria-label={t.themesLabel}
+      className="inline-flex items-center gap-0.5 p-0.5 rounded-full border border-[#DFD5FA] bg-white/90 ecube:border-[#DCDCE6] ecube:bg-white shadow-xs"
+    >
+      <button
+        type="button"
+        data-testid={compact ? 'mobile-login-theme-flade-purple' : 'login-theme-flade-purple'}
+        aria-pressed={activeTheme === 'flade-purple'}
+        onClick={() => setTheme('flade-purple')}
+        className={`inline-flex items-center gap-1.5 rounded-full font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+          compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1 text-[11px]'
+        } ${
+          activeTheme === 'flade-purple'
+            ? 'bg-[#5423B8] text-white shadow-xs'
+            : 'text-[#1E1B4B]/75 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
+        }`}
+      >
+        <span
+          className="w-2.5 h-2.5 rounded-full bg-gradient-to-br from-[#5423B8] to-[#C4B5FD] border border-white/40 ecube:border-[#0C0C14]/20 shrink-0"
+          aria-hidden="true"
+        />
+        <span>{t.themeFladePurple}</span>
+      </button>
+      <button
+        type="button"
+        data-testid={compact ? 'mobile-login-theme-ecube' : 'login-theme-ecube'}
+        aria-pressed={activeTheme === 'ecube'}
+        onClick={() => setTheme('ecube')}
+        className={`inline-flex items-center gap-1.5 rounded-full font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+          compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1 text-[11px]'
+        } ${
+          activeTheme === 'ecube'
+            ? 'bg-[#EAEAF2] text-[#0C0C14] border border-[#0C0C14]/35 shadow-xs'
+            : 'text-[#1E1B4B]/75 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
+        }`}
+      >
+        <span
+          className="w-2.5 h-2.5 rounded-full bg-gradient-to-br from-[#F4F4F8] to-[#0C0C14] border border-[#0C0C14]/35 shrink-0"
+          aria-hidden="true"
+        />
+        <span>{t.themeEcube}</span>
+      </button>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen w-full bg-[#F6F2FF] text-[#1E1B4B] grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] overflow-x-hidden">
+    <div className="min-h-screen w-full bg-[#F6F2FF] ecube:bg-[#F3F3F7] text-[#1E1B4B] ecube:text-[#0C0C14] grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] overflow-x-hidden">
       {/* Left Brand Showcase Column (Desktop 1024px+) */}
       <section
         aria-label="Flash Cloud showcase"
-        className="hidden lg:flex relative flex-col justify-between bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] text-white px-10 xl:px-14 py-9 overflow-hidden select-none"
+        className="hidden lg:flex relative flex-col justify-between bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] ecube:bg-none ecube:bg-[#EAEAF2] ecube:border-r ecube:border-[#DCDCE6] text-white ecube:text-[#0C0C14] px-10 xl:px-14 py-9 overflow-hidden select-none"
       >
         <div
-          className="pointer-events-none absolute inset-0 opacity-[0.12]"
+          className="pointer-events-none absolute inset-0 opacity-[0.12] ecube:opacity-[0.07]"
           style={{
-            backgroundImage:
-              'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.65) 1px, transparent 0)',
+            backgroundImage: isEcube
+              ? 'radial-gradient(circle at 1px 1px, rgba(12,12,20,0.65) 1px, transparent 0)'
+              : 'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.65) 1px, transparent 0)',
             backgroundSize: '28px 28px',
           }}
           aria-hidden="true"
         />
         <motion.div
-          className="pointer-events-none absolute -top-28 -right-24 w-[28rem] h-[28rem] rounded-full bg-white/10 blur-3xl"
+          className="pointer-events-none absolute -top-28 -right-24 w-[28rem] h-[28rem] rounded-full bg-white/10 ecube:bg-white/60 blur-3xl"
           animate={
             shouldReduceMotion
               ? undefined
@@ -162,7 +212,7 @@ export function LoginScreen({
           aria-hidden="true"
         />
         <motion.div
-          className="pointer-events-none absolute -bottom-32 -left-24 w-[26rem] h-[26rem] rounded-full bg-[#2B0C6B]/60 blur-3xl"
+          className="pointer-events-none absolute -bottom-32 -left-24 w-[26rem] h-[26rem] rounded-full bg-[#2B0C6B]/60 ecube:bg-[#0C0C14]/[0.04] blur-3xl"
           animate={
             shouldReduceMotion
               ? undefined
@@ -179,9 +229,9 @@ export function LoginScreen({
           transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
           className="relative z-10 flex items-center gap-3.5"
         >
-          <FlashCloudLogoIcon className="w-9 h-9 text-white shrink-0" />
-          <div className="h-6 w-px bg-white/30" aria-hidden="true" />
-          <span className="text-lg font-extrabold tracking-wide uppercase whitespace-nowrap">
+          <FlashCloudLogoIcon className="w-9 h-9 text-white ecube:text-[#0C0C14] shrink-0" />
+          <div className="h-6 w-px bg-white/30 ecube:bg-[#0C0C14]/25" aria-hidden="true" />
+          <span className="text-lg font-extrabold tracking-wide uppercase whitespace-nowrap ecube:text-[#0C0C14]">
             {t.brandName}
           </span>
         </motion.div>
@@ -192,7 +242,7 @@ export function LoginScreen({
             initial={shouldReduceMotion ? false : { opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.08, ease: EASE_OUT_EXPO }}
-            className="text-3xl xl:text-[40px] font-extrabold leading-[1.16] tracking-tight text-white [text-wrap:balance]"
+            className="text-3xl xl:text-[40px] font-extrabold leading-[1.16] tracking-tight text-white ecube:text-[#0C0C14] [text-wrap:balance]"
           >
             {t.loginHeroHeadline}
           </motion.h1>
@@ -200,7 +250,7 @@ export function LoginScreen({
             initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.14, ease: EASE_OUT_EXPO }}
-            className="mt-3.5 text-sm xl:text-[15px] text-purple-100/90 leading-relaxed max-w-lg"
+            className="mt-3.5 text-sm xl:text-[15px] text-purple-100/90 ecube:text-[#4A4A58] leading-relaxed max-w-lg"
           >
             {t.loginHeroSubheadline}
           </motion.p>
@@ -217,7 +267,7 @@ export function LoginScreen({
               role="tablist"
               aria-label="Vault preview showcase"
               data-testid="desktop-orbit-tabs"
-              className="inline-flex items-center gap-1 p-1 rounded-full bg-white/12 border border-white/20 backdrop-blur-sm"
+              className="inline-flex items-center gap-1 p-1 rounded-full bg-white/12 border border-white/20 ecube:bg-white/75 ecube:border-[#DCDCE6] backdrop-blur-sm"
             >
               {(
                 [
@@ -236,14 +286,16 @@ export function LoginScreen({
                     onClick={() => selectOrbit(id)}
                     onMouseEnter={() => selectOrbit(id)}
                     className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      isSelected ? 'text-[#43189C]' : 'text-purple-100 hover:text-white'
+                      isSelected
+                        ? 'text-[#43189C] ecube:text-[#0C0C14]'
+                        : 'text-purple-100 hover:text-white ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
                     }`}
                   >
                     {isSelected && (
                       <motion.span
                         layoutId="desktop-orbit-pill"
                         transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-                        className="absolute inset-0 rounded-full bg-white shadow-sm"
+                        className="absolute inset-0 rounded-full bg-white ecube:bg-[#EAEAF2] ecube:ring-1 ecube:ring-[#0C0C14]/30 shadow-sm"
                         aria-hidden="true"
                       />
                     )}
@@ -270,7 +322,7 @@ export function LoginScreen({
                   cy="110"
                   rx="168"
                   ry="84"
-                  stroke="rgba(255,255,255,0.45)"
+                  stroke={isEcube ? 'rgba(12,12,20,0.22)' : 'rgba(255,255,255,0.45)'}
                   strokeWidth="1.2"
                   strokeDasharray="6 8"
                 />
@@ -287,7 +339,7 @@ export function LoginScreen({
                   cx="210"
                   cy="110"
                   r="96"
-                  stroke="rgba(233,213,255,0.5)"
+                  stroke={isEcube ? 'rgba(12,12,20,0.16)' : 'rgba(233,213,255,0.5)'}
                   strokeWidth="1"
                   strokeDasharray="3 7"
                 />
@@ -329,10 +381,10 @@ export function LoginScreen({
                     }
                     transition={{ duration: 0.62, ease: EASE_OUT_EXPO }}
                     style={{ zIndex: orbitPose.zIndex }}
-                    className={`absolute top-0 left-0 text-left w-[256px] rounded-2xl p-5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                    className={`absolute top-0 left-0 text-left w-[256px] rounded-2xl p-5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ecube:focus-visible:ring-[#0C0C14] ${
                       isFront
-                        ? 'bg-white text-[#1E1B4B] shadow-[0_26px_56px_rgba(17,4,52,0.38)] border border-white'
-                        : 'bg-[#2B0E6E]/80 text-white backdrop-blur-md border border-white/25 shadow-[0_16px_36px_rgba(17,4,52,0.28)]'
+                        ? 'bg-white text-[#1E1B4B] ecube:text-[#0C0C14] shadow-[0_26px_56px_rgba(17,4,52,0.38)] ecube:shadow-[0_22px_48px_rgba(12,12,20,0.14)] border border-white ecube:border-[#0C0C14]/20'
+                        : 'bg-[#2B0E6E]/80 ecube:bg-[#F7F7FA]/95 text-white ecube:text-[#0C0C14] backdrop-blur-md border border-white/25 ecube:border-[#DCDCE6] shadow-[0_16px_36px_rgba(17,4,52,0.28)] ecube:shadow-[0_14px_32px_rgba(12,12,20,0.08)]'
                     }`}
                   >
                     {nodeKey === 'folders' && (
@@ -341,19 +393,21 @@ export function LoginScreen({
                           <div
                             className={`w-10 h-10 rounded-xl flex items-center justify-center ${
                               isFront
-                                ? 'bg-[#F4EFFE] text-[#5423B8]'
-                                : 'bg-white/15 text-white'
+                                ? 'bg-[#F4EFFE] text-[#5423B8] ecube:bg-[#0C0C14]/10 ecube:text-[#0C0C14]'
+                                : 'bg-white/15 text-white ecube:bg-[#E4E4EE] ecube:text-[#0C0C14]'
                             }`}
                           >
                             <Folder
                               className={`w-5 h-5 ${
-                                isFront ? 'fill-[#6D38E8] text-[#5423B8]' : 'text-white'
+                                isFront
+                                  ? 'fill-[#6D38E8] text-[#5423B8] ecube:fill-[#0C0C14] ecube:text-[#0C0C14]'
+                                  : 'text-white ecube:text-[#0C0C14]'
                               }`}
                             />
                           </div>
                           <span
                             className={`text-[11px] font-mono font-semibold tabular-nums ${
-                              isFront ? 'text-[#5423B8]' : 'text-purple-200'
+                              isFront ? 'text-[#5423B8] ecube:text-[#0C0C14]' : 'text-purple-200 ecube:text-[#4A4A58]'
                             }`}
                           >
                             SYNCED
@@ -363,7 +417,7 @@ export function LoginScreen({
                           <div className="text-sm font-bold">{t.loginStageMyFolders}</div>
                           <div
                             className={`mt-1 text-xs tabular-nums ${
-                              isFront ? 'text-slate-500' : 'text-purple-200/80'
+                              isFront ? 'text-slate-500 ecube:text-[#4A4A58]' : 'text-purple-200/80 ecube:text-[#4A4A58]'
                             }`}
                           >
                             {t.loginStageSampleItems}
@@ -371,14 +425,14 @@ export function LoginScreen({
                         </div>
                         <div
                           className={`mt-3.5 h-1.5 w-full rounded-full overflow-hidden ${
-                            isFront ? 'bg-[#EFE9FE]' : 'bg-white/15'
+                            isFront ? 'bg-[#EFE9FE] ecube:bg-[#0C0C14]/15' : 'bg-white/15 ecube:bg-[#0C0C14]/12'
                           }`}
                         >
                           <motion.div
                             className={`h-full rounded-full ${
                               isFront
-                                ? 'bg-gradient-to-r from-[#5423B8] to-[#7C4DFF]'
-                                : 'bg-white/75'
+                                ? 'bg-gradient-to-r from-[#5423B8] to-[#7C4DFF] ecube:bg-none ecube:bg-[#0C0C14]'
+                                : 'bg-white/75 ecube:bg-[#0C0C14]/55'
                             }`}
                             initial={{ scaleX: 0.25, originX: 0 }}
                             animate={
@@ -398,14 +452,14 @@ export function LoginScreen({
                         <div
                           className={`mt-3 pt-2.5 border-t flex items-center justify-between text-[11px] ${
                             isFront
-                              ? 'border-slate-100 text-slate-500'
-                              : 'border-white/15 text-purple-200/80'
+                              ? 'border-slate-100 text-slate-500 ecube:border-[#E6E6EE] ecube:text-[#4A4A58]'
+                              : 'border-white/15 text-purple-200/80 ecube:border-[#E6E6EE] ecube:text-[#4A4A58]'
                           }`}
                         >
                           <span>{t.loginStageSubfoldersHint}</span>
                           <ShieldCheck
                             className={`w-3.5 h-3.5 ${
-                              isFront ? 'text-[#5423B8]' : 'text-purple-200'
+                              isFront ? 'text-[#5423B8] ecube:text-[#0C0C14]' : 'text-purple-200 ecube:text-[#0C0C14]'
                             }`}
                           />
                         </div>
@@ -418,15 +472,15 @@ export function LoginScreen({
                           <div
                             className={`w-10 h-10 rounded-xl flex items-center justify-center ${
                               isFront
-                                ? 'bg-[#F4EFFE] text-[#5423B8]'
-                                : 'bg-white/15 text-white'
+                                ? 'bg-[#F4EFFE] text-[#5423B8] ecube:bg-[#0C0C14]/10 ecube:text-[#0C0C14]'
+                                : 'bg-white/15 text-white ecube:bg-[#E4E4EE] ecube:text-[#0C0C14]'
                             }`}
                           >
                             <ImageIcon className="w-5 h-5" />
                           </div>
                           <span
                             className={`text-[11px] font-mono font-semibold ${
-                              isFront ? 'text-[#5423B8]' : 'text-purple-200'
+                              isFront ? 'text-[#5423B8] ecube:text-[#0C0C14]' : 'text-purple-200 ecube:text-[#4A4A58]'
                             }`}
                           >
                             HD
@@ -436,7 +490,7 @@ export function LoginScreen({
                           <div className="text-sm font-bold">{t.loginStageGallery}</div>
                           <div
                             className={`mt-1 text-xs ${
-                              isFront ? 'text-slate-500' : 'text-purple-200/80'
+                              isFront ? 'text-slate-500 ecube:text-[#4A4A58]' : 'text-purple-200/80 ecube:text-[#4A4A58]'
                             }`}
                           >
                             {t.loginStagePhotosVideos}
@@ -460,11 +514,11 @@ export function LoginScreen({
                               className={`h-12 rounded-lg border ${
                                 isFront
                                   ? tile === 0
-                                    ? 'bg-gradient-to-br from-[#6D38E8] to-[#9B72FF] border-[#DFD5FA]'
+                                    ? 'bg-gradient-to-br from-[#6D38E8] to-[#9B72FF] border-[#DFD5FA] ecube:from-[#0C0C14] ecube:to-[#2E2E42] ecube:border-[#0C0C14]/20'
                                     : tile === 1
-                                    ? 'bg-gradient-to-br from-[#8B5CF6] to-[#C4B5FD] border-[#DFD5FA]'
-                                    : 'bg-gradient-to-br from-[#5423B8] to-[#7C4DFF] border-[#DFD5FA]'
-                                  : 'bg-white/20 border-white/15'
+                                    ? 'bg-gradient-to-br from-[#8B5CF6] to-[#C4B5FD] border-[#DFD5FA] ecube:from-[#26263A] ecube:to-[#52526B] ecube:border-[#0C0C14]/20'
+                                    : 'bg-gradient-to-br from-[#5423B8] to-[#7C4DFF] border-[#DFD5FA] ecube:from-[#161624] ecube:to-[#3A3A50] ecube:border-[#0C0C14]/20'
+                                  : 'bg-white/20 border-white/15 ecube:bg-[#E4E4EE] ecube:border-[#DCDCE6]'
                               }`}
                             />
                           ))}
@@ -478,15 +532,15 @@ export function LoginScreen({
                           <div
                             className={`w-10 h-10 rounded-xl flex items-center justify-center ${
                               isFront
-                                ? 'bg-[#F4EFFE] text-[#5423B8]'
-                                : 'bg-white/15 text-white'
+                                ? 'bg-[#F4EFFE] text-[#5423B8] ecube:bg-[#0C0C14]/10 ecube:text-[#0C0C14]'
+                                : 'bg-white/15 text-white ecube:bg-[#E4E4EE] ecube:text-[#0C0C14]'
                             }`}
                           >
                             <Lock className="w-5 h-5" />
                           </div>
                           <span
                             className={`text-[10px] font-mono font-semibold tracking-wider ${
-                              isFront ? 'text-[#5423B8]' : 'text-purple-200'
+                              isFront ? 'text-[#5423B8] ecube:text-[#0C0C14]' : 'text-purple-200 ecube:text-[#4A4A58]'
                             }`}
                           >
                             {t.loginStagePinLabel}
@@ -496,7 +550,7 @@ export function LoginScreen({
                           <div className="text-sm font-bold">{t.loginStageCloudUpload}</div>
                           <div
                             className={`mt-1 text-xs ${
-                              isFront ? 'text-slate-500' : 'text-purple-200/80'
+                              isFront ? 'text-slate-500 ecube:text-[#4A4A58]' : 'text-purple-200/80 ecube:text-[#4A4A58]'
                             }`}
                           >
                             {t.loginStagePrivateVault}
@@ -518,7 +572,7 @@ export function LoginScreen({
                                 ease: 'easeInOut',
                               }}
                               className={`w-2.5 h-2.5 rounded-full ${
-                                isFront ? 'bg-[#5423B8]' : 'bg-white/75'
+                                isFront ? 'bg-[#5423B8] ecube:bg-[#0C0C14]' : 'bg-white/75 ecube:bg-[#0C0C14]/55'
                               }`}
                             />
                           ))}
@@ -537,23 +591,23 @@ export function LoginScreen({
           initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.26, ease: EASE_OUT_EXPO }}
-          className="relative z-10 pt-5 border-t border-white/20 grid grid-cols-3 gap-5"
+          className="relative z-10 pt-5 border-t border-white/20 ecube:border-[#0C0C14]/15 grid grid-cols-3 gap-5"
         >
           <div className="pr-3">
-            <h2 className="text-xs font-bold text-white tracking-tight">{t.highlight1Title}</h2>
-            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85">
+            <h2 className="text-xs font-bold text-white ecube:text-[#0C0C14] tracking-tight">{t.highlight1Title}</h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85 ecube:text-[#4A4A58]">
               {t.highlight1Desc}
             </p>
           </div>
-          <div className="border-l border-white/20 pl-4 pr-2">
-            <h2 className="text-xs font-bold text-white tracking-tight">{t.highlight2Title}</h2>
-            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85">
+          <div className="border-l border-white/20 ecube:border-[#0C0C14]/15 pl-4 pr-2">
+            <h2 className="text-xs font-bold text-white ecube:text-[#0C0C14] tracking-tight">{t.highlight2Title}</h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85 ecube:text-[#4A4A58]">
               {t.highlight2Desc}
             </p>
           </div>
-          <div className="border-l border-white/20 pl-4">
-            <h2 className="text-xs font-bold text-white tracking-tight">{t.highlight3Title}</h2>
-            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85">
+          <div className="border-l border-white/20 ecube:border-[#0C0C14]/15 pl-4">
+            <h2 className="text-xs font-bold text-white ecube:text-[#0C0C14] tracking-tight">{t.highlight3Title}</h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-purple-100/85 ecube:text-[#4A4A58]">
               {t.highlight3Desc}
             </p>
           </div>
@@ -563,7 +617,7 @@ export function LoginScreen({
           viewBox="0 0 600 72"
           fill="none"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute bottom-0 left-0 w-full h-14 opacity-15"
+          className="pointer-events-none absolute bottom-0 left-0 w-full h-14 opacity-15 ecube:opacity-35"
           aria-hidden="true"
         >
           <path
@@ -574,27 +628,30 @@ export function LoginScreen({
       </section>
 
       {/* Right Interactive Sign-In Column */}
-      <main className="relative flex flex-col justify-between min-h-screen bg-[#F6F2FF]">
+      <main className="relative flex flex-col justify-between min-h-screen bg-[#F6F2FF] ecube:bg-[#F3F3F7]">
         {/* Unified Purple Hero Header + Smooth Feature Strip for Mobile / Tablet (< 1024px) */}
         <header
           data-testid="mobile-orbital-showcase"
-          className="lg:hidden bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] text-white rounded-b-[28px] sm:rounded-b-[32px] px-4 sm:px-8 pt-4 pb-6 shadow-[0_12px_30px_rgba(61,22,142,0.16)] shrink-0"
+          className="lg:hidden bg-gradient-to-br from-[#3D168E] via-[#5423B8] to-[#7442F6] ecube:bg-none ecube:bg-[#EAEAF2] ecube:border-b ecube:border-[#DCDCE6] text-white ecube:text-[#0C0C14] rounded-b-[28px] sm:rounded-b-[32px] px-4 sm:px-8 pt-4 pb-6 shadow-[0_12px_30px_rgba(61,22,142,0.16)] ecube:shadow-[0_12px_30px_rgba(12,12,20,0.08)] shrink-0"
         >
           <div className="max-w-[520px] mx-auto">
             {/* Top Brand Row */}
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2.5 shrink-0">
-                <FlashCloudLogoIcon className="w-7 h-7 text-white shrink-0" />
-                <div className="h-5 w-px bg-white/35 shrink-0" aria-hidden="true" />
-                <span className="text-base font-extrabold tracking-wide uppercase whitespace-nowrap">
+                <FlashCloudLogoIcon className="w-7 h-7 text-white ecube:text-[#0C0C14] shrink-0" />
+                <div className="h-5 w-px bg-white/35 ecube:bg-[#0C0C14]/25 shrink-0" aria-hidden="true" />
+                <span className="text-base font-extrabold tracking-wide uppercase whitespace-nowrap ecube:text-[#0C0C14]">
                   {t.brandName}
                 </span>
               </div>
-              <LanguageToggle variant="onPurple" />
+              <div className="flex items-center gap-1.5 shrink-0">
+                {renderThemePill(true)}
+                <LanguageToggle variant={isEcube ? 'light' : 'onPurple'} />
+              </div>
             </div>
 
             {/* Clean Headline */}
-            <h1 className="mt-4 text-lg sm:text-xl font-extrabold tracking-tight leading-snug text-white [text-wrap:balance]">
+            <h1 className="mt-4 text-lg sm:text-xl font-extrabold tracking-tight leading-snug text-white ecube:text-[#0C0C14] [text-wrap:balance]">
               {t.loginHeroHeadline}
             </h1>
 
@@ -602,7 +659,7 @@ export function LoginScreen({
             <div
               role="tablist"
               aria-label="Vault features"
-              className="mt-3.5 grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/10 border border-white/15"
+              className="mt-3.5 grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/10 border border-white/15 ecube:bg-white/75 ecube:border-[#DCDCE6]"
             >
               {(
                 [
@@ -620,14 +677,16 @@ export function LoginScreen({
                     aria-selected={isSelected}
                     onClick={() => selectOrbit(id)}
                     className={`relative min-h-[38px] px-2 py-1.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      isSelected ? 'text-[#43189C]' : 'text-purple-100 hover:text-white'
+                      isSelected
+                        ? 'text-[#43189C] ecube:text-[#0C0C14]'
+                        : 'text-purple-100 hover:text-white ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
                     }`}
                   >
                     {isSelected && (
                       <motion.span
                         layoutId="mobile-orbit-indicator"
                         transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-                        className="absolute inset-0 rounded-lg bg-white shadow-sm"
+                        className="absolute inset-0 rounded-lg bg-white ecube:bg-[#EAEAF2] ecube:ring-1 ecube:ring-[#0C0C14]/30 shadow-sm"
                         aria-hidden="true"
                       />
                     )}
@@ -639,7 +698,7 @@ export function LoginScreen({
             </div>
 
             {/* Calm Translucent Feature Strip (Subtle Slide-Fade Only, Zero Jitter) */}
-            <div className="mt-2.5 overflow-hidden rounded-2xl bg-white/12 border border-white/20 backdrop-blur-sm px-3.5 py-3 min-h-[68px] flex items-center">
+            <div className="mt-2.5 overflow-hidden rounded-2xl bg-white/12 ecube:bg-white border border-white/20 ecube:border-[#DCDCE6] backdrop-blur-sm px-3.5 py-3 min-h-[68px] flex items-center">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={`mobile-${activeOrbit}-${lang}`}
@@ -652,19 +711,19 @@ export function LoginScreen({
                   {activeOrbit === 'folders' && (
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-white/18 text-white flex items-center justify-center shrink-0">
-                          <Folder className="w-4 h-4 fill-white/85 text-white" />
+                        <div className="w-9 h-9 rounded-xl bg-white/18 ecube:bg-[#EAEAF2] text-white ecube:text-[#0C0C14] flex items-center justify-center shrink-0">
+                          <Folder className="w-4 h-4 fill-white/85 text-white ecube:fill-[#0C0C14] ecube:text-[#0C0C14]" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-bold text-white truncate">
+                          <div className="text-xs sm:text-sm font-bold text-white ecube:text-[#0C0C14] truncate">
                             {t.loginStageMyFolders}
                           </div>
-                          <div className="text-[11px] text-purple-100/85 truncate tabular-nums">
+                          <div className="text-[11px] text-purple-100/85 ecube:text-[#4A4A58] truncate tabular-nums">
                             {t.loginStageSampleItems}
                           </div>
                         </div>
                       </div>
-                      <span className="text-[10px] font-mono font-semibold text-purple-100 tracking-wider shrink-0">
+                      <span className="text-[10px] font-mono font-semibold text-purple-100 ecube:text-[#0C0C14] tracking-wider shrink-0">
                         SYNCED
                       </span>
                     </div>
@@ -673,22 +732,22 @@ export function LoginScreen({
                   {activeOrbit === 'gallery' && (
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-white/18 text-white flex items-center justify-center shrink-0">
-                          <ImageIcon className="w-4 h-4 text-white" />
+                        <div className="w-9 h-9 rounded-xl bg-white/18 ecube:bg-[#EAEAF2] text-white ecube:text-[#0C0C14] flex items-center justify-center shrink-0">
+                          <ImageIcon className="w-4 h-4 text-white ecube:text-[#0C0C14]" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-bold text-white truncate">
+                          <div className="text-xs sm:text-sm font-bold text-white ecube:text-[#0C0C14] truncate">
                             {t.loginStageGallery}
                           </div>
-                          <div className="text-[11px] text-purple-100/85 truncate">
+                          <div className="text-[11px] text-purple-100/85 ecube:text-[#4A4A58] truncate">
                             {t.loginStagePhotosVideos} · HD
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
-                        <span className="w-6 h-7 rounded-md bg-white/30 border border-white/35" />
-                        <span className="w-6 h-7 rounded-md bg-white/22 border border-white/30" />
-                        <span className="w-6 h-7 rounded-md bg-white/15 border border-white/25" />
+                        <span className="w-6 h-7 rounded-md bg-white/30 border border-white/35 ecube:bg-[#0C0C14]/85 ecube:border-[#0C0C14]" />
+                        <span className="w-6 h-7 rounded-md bg-white/22 border border-white/30 ecube:bg-[#4A4A58]/70 ecube:border-[#0C0C14]/40" />
+                        <span className="w-6 h-7 rounded-md bg-white/15 border border-white/25 ecube:bg-[#DCDCE6] ecube:border-[#0C0C14]/25" />
                       </div>
                     </div>
                   )}
@@ -696,21 +755,21 @@ export function LoginScreen({
                   {activeOrbit === 'locker' && (
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-white/18 text-white flex items-center justify-center shrink-0">
-                          <Lock className="w-4 h-4 text-white" />
+                        <div className="w-9 h-9 rounded-xl bg-white/18 ecube:bg-[#EAEAF2] text-white ecube:text-[#0C0C14] flex items-center justify-center shrink-0">
+                          <Lock className="w-4 h-4 text-white ecube:text-[#0C0C14]" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-bold text-white truncate">
+                          <div className="text-xs sm:text-sm font-bold text-white ecube:text-[#0C0C14] truncate">
                             {t.loginStageCloudUpload}
                           </div>
-                          <div className="text-[11px] text-purple-100/85 truncate">
+                          <div className="text-[11px] text-purple-100/85 ecube:text-[#4A4A58] truncate">
                             {t.loginStagePrivateVault}
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
                         {[0, 1, 2, 3, 4, 5].map((dot) => (
-                          <span key={dot} className="w-2 h-2 rounded-full bg-white/85" />
+                          <span key={dot} className="w-2 h-2 rounded-full bg-white/85 ecube:bg-[#0C0C14]" />
                         ))}
                       </div>
                     </div>
@@ -721,8 +780,9 @@ export function LoginScreen({
           </div>
         </header>
 
-        {/* Desktop Top-Right Language Switcher */}
-        <div className="hidden lg:flex items-center justify-end px-8 pt-6">
+        {/* Desktop Top-Right Theme & Language Switchers */}
+        <div className="hidden lg:flex items-center justify-end gap-2.5 px-8 pt-6">
+          {renderThemePill(false)}
           <LanguageToggle variant="light" />
         </div>
 
@@ -743,7 +803,7 @@ export function LoginScreen({
                 },
               },
             }}
-            className="w-full max-w-[448px] bg-white rounded-3xl border border-[#E5DCFA] p-6 sm:p-8 lg:p-9 shadow-[0_20px_54px_rgba(84,35,184,0.09)]"
+            className="w-full max-w-[448px] bg-white ecube:bg-white rounded-3xl border border-[#E5DCFA] ecube:border-[#DCDCE6] p-6 sm:p-8 lg:p-9 shadow-[0_20px_54px_rgba(84,35,184,0.09)] ecube:shadow-[0_20px_54px_rgba(12,12,20,0.09)]"
           >
             {/* Segmented Switcher: Log In vs Create Account */}
             <motion.div
@@ -753,7 +813,7 @@ export function LoginScreen({
               }}
               role="tablist"
               aria-label="Account access mode"
-              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F3EEFE] border border-[#E5DCFA]"
+              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F3EEFE] ecube:bg-[#E7E7EF] border border-[#E5DCFA] ecube:border-[#D2D2DE]"
             >
               {(
                 [
@@ -771,15 +831,15 @@ export function LoginScreen({
                     onClick={() => switchMode(tab.id)}
                     className={`relative py-2.5 px-4 rounded-lg text-xs sm:text-sm font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                       isActive
-                        ? 'text-[#5423B8]'
-                        : 'text-slate-600 hover:text-[#1E1B4B]'
+                        ? 'text-[#5423B8] ecube:text-[#0C0C14]'
+                        : 'text-slate-600 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
                     }`}
                   >
                     {isActive && (
                       <motion.span
                         layoutId="auth-mode-indicator"
                         transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                        className="absolute inset-0 rounded-lg bg-white shadow-[0_2px_8px_rgba(84,35,184,0.1)]"
+                        className="absolute inset-0 rounded-lg bg-white ecube:ring-1 ecube:ring-[#0C0C14]/30 shadow-[0_2px_8px_rgba(84,35,184,0.1)]"
                         aria-hidden="true"
                       />
                     )}
@@ -799,10 +859,10 @@ export function LoginScreen({
                 transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                 className="mt-6"
               >
-                <h2 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#1E1B4B] [text-wrap:balance]">
+                <h2 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#1E1B4B] ecube:text-[#0C0C14] [text-wrap:balance]">
                   {authMode === 'login' ? t.welcomeBack : t.createAccountTitle}
                 </h2>
-                <p className="mt-1.5 text-xs sm:text-[13px] text-slate-600 leading-relaxed">
+                <p className="mt-1.5 text-xs sm:text-[13px] text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
                   {authMode === 'login' ? t.welcomeBackSub : t.createAccountSub}
                 </p>
               </motion.div>
@@ -824,20 +884,24 @@ export function LoginScreen({
                     <div>
                       <label
                         htmlFor="login-username"
-                        className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
+                        className="block text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5"
                       >
                         {t.usernameLabel}
                       </label>
                       <div
                         className={`relative rounded-xl transition-shadow duration-150 ${
                           focusedField === 'username'
-                            ? 'shadow-[0_0_0_3px_rgba(84,35,184,0.14)]'
+                            ? isEcube
+                              ? 'shadow-[0_0_0_3px_rgba(12,12,20,0.10)]'
+                              : 'shadow-[0_0_0_3px_rgba(84,35,184,0.14)]'
                             : ''
                         }`}
                       >
                         <UserIcon
                           className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors duration-150 ${
-                            focusedField === 'username' ? 'text-[#5423B8]' : 'text-[#7C4DFF]'
+                            focusedField === 'username'
+                              ? 'text-[#5423B8] ecube:text-[#0C0C14]'
+                              : 'text-[#7C4DFF] ecube:text-[#4A4A58]'
                           }`}
                         />
                         <input
@@ -857,10 +921,10 @@ export function LoginScreen({
                           placeholder={t.usernamePlaceholder}
                           maxLength={60}
                           autoComplete="username"
-                          className={`w-full pl-10 pr-4 py-2.5 rounded-xl border bg-[#FAF8FF] text-sm text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:bg-white transition-colors duration-150 ${
+                          className={`w-full pl-10 pr-4 py-2.5 rounded-xl border bg-[#FAF8FF] ecube:bg-[#F7F7FA] text-sm text-[#1E1B4B] ecube:text-[#0C0C14] placeholder:text-slate-400 ecube:placeholder:text-[#4A4A58]/70 focus:outline-none focus:bg-white ecube:focus:bg-white transition-colors duration-150 ${
                             displayedUsernameError
                               ? 'border-red-400 focus:border-red-500'
-                              : 'border-[#DFD5FA] focus:border-[#5423B8]'
+                              : 'border-[#DFD5FA] focus:border-[#5423B8] ecube:border-[#DCDCE6] ecube:focus:border-[#0C0C14]'
                           }`}
                         />
                       </div>
@@ -871,15 +935,15 @@ export function LoginScreen({
                             animate={{ opacity: 1, y: 0 }}
                             exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
                             transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                            className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600"
+                            className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600 ecube:text-[#0C0C14]"
                             role="alert"
                           >
-                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <AlertCircle className="w-3.5 h-3.5 ecube:text-red-600 shrink-0" />
                             <span>{displayedUsernameError}</span>
                           </motion.p>
                         ) : (
-                          <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500">
-                            <Lock className="w-3 h-3 text-[#5423B8] shrink-0" />
+                          <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 ecube:text-[#4A4A58]">
+                            <Lock className="w-3 h-3 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                             <span>{t.usernameClaimGuarantee}</span>
                           </p>
                         )}
@@ -890,18 +954,24 @@ export function LoginScreen({
                     <div>
                       <label
                         htmlFor="login-phone"
-                        className="block text-xs font-semibold text-[#1E1B4B] mb-1.5"
+                        className="block text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5"
                       >
                         {t.phoneLabel}
                       </label>
                       <div
                         className={`relative rounded-xl transition-shadow duration-150 ${
-                          focusedField === 'phone' ? 'shadow-[0_0_0_3px_rgba(84,35,184,0.14)]' : ''
+                          focusedField === 'phone'
+                            ? isEcube
+                              ? 'shadow-[0_0_0_3px_rgba(12,12,20,0.10)]'
+                              : 'shadow-[0_0_0_3px_rgba(84,35,184,0.14)]'
+                            : ''
                         }`}
                       >
                         <Phone
                           className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors duration-150 ${
-                            focusedField === 'phone' ? 'text-[#5423B8]' : 'text-[#7C4DFF]'
+                            focusedField === 'phone'
+                              ? 'text-[#5423B8] ecube:text-[#0C0C14]'
+                              : 'text-[#7C4DFF] ecube:text-[#4A4A58]'
                           }`}
                         />
                         <input
@@ -921,10 +991,10 @@ export function LoginScreen({
                           placeholder={t.phonePlaceholder}
                           maxLength={30}
                           autoComplete="tel"
-                          className={`w-full pl-10 pr-4 py-2.5 rounded-xl border bg-[#FAF8FF] text-sm text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:bg-white transition-colors duration-150 tabular-nums ${
+                          className={`w-full pl-10 pr-4 py-2.5 rounded-xl border bg-[#FAF8FF] ecube:bg-[#F7F7FA] text-sm text-[#1E1B4B] ecube:text-[#0C0C14] placeholder:text-slate-400 ecube:placeholder:text-[#4A4A58]/70 focus:outline-none focus:bg-white ecube:focus:bg-white transition-colors duration-150 tabular-nums ${
                             displayedPhoneError
                               ? 'border-red-400 focus:border-red-500'
-                              : 'border-[#DFD5FA] focus:border-[#5423B8]'
+                              : 'border-[#DFD5FA] focus:border-[#5423B8] ecube:border-[#DCDCE6] ecube:focus:border-[#0C0C14]'
                           }`}
                         />
                       </div>
@@ -935,10 +1005,10 @@ export function LoginScreen({
                             animate={{ opacity: 1, y: 0 }}
                             exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
                             transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                            className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600"
+                            className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600 ecube:text-[#0C0C14]"
                             role="alert"
                           >
-                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <AlertCircle className="w-3.5 h-3.5 ecube:text-red-600 shrink-0" />
                             <span>{displayedPhoneError}</span>
                           </motion.p>
                         )}
@@ -952,10 +1022,10 @@ export function LoginScreen({
               {(!isSupabaseActive || schemaMissing) && (
                 <div
                   data-testid="supabase-setup-banner"
-                  className="rounded-xl bg-[#FAF8FF] border border-[#DFD5FA] px-3.5 py-3 text-xs text-[#1E1B4B] space-y-2"
+                  className="rounded-xl bg-[#FAF8FF] border border-[#DFD5FA] text-[#1E1B4B] ecube:bg-[#F7F7FA] ecube:border-[#DCDCE6] ecube:text-[#0C0C14] px-3.5 py-3 text-xs space-y-2"
                 >
                   <div className="flex items-start gap-2.5">
-                    <Database className="w-4 h-4 text-[#5423B8] shrink-0 mt-0.5" />
+                    <Database className="w-4 h-4 text-[#5423B8] ecube:text-[#0C0C14] shrink-0 mt-0.5" />
                     <span className="font-semibold leading-relaxed">
                       {!isSupabaseActive ? t.setupKeysMissingShort : t.setupSqlMissingShort}
                     </span>
@@ -966,7 +1036,7 @@ export function LoginScreen({
                         type="button"
                         data-testid="open-setup-guide-banner-button"
                         onClick={onOpenSetupGuide}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
                       >
                         <Database className="w-3.5 h-3.5" />
                         <span>{t.setupGuideButton}</span>
@@ -980,13 +1050,13 @@ export function LoginScreen({
               {previewOAuthInfo.isPreviewOrigin && (
                 <div
                   data-testid="vercel-preview-oauth-banner"
-                  className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 space-y-2"
+                  className="rounded-xl bg-amber-50 border border-amber-200 text-amber-950 ecube:bg-amber-50 ecube:border-amber-600/35 ecube:text-[#0C0C14] px-3.5 py-2.5 text-xs space-y-2"
                 >
                   <p className="leading-relaxed">{t.previewOauthNotice}</p>
                   <div className="flex items-center gap-2 flex-wrap">
                     <a
                       href={previewOAuthInfo.canonicalOrigin}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-900 hover:bg-amber-950 text-white text-[11px] font-semibold transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-900 hover:bg-amber-950 text-white ecube:bg-amber-100 ecube:hover:bg-amber-200 ecube:border ecube:border-amber-700/35 ecube:text-[#0C0C14] text-[11px] font-semibold transition-colors whitespace-nowrap"
                     >
                       <span>{t.openMainSiteBtn}</span>
                       <ArrowUpRight className="w-3 h-3" />
@@ -995,7 +1065,7 @@ export function LoginScreen({
                       <button
                         type="button"
                         onClick={onOpenSetupGuide}
-                        className="text-[11px] font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                        className="text-[11px] font-semibold text-[#5423B8] ecube:text-[#0C0C14] hover:underline cursor-pointer"
                       >
                         {t.vercelRedirectHelpBtn}
                       </button>
@@ -1012,7 +1082,7 @@ export function LoginScreen({
                     animate={{ opacity: 1, y: 0 }}
                     exit={shouldReduceMotion ? undefined : { opacity: 0, y: -6 }}
                     transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                    className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-xs font-medium text-red-700 space-y-2"
+                    className="rounded-xl bg-red-50 border border-red-200 text-red-700 ecube:bg-red-50 ecube:border-red-600/35 ecube:text-[#0C0C14] px-3.5 py-3 text-xs font-medium space-y-2"
                     role="alert"
                   >
                     <div className="flex items-start gap-2.5">
@@ -1020,7 +1090,7 @@ export function LoginScreen({
                       <span className="leading-relaxed">{authError}</span>
                     </div>
                     {authErrorDetail?.setupHint && (
-                      <div className="ml-6 pt-2 border-t border-red-200/80 space-y-2 text-[11px] text-red-900/90">
+                      <div className="ml-6 pt-2 border-t border-red-200/80 ecube:border-red-600/20 space-y-2 text-[11px] text-red-900/90 ecube:text-[#4A4A58]">
                         <p className="leading-relaxed">{authErrorDetail.setupHint}</p>
                         {onOpenSetupGuide &&
                           (authErrorDetail.code === 'supabase/rls-policy-error' ||
@@ -1030,7 +1100,7 @@ export function LoginScreen({
                               type="button"
                               data-testid="error-open-setup-guide-button"
                               onClick={onOpenSetupGuide}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
                             >
                               <Database className="w-3.5 h-3.5" />
                               <span>{t.setupGuideButton}</span>
@@ -1038,14 +1108,14 @@ export function LoginScreen({
                           )}
                         {authErrorDetail.currentOrigin && (
                           <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="font-mono tabular-nums text-[#1E1B4B] font-semibold">
+                            <span className="font-mono tabular-nums text-[#1E1B4B] ecube:text-[#0C0C14] font-semibold">
                               {authErrorDetail.currentOrigin}
                             </span>
                             <button
                               type="button"
                               data-testid="copy-redirect-origin-button"
                               onClick={() => void handleCopyCurrentOrigin()}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-red-200 text-[#5423B8] hover:bg-[#F7F4FF] font-semibold cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-red-200 text-[#5423B8] hover:bg-[#F7F4FF] ecube:bg-white ecube:border-red-600/35 ecube:text-[#0C0C14] ecube:hover:bg-red-100/60 font-semibold cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
                             >
                               {copiedOrigin ? (
                                 <>
@@ -1067,7 +1137,7 @@ export function LoginScreen({
                       <button
                         type="button"
                         onClick={() => switchMode('signup')}
-                        className="ml-6 text-xs font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                        className="ml-6 text-xs font-semibold text-[#5423B8] ecube:text-[#0C0C14] hover:underline cursor-pointer"
                       >
                         {t.switchToCreateAccountArrow}
                       </button>
@@ -1080,7 +1150,7 @@ export function LoginScreen({
               {externalOAuthUrl && (
                 <div
                   data-testid="iframe-oauth-banner"
-                  className="rounded-xl bg-[#FAF8FF] border border-[#DFD5FA] px-3.5 py-3 text-xs text-[#1E1B4B] space-y-2.5"
+                  className="rounded-xl bg-[#FAF8FF] border border-[#DFD5FA] text-[#1E1B4B] ecube:bg-[#F7F7FA] ecube:border-[#DCDCE6] ecube:text-[#0C0C14] px-3.5 py-3 text-xs space-y-2.5"
                 >
                   <p className="leading-relaxed">{t.iframeNotice}</p>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1088,14 +1158,14 @@ export function LoginScreen({
                       href={externalOAuthUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5423B8] hover:bg-[#44199C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <span>{t.openGmailNewTab}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </a>
                     <a
                       href="?autostart=1"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DFD5FA] bg-white hover:bg-[#EFE9FE] text-[#5423B8] text-xs font-semibold transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DFD5FA] bg-white hover:bg-[#EFE9FE] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <span>{t.previewWorkspaceDemo}</span>
                     </a>
@@ -1111,10 +1181,10 @@ export function LoginScreen({
                   whileHover={shouldReduceMotion || isSigningIn ? undefined : { y: -1.5 }}
                   whileTap={shouldReduceMotion || isSigningIn ? undefined : { scale: 0.985 }}
                   transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                  className="group relative w-full flex items-center justify-between py-3.5 px-5 rounded-full bg-[#5423B8] hover:bg-[#44199C] disabled:opacity-60 text-white text-sm font-semibold shadow-[0_12px_28px_rgba(84,35,184,0.24)] transition-colors duration-150 cursor-pointer overflow-hidden whitespace-nowrap"
+                  className="group relative w-full flex items-center justify-between py-3.5 px-5 rounded-full bg-[#5423B8] hover:bg-[#44199C] disabled:opacity-60 text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-sm font-semibold shadow-[0_12px_28px_rgba(84,35,184,0.24)] ecube:shadow-[0_6px_18px_rgba(12,12,20,0.08)] transition-colors duration-150 cursor-pointer overflow-hidden whitespace-nowrap"
                 >
                   <span
-                    className="flash-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full"
+                    className="flash-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/20 ecube:via-[#0C0C14]/10 to-transparent -translate-x-full"
                     aria-hidden="true"
                   />
 
@@ -1128,7 +1198,7 @@ export function LoginScreen({
                       </>
                     ) : (
                       <>
-                        <span className="w-6 h-6 rounded-full bg-white flex items-center justify-center shrink-0 shadow-sm">
+                        <span className="w-6 h-6 rounded-full bg-white ecube:bg-white ecube:border ecube:border-[#DCDCE6] flex items-center justify-center shrink-0 shadow-sm">
                           <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">
                             <path
                               fill="#4285F4"
@@ -1156,20 +1226,20 @@ export function LoginScreen({
                   </span>
 
                   {!isSigningIn && (
-                    <ArrowUpRight className="relative z-10 w-4 h-4 text-purple-200 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
+                    <ArrowUpRight className="relative z-10 w-4 h-4 text-purple-200 ecube:text-[#0C0C14] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
                   )}
                 </motion.button>
               </div>
 
               {/* Clean Text Switch Prompt */}
-              <div className="text-center text-xs text-slate-500 pt-0.5">
+              <div className="text-center text-xs text-slate-500 ecube:text-[#4A4A58] pt-0.5">
                 {authMode === 'login' ? (
                   <>
                     {t.newHerePrompt}{' '}
                     <button
                       type="button"
                       onClick={() => switchMode('signup')}
-                      className="font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                      className="font-semibold text-[#5423B8] ecube:text-[#0C0C14] hover:underline cursor-pointer"
                     >
                       {t.createAccountLink}
                     </button>
@@ -1180,7 +1250,7 @@ export function LoginScreen({
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                      className="font-semibold text-[#5423B8] ecube:text-[#0C0C14] hover:underline cursor-pointer"
                     >
                       {t.loginLink}
                     </button>
@@ -1198,7 +1268,7 @@ export function LoginScreen({
                   transition: { staggerChildren: 0.06, delayChildren: 0.08 },
                 },
               }}
-              className="mt-6 pt-5 border-t border-slate-100 space-y-2.5 text-xs text-slate-600"
+              className="mt-6 pt-5 border-t border-slate-100 ecube:border-[#E6E6EE] space-y-2.5 text-xs text-slate-600 ecube:text-[#4A4A58]"
             >
               {[
                 { Icon: ShieldCheck, text: t.trustRow1Title },
@@ -1217,7 +1287,7 @@ export function LoginScreen({
                   }}
                   className="flex items-start gap-2.5"
                 >
-                  <Icon className="w-4 h-4 text-[#5423B8] shrink-0 mt-0.5" />
+                  <Icon className="w-4 h-4 text-[#5423B8] ecube:text-[#0C0C14] shrink-0 mt-0.5" />
                   <span className="leading-relaxed">{text}</span>
                 </motion.div>
               ))}
@@ -1229,7 +1299,7 @@ export function LoginScreen({
                 hidden: { opacity: 0, y: 6 },
                 visible: { opacity: 1, y: 0, transition: { duration: 0.28, ease: EASE_OUT_EXPO } },
               }}
-              className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2.5 flex-wrap text-xs text-slate-500"
+              className="mt-5 pt-4 border-t border-slate-100 ecube:border-[#E6E6EE] flex items-center justify-between gap-2.5 flex-wrap text-xs text-slate-500 ecube:text-[#4A4A58]"
             >
               <div className="min-w-0 flex flex-col gap-1">
                 <span className="font-medium">{t.privateVaultSynced}</span>
@@ -1238,7 +1308,7 @@ export function LoginScreen({
                     type="button"
                     data-testid="login-redirect-fix-button"
                     onClick={onOpenSetupGuide}
-                    className="self-start text-[11px] font-semibold text-[#5423B8] hover:underline cursor-pointer"
+                    className="self-start text-[11px] font-semibold text-[#5423B8] ecube:text-[#0C0C14] hover:underline cursor-pointer"
                   >
                     {t.vercelRedirectHelpBtn}
                   </button>
@@ -1251,7 +1321,7 @@ export function LoginScreen({
                   onClick={onOpenHelpline}
                   whileTap={shouldReduceMotion ? undefined : { scale: 0.96 }}
                   title="Helpline · mail.flashcloud@gmail.com"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] text-xs font-semibold cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                 >
                   <LifeBuoy className="w-3.5 h-3.5" />
                   <span>{t.helpline}</span>
@@ -1261,22 +1331,22 @@ export function LoginScreen({
           </motion.div>
 
           {/* Compact 3-Highlight Strip on Mobile / Tablet (< 1024px) */}
-          <div className="lg:hidden mt-6 w-full max-w-[448px] grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#E5DCFA]">
+          <div className="lg:hidden mt-6 w-full max-w-[448px] grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#E5DCFA] ecube:border-[#DCDCE6]">
             <div>
-              <h3 className="text-xs font-bold text-[#1E1B4B]">{t.highlight1Title}</h3>
-              <p className="mt-0.5 text-[11px] text-slate-600 leading-relaxed">
+              <h3 className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">{t.highlight1Title}</h3>
+              <p className="mt-0.5 text-[11px] text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
                 {t.highlight1Desc}
               </p>
             </div>
             <div>
-              <h3 className="text-xs font-bold text-[#1E1B4B]">{t.highlight2Title}</h3>
-              <p className="mt-0.5 text-[11px] text-slate-600 leading-relaxed">
+              <h3 className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">{t.highlight2Title}</h3>
+              <p className="mt-0.5 text-[11px] text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
                 {t.highlight2Desc}
               </p>
             </div>
             <div>
-              <h3 className="text-xs font-bold text-[#1E1B4B]">{t.highlight3Title}</h3>
-              <p className="mt-0.5 text-[11px] text-slate-600 leading-relaxed">
+              <h3 className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">{t.highlight3Title}</h3>
+              <p className="mt-0.5 text-[11px] text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
                 {t.highlight3Desc}
               </p>
             </div>

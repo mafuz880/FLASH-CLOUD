@@ -161,15 +161,15 @@ export function FileCard({
       }}
       className={`relative rounded-xl sm:rounded-2xl transition-all p-1.5 sm:p-3 lg:p-3.5 flex flex-col group min-w-0 select-none border cursor-pointer ${
         selected
-          ? 'bg-[#FAF8FF] border-[#5423B8] ring-2 ring-[#5423B8]/25 shadow-[0_10px_28px_rgba(84,35,184,0.16)]'
-          : 'bg-white border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA]'
+          ? 'bg-[#FAF8FF] border-[#5423B8] ring-2 ring-[#5423B8]/25 shadow-[0_10px_28px_rgba(84,35,184,0.16)] ecube:bg-[#F7F7FA] ecube:border-[#0C0C14] ecube:ring-[#0C0C14]/20 ecube:shadow-[0_10px_28px_rgba(12,12,20,0.12)]'
+          : 'bg-white border-[#EFEAFF] shadow-[0_6px_22px_rgba(84,35,184,0.07)] hover:shadow-[0_10px_28px_rgba(84,35,184,0.14)] hover:border-[#D9CEFA] ecube:bg-white ecube:border-[#E2E2EC] ecube:shadow-[0_6px_22px_rgba(12,12,20,0.05)] ecube:hover:border-[#0C0C14]/45 ecube:hover:shadow-[0_10px_28px_rgba(12,12,20,0.10)]'
       }`}
     >
       {/* Top Action Strip: Star/Lock (pinned left) + Select Checkbox & Menu (right) */}
       <div className="flex items-center justify-between mb-1 sm:mb-2">
         {isLocked ? (
           <span
-            className="p-1 sm:p-1.5 -m-0.5 rounded-full text-[#5423B8] bg-[#F5F1FF]"
+            className="p-1 sm:p-1.5 -m-0.5 rounded-full text-[#5423B8] bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:bg-[#EAEAF2]"
             title={t.storedInPrivateLocker}
           >
             <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -177,7 +177,7 @@ export function FileCard({
         ) : readOnly ? (
           <span
             className={`p-1 sm:p-1.5 -m-0.5 rounded-full ${
-              file.isFavorite ? 'text-amber-500' : 'text-slate-300'
+              file.isFavorite ? 'text-amber-500' : 'text-slate-300 ecube:text-[#0C0C14]/25'
             }`}
             aria-hidden="true"
           >
@@ -205,8 +205,8 @@ export function FileCard({
             }
             className={`p-1 sm:p-1.5 -m-0.5 rounded-full transition-colors cursor-pointer ${
               file.isFavorite
-                ? 'text-amber-500 hover:bg-amber-50'
-                : 'text-slate-300 hover:text-amber-400 hover:bg-[#F7F4FF]'
+                ? 'text-amber-500 hover:bg-amber-50 ecube:hover:bg-amber-100'
+                : 'text-slate-300 hover:text-amber-400 hover:bg-[#F7F4FF] ecube:text-[#0C0C14]/25 ecube:hover:bg-[#F3F3F7]'
             }`}
           >
             <Star className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${file.isFavorite ? 'fill-amber-400' : ''}`} />
@@ -225,12 +225,12 @@ export function FileCard({
                 e.stopPropagation();
                 onToggleSelect?.(file);
               }}
-              className={`w-4.5 h-4.5 sm:w-5 sm:h-5 rounded-md border flex items-center justify-center transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ${
+              className={`w-4.5 h-4.5 sm:w-5 sm:h-5 rounded-md border flex items-center justify-center transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ecube:focus-visible:ring-[#0C0C14] ${
                 selected
-                  ? 'bg-[#5423B8] border-[#5423B8] text-white opacity-100 pointer-events-auto shadow-xs'
+                  ? 'bg-[#5423B8] border-[#5423B8] text-white ecube:bg-[#E4E4EE] ecube:border-[#0C0C14] ecube:text-[#0C0C14] opacity-100 pointer-events-auto shadow-xs'
                   : selectionMode
-                  ? 'bg-white border-[#C4B5FD] text-transparent hover:border-[#5423B8] opacity-100 pointer-events-auto'
-                  : 'bg-white/95 border-[#D8CCF9] text-transparent hover:border-[#5423B8] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'
+                  ? 'bg-white border-[#C4B5FD] text-transparent hover:border-[#5423B8] ecube:bg-white ecube:border-[#0C0C14]/35 ecube:hover:border-[#0C0C14] opacity-100 pointer-events-auto'
+                  : 'bg-white/95 border-[#D8CCF9] text-transparent hover:border-[#5423B8] ecube:bg-white ecube:border-[#0C0C14]/35 ecube:hover:border-[#0C0C14] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'
               }`}
             >
               <Check className="w-3 h-3 stroke-[2.75]" />
@@ -242,7 +242,7 @@ export function FileCard({
             onClick={toggleMenu}
             aria-label={`Options for file ${file.name}`}
             aria-expanded={menuOpen}
-            className="p-1 sm:p-1.5 -m-0.5 rounded-full text-slate-600 hover:text-[#5423B8] hover:bg-[#F5F1FF] transition-colors cursor-pointer"
+            className="p-1 sm:p-1.5 -m-0.5 rounded-full text-slate-600 hover:text-[#5423B8] hover:bg-[#F5F1FF] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] transition-colors cursor-pointer"
           >
             <MoreVertical className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
@@ -250,7 +250,7 @@ export function FileCard({
           {menuOpen && (
             <div
               role="menu"
-              className={`absolute ${alignMenuLeft ? 'left-0' : 'right-0'} top-full mt-1 w-44 sm:w-48 rounded-xl bg-white border border-[#E5DCFA] shadow-[0_12px_30px_rgba(84,35,184,0.18)] py-1.5 z-30`}
+              className={`absolute ${alignMenuLeft ? 'left-0' : 'right-0'} top-full mt-1 w-44 sm:w-48 rounded-xl bg-white border border-[#E5DCFA] shadow-[0_12px_30px_rgba(84,35,184,0.18)] ecube:bg-white ecube:border-[#DCDCE6] ecube:shadow-[0_12px_30px_rgba(12,12,20,0.12)] py-1.5 z-30`}
             >
               {readOnly ? (
                 <>
@@ -261,9 +261,9 @@ export function FileCard({
                       setMenuOpen(false);
                       onPreview(file);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                   >
-                    <Eye className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <Eye className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                     <span>{t.preview}</span>
                   </button>
                   <a
@@ -271,9 +271,9 @@ export function FileCard({
                     download={file.name}
                     role="menuitem"
                     onClick={() => setMenuOpen(false)}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 whitespace-nowrap"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 whitespace-nowrap"
                   >
-                    <Download className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <Download className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                     <span>{t.download}</span>
                   </a>
                   {isTrashView && onAdminRestore && (
@@ -284,9 +284,9 @@ export function FileCard({
                         setMenuOpen(false);
                         onAdminRestore(file);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50 ecube:text-[#0C0C14] ecube:hover:bg-emerald-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                      <RotateCcw className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <RotateCcw className="w-3.5 h-3.5 text-emerald-600 ecube:text-emerald-700 shrink-0" />
                       <span>{t.adminRestoreToUserBtn}</span>
                     </button>
                   )}
@@ -298,9 +298,9 @@ export function FileCard({
                         setMenuOpen(false);
                         onAdminDeleteForever(file);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 ecube:text-[#0C0C14] ecube:hover:bg-red-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                      <Trash2 className="w-3.5 h-3.5 text-red-500 ecube:text-red-600 shrink-0" />
                       <span>{t.permanentDelete}</span>
                     </button>
                   )}
@@ -314,9 +314,9 @@ export function FileCard({
                       setMenuOpen(false);
                       onPreview(file);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                   >
-                    <Eye className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <Eye className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                     <span>{t.preview}</span>
                   </button>
                   <a
@@ -324,9 +324,9 @@ export function FileCard({
                     download={file.name}
                     role="menuitem"
                     onClick={() => setMenuOpen(false)}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 whitespace-nowrap"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 whitespace-nowrap"
                   >
-                    <Download className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <Download className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                     <span>{t.download}</span>
                   </a>
                   <button
@@ -336,9 +336,9 @@ export function FileCard({
                       setMenuOpen(false);
                       onRename(file);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                   >
-                    <Edit3 className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                    <Edit3 className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                     <span>{t.rename}</span>
                   </button>
                   {!isLocked && (
@@ -349,9 +349,9 @@ export function FileCard({
                         setMenuOpen(false);
                         onTransferFolder(file);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                      <FolderInput className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                      <FolderInput className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                       <span>{t.transferFolder}</span>
                     </button>
                   )}
@@ -363,12 +363,12 @@ export function FileCard({
                         setMenuOpen(false);
                         onTransferLocker(file);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
                       {isLocked ? (
-                        <Unlock className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                        <Unlock className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                       ) : (
-                        <Lock className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+                        <Lock className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
                       )}
                       <span>{isLocked ? t.moveOutOfLocker : t.moveToLocker}</span>
                     </button>
@@ -381,13 +381,13 @@ export function FileCard({
                         setMenuOpen(false);
                         onToggleFavorite(file);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
                       <Star className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                       <span>{file.isFavorite ? t.unfavourite : t.addToFavourite}</span>
                     </button>
                   )}
-                  <div className="my-1 border-t border-[#F2EDFF]" />
+                  <div className="my-1 border-t border-[#F2EDFF] ecube:border-[#EAEAF0]" />
                   {isLocked ? (
                     <button
                       type="button"
@@ -396,9 +396,9 @@ export function FileCard({
                         setMenuOpen(false);
                         onDeleteForever(file);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 ecube:text-[#0C0C14] ecube:hover:bg-red-50 flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                      <Trash2 className="w-3.5 h-3.5 text-red-500 ecube:text-red-600 shrink-0" />
                       <span>{t.permanentDelete}</span>
                     </button>
                   ) : (
@@ -409,9 +409,9 @@ export function FileCard({
                         setMenuOpen(false);
                         onMoveToTrash(file);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <Trash2 className="w-3.5 h-3.5 text-slate-500 ecube:text-[#4A4A58] shrink-0" />
                       <span>{t.delete}</span>
                     </button>
                   )}
@@ -425,9 +425,9 @@ export function FileCard({
                       setMenuOpen(false);
                       onRestore(file);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-[#5423B8]" />
+                    <RotateCcw className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14]" />
                     <span>{t.recover}</span>
                   </button>
                   <button
@@ -437,9 +437,9 @@ export function FileCard({
                       setMenuOpen(false);
                       onDeleteForever(file);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] flex items-center gap-2 cursor-pointer"
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#1E1B4B] hover:bg-[#F5F1FF] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] flex items-center gap-2 cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5 text-slate-500" />
+                    <Trash2 className="w-3.5 h-3.5 text-slate-500 ecube:text-[#4A4A58]" />
                     <span>{t.permanentDelete}</span>
                   </button>
                 </>
@@ -469,14 +469,14 @@ export function FileCard({
               : `Select ${file.name}`
             : `Preview ${file.name}`
         }
-        className="w-full aspect-[4/3] rounded-lg sm:rounded-xl overflow-hidden bg-[#F6F3FF] border border-[#EDE7FD] flex items-center justify-center relative mb-2 sm:mb-3 cursor-pointer"
+        className="w-full aspect-[4/3] rounded-lg sm:rounded-xl overflow-hidden bg-[#F6F3FF] border border-[#EDE7FD] ecube:bg-[#F3F3F7] ecube:border-[#E2E2EC] flex items-center justify-center relative mb-2 sm:mb-3 cursor-pointer"
       >
         {file.category === 'image' && !imgError && activeImgSrc ? (
           <>
             {!imgLoaded && (
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-[#EFEAFF] animate-pulse"
+                className="absolute inset-0 bg-[#EFEAFF] ecube:bg-[#E4E4EE] animate-pulse"
               />
             )}
             <img
@@ -495,7 +495,7 @@ export function FileCard({
             />
           </>
         ) : file.category === 'video' ? (
-          <div className="w-full h-full relative bg-[#1E1B4B] flex items-center justify-center">
+          <div className="w-full h-full relative bg-[#1E1B4B] ecube:bg-[#141420] flex items-center justify-center">
             {file.previewUrl && file.previewUrl.startsWith('/assets/') && !imgError ? (
               <img
                 src={file.previewUrl}
@@ -514,23 +514,23 @@ export function FileCard({
               />
             ) : null}
             <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-              <span className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/90 text-[#5423B8] flex items-center justify-center shadow-md">
-                <Play className="w-3.5 h-3.5 sm:w-5 sm:h-5 fill-[#5423B8] ml-0.5" />
+              <span className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/90 text-[#5423B8] ecube:bg-white ecube:text-[#0C0C14] flex items-center justify-center shadow-md">
+                <Play className="w-3.5 h-3.5 sm:w-5 sm:h-5 fill-[#5423B8] ecube:fill-[#0C0C14] ml-0.5" />
               </span>
             </div>
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center gap-1 text-[#5423B8] px-1.5 text-center">
+          <div className="flex flex-col items-center justify-center gap-1 text-[#5423B8] ecube:text-[#0C0C14] px-1.5 text-center">
             {file.category === 'audio' ? (
               <Music className="w-7 h-7 sm:w-10 sm:h-10" />
             ) : file.category === 'document' ? (
               <FileText className="w-7 h-7 sm:w-10 sm:h-10" />
             ) : file.category === 'image' ? (
-              <ImageOff className="w-7 h-7 sm:w-9 sm:h-9 text-[#7C5AC8]" />
+              <ImageOff className="w-7 h-7 sm:w-9 sm:h-9 text-[#7C5AC8] ecube:text-[#4A4A58]" />
             ) : (
               <FileIcon className="w-7 h-7 sm:w-10 sm:h-10" />
             )}
-            <span className="text-[9.5px] sm:text-[11px] font-bold tracking-wider text-[#5423B8] font-mono">
+            <span className="text-[9.5px] sm:text-[11px] font-bold tracking-wider text-[#5423B8] ecube:text-[#0C0C14] font-mono">
               {ext}
             </span>
           </div>
@@ -540,12 +540,12 @@ export function FileCard({
       {/* File Title + Unboxed Metadata */}
       <div className="mb-1.5 sm:mb-2.5 min-w-0">
         <h3
-          className="text-[10px] sm:text-[12.5px] lg:text-[13.5px] font-bold text-[#1E1B4B] leading-[1.28] line-clamp-2 [overflow-wrap:anywhere]"
+          className="text-[10px] sm:text-[12.5px] lg:text-[13.5px] font-bold text-[#1E1B4B] ecube:text-[#0C0C14] leading-[1.28] line-clamp-2 [overflow-wrap:anywhere]"
           title={file.name}
         >
           {file.name}
         </h3>
-        <div className="mt-0.5 sm:mt-1 flex items-center gap-1 sm:gap-1.5 text-[8.5px] sm:text-[10.5px] text-slate-500 tabular-nums truncate">
+        <div className="mt-0.5 sm:mt-1 flex items-center gap-1 sm:gap-1.5 text-[8.5px] sm:text-[10.5px] text-slate-500 ecube:text-[#4A4A58] tabular-nums truncate">
           <span>{formatFileSize(file.sizeBytes)}</span>
           <span className="hidden sm:inline" aria-hidden="true">·</span>
           <span className="hidden sm:inline">{formatShortDate(file.updatedAtMs)}</span>
@@ -554,9 +554,9 @@ export function FileCard({
           <div className="mt-1.5">
             <span
               data-testid={`user-purged-badge-${file.id}`}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[9px] sm:text-[10px] font-semibold leading-tight"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-red-50 border border-red-200 text-red-700 ecube:bg-red-50 ecube:border-red-300 ecube:text-[#0C0C14] text-[9px] sm:text-[10px] font-semibold leading-tight"
             >
-              <ShieldAlert className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+              <ShieldAlert className="w-2.5 h-2.5 ecube:text-red-600 shrink-0" aria-hidden="true" />
               <span className="truncate">{t.adminUserPurgedBadge}</span>
             </span>
           </div>
@@ -566,7 +566,7 @@ export function FileCard({
       {/* Action Footer */}
       {!isTrashView || readOnly ? (
         readOnly && isTrashView && (onAdminRestore || onAdminDeleteForever) ? (
-          <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] flex items-center gap-1">
+          <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] ecube:border-[#EAEAF0] flex items-center gap-1">
             <a
               href={downloadUrl}
               download={file.name}
@@ -585,7 +585,7 @@ export function FileCard({
                   : `${t.download} ${file.name}`
               }
               title={t.download}
-              className={`p-1.5 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] flex items-center justify-center shrink-0 ${
+              className={`p-1.5 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] ecube:bg-[#F3F3F7] ecube:hover:bg-[#E4E4EE] ecube:text-[#0C0C14] ecube:hover:text-[#0C0C14] flex items-center justify-center shrink-0 transition-colors ${
                 isCardSelectionActive ? 'opacity-65' : ''
               }`}
             >
@@ -609,11 +609,11 @@ export function FileCard({
                       : `Select ${file.name}`
                     : `${t.adminRestoreToUserBtn} ${file.name}`
                 }
-                className={`flex-1 py-1 sm:py-1.5 px-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[9.5px] sm:text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer min-w-0 ${
+                className={`flex-1 py-1 sm:py-1.5 px-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:border ecube:border-emerald-600/25 ecube:text-[#0C0C14] text-[9.5px] sm:text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer min-w-0 ${
                   isCardSelectionActive ? 'opacity-65' : ''
                 }`}
               >
-                <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 ecube:text-emerald-700 shrink-0" />
                 <span className="truncate">{t.recover}</span>
               </button>
             )}
@@ -636,16 +636,16 @@ export function FileCard({
                     : `${t.permanentDelete} ${file.name}`
                 }
                 title={t.permanentDelete}
-                className={`p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0 cursor-pointer ${
+                className={`p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border ecube:border-red-600/25 ecube:text-[#0C0C14] flex items-center justify-center shrink-0 cursor-pointer ${
                   isCardSelectionActive ? 'opacity-65' : ''
                 }`}
               >
-                <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 ecube:text-red-600" />
               </button>
             )}
           </div>
         ) : (
-        <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] flex items-center">
+        <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] ecube:border-[#EAEAF0] flex items-center">
           <a
             href={downloadUrl}
             download={file.name}
@@ -663,7 +663,7 @@ export function FileCard({
                   : `Select ${file.name}`
                 : `Download ${file.name}`
             }
-            className={`w-full py-1 sm:py-1.5 px-1 sm:px-2 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-[9px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap ${
+            className={`w-full py-1 sm:py-1.5 px-1 sm:px-2 rounded-lg bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] ecube:bg-[#F3F3F7] ecube:hover:bg-[#E4E4EE] ecube:text-[#0C0C14] ecube:hover:text-[#0C0C14] text-[9px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap ${
               isCardSelectionActive ? 'opacity-65' : ''
             }`}
           >
@@ -673,7 +673,7 @@ export function FileCard({
         </div>
         )
       ) : (
-        <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] flex flex-col sm:flex-row items-stretch sm:items-center gap-1 sm:gap-2">
+        <div className="mt-auto pt-1.5 sm:pt-2 border-t border-[#F4F0FF] ecube:border-[#EAEAF0] flex flex-col sm:flex-row items-stretch sm:items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={(e) => {
@@ -691,11 +691,11 @@ export function FileCard({
                   : `Select ${file.name}`
                 : `${t.recover} ${file.name}`
             }
-            className={`flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+            className={`flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:border ecube:border-emerald-600/25 ecube:text-[#0C0C14] text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
               isCardSelectionActive ? 'opacity-65' : ''
             }`}
           >
-            <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+            <RotateCcw className="w-2.5 h-2.5 sm:w-3 sm:h-3 ecube:text-emerald-700 shrink-0" />
             <span>{t.recover}</span>
           </button>
           <button
@@ -715,11 +715,11 @@ export function FileCard({
                   : `Select ${file.name}`
                 : `${t.permanentDelete} ${file.name}`
             }
-            className={`flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+            className={`flex-1 py-1 sm:py-1.5 px-1.5 sm:px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border ecube:border-red-600/25 ecube:text-[#0C0C14] text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
               isCardSelectionActive ? 'opacity-65' : ''
             }`}
           >
-            <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+            <Trash2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 ecube:text-red-600 shrink-0" />
             <span>{t.delete}</span>
           </button>
         </div>

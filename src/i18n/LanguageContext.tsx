@@ -121,6 +121,7 @@ interface Translations {
   themeFladePurple: string;
   themeEcube: string;
   themeDefaultBadge: string;
+  themeActiveBadge: string;
   themeSoonBadge: string;
   themeUpcomingMidnight: string;
   themeUpcomingOcean: string;
@@ -225,6 +226,18 @@ interface Translations {
   chooseFilesBtn: string;
   finalizing: string;
   uploadingLabel: string;
+  calculatingEta: string;
+  queuedLabel: string;
+  estimatedSpeedPrefix: string;
+  speedSourceRecent: string;
+  speedSourceNetwork: string;
+  skipDuplicatesBtn: string;
+  uploadAnywayBtn: string;
+  alreadyUploadedBadge: string;
+  duplicateLockerLocation: string;
+  duplicateDriveLocation: string;
+  duplicateConfirmedNotice: string;
+  duplicateConfirmRequiredError: string;
   chooseOneFileError: string;
   couldNotCreateFolder: string;
   uploadFailed: string;
@@ -622,6 +635,7 @@ const EN: Translations = {
   themeFladePurple: 'Flade Purple',
   themeEcube: 'Ecube',
   themeDefaultBadge: 'Default',
+  themeActiveBadge: 'Active',
   themeSoonBadge: 'Soon',
   themeUpcomingMidnight: 'Midnight Neon',
   themeUpcomingOcean: 'Ocean Breeze',
@@ -729,6 +743,18 @@ const EN: Translations = {
   chooseFilesBtn: 'Choose Files',
   finalizing: 'Finalizing...',
   uploadingLabel: 'Uploading...',
+  calculatingEta: 'Calculating time...',
+  queuedLabel: 'Queued',
+  estimatedSpeedPrefix: 'Est.',
+  speedSourceRecent: 'recent',
+  speedSourceNetwork: 'network',
+  skipDuplicatesBtn: 'Skip Duplicates',
+  uploadAnywayBtn: 'Upload Anyway',
+  alreadyUploadedBadge: 'Already uploaded',
+  duplicateLockerLocation: 'Private Locker',
+  duplicateDriveLocation: 'Drive',
+  duplicateConfirmedNotice: 'Duplicate files approved for re-upload.',
+  duplicateConfirmRequiredError: 'Choose "Skip Duplicates" or "Upload Anyway" above before uploading.',
   chooseOneFileError: 'Please choose at least one file to upload.',
   couldNotCreateFolder: 'Could not create folder',
   uploadFailed: 'Upload failed',
@@ -1116,6 +1142,7 @@ const BN: Translations = {
   themeFladePurple: 'Flade Purple',
   themeEcube: 'Ecube',
   themeDefaultBadge: 'ডিফল্ট',
+  themeActiveBadge: 'সক্রিয়',
   themeSoonBadge: 'শীঘ্রই',
   themeUpcomingMidnight: 'Midnight Neon',
   themeUpcomingOcean: 'Ocean Breeze',
@@ -1214,6 +1241,18 @@ const BN: Translations = {
   chooseFilesBtn: 'ফাইল বাছাই করুন',
   finalizing: 'সম্পন্ন হচ্ছে...',
   uploadingLabel: 'আপলোড হচ্ছে...',
+  calculatingEta: 'সময় হিসাব হচ্ছে...',
+  queuedLabel: 'অপেক্ষমান',
+  estimatedSpeedPrefix: 'সম্ভাব্য গতি',
+  speedSourceRecent: 'আগের গতি',
+  speedSourceNetwork: 'নেটওয়ার্ক',
+  skipDuplicatesBtn: 'ডুপ্লিকেট বাদ দিন',
+  uploadAnywayBtn: 'তবুও আপলোড করুন',
+  alreadyUploadedBadge: 'আগেই আপলোড করা',
+  duplicateLockerLocation: 'প্রাইভেট লকার',
+  duplicateDriveLocation: 'ড্রাইভ',
+  duplicateConfirmedNotice: 'ডুপ্লিকেট ফাইল পুনরায় আপলোডের জন্য অনুমোদিত হয়েছে।',
+  duplicateConfirmRequiredError: 'আপলোড করার আগে উপরে "ডুপ্লিকেট বাদ দিন" অথবা "তবুও আপলোড করুন" বাছাই করুন।',
   chooseOneFileError: 'আপলোডের জন্য অন্তত একটি ফাইল বাছাই করুন।',
   couldNotCreateFolder: 'ফোল্ডার তৈরি করা যায়নি',
   uploadFailed: 'আপলোড ব্যর্থ হয়েছে',
@@ -1542,20 +1581,20 @@ export function useLanguage(): LanguageContextValue {
 }
 
 interface LanguageToggleProps {
-  variant?: 'light' | 'onPurple' | 'sidebar';
+  variant?: 'light' | 'onPurple' | 'onHeader' | 'sidebar';
   className?: string;
 }
 
 export function LanguageToggle({ variant = 'light', className = '' }: LanguageToggleProps) {
   const { lang, setLang, t } = useLanguage();
 
-  if (variant === 'onPurple') {
+  if (variant === 'onHeader') {
     return (
       <div
         role="group"
         aria-label={t.languageLabel}
         data-testid="language-toggle"
-        className={`inline-flex items-center p-0.5 rounded-full bg-white/15 border border-white/25 backdrop-blur-xs shrink-0 ${className}`}
+        className={`inline-flex items-center p-0.5 rounded-full bg-white/15 ecube:bg-[#0C0C14]/8 border border-white/25 ecube:border-[#0C0C14]/20 backdrop-blur-xs shrink-0 ${className}`}
       >
         <button
           type="button"
@@ -1563,7 +1602,9 @@ export function LanguageToggle({ variant = 'light', className = '' }: LanguageTo
           aria-pressed={lang === 'en'}
           data-testid="lang-btn-en"
           className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            lang === 'en' ? 'bg-white text-[#5423B8] shadow-xs' : 'text-white/90 hover:text-white'
+            lang === 'en'
+              ? 'bg-white text-[#5423B8] ecube:bg-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/25 shadow-xs'
+              : 'text-white/90 hover:text-white ecube:text-[#0C0C14]/75 ecube:hover:text-[#0C0C14]'
           }`}
         >
           EN
@@ -1574,7 +1615,47 @@ export function LanguageToggle({ variant = 'light', className = '' }: LanguageTo
           aria-pressed={lang === 'bn'}
           data-testid="lang-btn-bn"
           className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            lang === 'bn' ? 'bg-white text-[#5423B8] shadow-xs' : 'text-white/90 hover:text-white'
+            lang === 'bn'
+              ? 'bg-white text-[#5423B8] ecube:bg-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/25 shadow-xs'
+              : 'text-white/90 hover:text-white ecube:text-[#0C0C14]/75 ecube:hover:text-[#0C0C14]'
+          }`}
+        >
+          বাংলা
+        </button>
+      </div>
+    );
+  }
+
+  if (variant === 'onPurple') {
+    return (
+      <div
+        role="group"
+        aria-label={t.languageLabel}
+        data-testid="language-toggle"
+        className={`inline-flex items-center p-0.5 rounded-full bg-white/15 ecube:bg-[#0C0C14]/8 border border-white/25 ecube:border-[#0C0C14]/20 backdrop-blur-xs shrink-0 ${className}`}
+      >
+        <button
+          type="button"
+          onClick={() => setLang('en')}
+          aria-pressed={lang === 'en'}
+          data-testid="lang-btn-en"
+          className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            lang === 'en'
+              ? 'bg-white text-[#5423B8] ecube:bg-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/25 shadow-xs'
+              : 'text-white/90 hover:text-white ecube:text-[#0C0C14]/75 ecube:hover:text-[#0C0C14]'
+          }`}
+        >
+          EN
+        </button>
+        <button
+          type="button"
+          onClick={() => setLang('bn')}
+          aria-pressed={lang === 'bn'}
+          data-testid="lang-btn-bn"
+          className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            lang === 'bn'
+              ? 'bg-white text-[#5423B8] ecube:bg-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/25 shadow-xs'
+              : 'text-white/90 hover:text-white ecube:text-[#0C0C14]/75 ecube:hover:text-[#0C0C14]'
           }`}
         >
           বাংলা
@@ -1589,7 +1670,7 @@ export function LanguageToggle({ variant = 'light', className = '' }: LanguageTo
         role="group"
         aria-label={t.languageLabel}
         data-testid="sidebar-language-toggle"
-        className={`grid grid-cols-2 gap-1 p-1 rounded-full bg-white border border-[#DFD5FA] shadow-xs ${className}`}
+        className={`grid grid-cols-2 gap-1 p-1 rounded-full bg-white ecube:bg-[#E7E7EF] border border-[#DFD5FA] ecube:border-[#D2D2DE] shadow-xs ${className}`}
       >
         <button
           type="button"
@@ -1598,8 +1679,8 @@ export function LanguageToggle({ variant = 'light', className = '' }: LanguageTo
           data-testid="sidebar-lang-en"
           className={`py-1.5 px-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
             lang === 'en'
-              ? 'bg-[#5423B8] text-white shadow-xs'
-              : 'text-[#4338CA] hover:bg-[#F5F1FF]'
+              ? 'bg-[#5423B8] ecube:bg-white text-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/25 shadow-xs'
+              : 'text-[#4338CA] ecube:text-[#0C0C14]/75 hover:bg-[#F5F1FF] ecube:hover:bg-white/60 ecube:hover:text-[#0C0C14]'
           }`}
         >
           English
@@ -1611,8 +1692,8 @@ export function LanguageToggle({ variant = 'light', className = '' }: LanguageTo
           data-testid="sidebar-lang-bn"
           className={`py-1.5 px-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
             lang === 'bn'
-              ? 'bg-[#5423B8] text-white shadow-xs'
-              : 'text-[#4338CA] hover:bg-[#F5F1FF]'
+              ? 'bg-[#5423B8] ecube:bg-white text-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/25 shadow-xs'
+              : 'text-[#4338CA] ecube:text-[#0C0C14]/75 hover:bg-[#F5F1FF] ecube:hover:bg-white/60 ecube:hover:text-[#0C0C14]'
           }`}
         >
           বাংলা
@@ -1626,7 +1707,7 @@ export function LanguageToggle({ variant = 'light', className = '' }: LanguageTo
       role="group"
       aria-label={t.languageLabel}
       data-testid="language-toggle"
-      className={`inline-flex items-center p-0.5 rounded-full bg-[#F3EEFE] border border-[#DFD5FA] shrink-0 ${className}`}
+      className={`inline-flex items-center p-0.5 rounded-full bg-[#F3EEFE] ecube:bg-[#E7E7EF] border border-[#DFD5FA] ecube:border-[#D2D2DE] shrink-0 ${className}`}
     >
       <button
         type="button"
@@ -1635,8 +1716,8 @@ export function LanguageToggle({ variant = 'light', className = '' }: LanguageTo
         data-testid="lang-btn-en"
         className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
           lang === 'en'
-            ? 'bg-[#5423B8] text-white shadow-xs'
-            : 'text-[#4338CA] hover:text-[#1E1B4B]'
+            ? 'bg-[#5423B8] ecube:bg-white text-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/25 shadow-xs'
+            : 'text-[#4338CA] ecube:text-[#0C0C14]/75 hover:text-[#1E1B4B] ecube:hover:text-[#0C0C14]'
         }`}
       >
         EN
@@ -1648,8 +1729,8 @@ export function LanguageToggle({ variant = 'light', className = '' }: LanguageTo
         data-testid="lang-btn-bn"
         className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
           lang === 'bn'
-            ? 'bg-[#5423B8] text-white shadow-xs'
-            : 'text-[#4338CA] hover:text-[#1E1B4B]'
+            ? 'bg-[#5423B8] ecube:bg-white text-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/25 shadow-xs'
+            : 'text-[#4338CA] ecube:text-[#0C0C14]/75 hover:text-[#1E1B4B] ecube:hover:text-[#0C0C14]'
         }`}
       >
         বাংলা
@@ -1827,5 +1908,79 @@ export function formatQueueOverflowWarning(
       } skipped.`;
 }
 
+export function formatTransferSpeed(bytesPerSec: number, lang: AppLanguage): string {
+  const safe = Math.max(0, Number.isFinite(bytesPerSec) ? bytesPerSec : 0);
+  if (safe < 1024) {
+    const val = Math.round(safe);
+    return lang === 'bn' ? `${val} B/সে` : `${val} B/s`;
+  }
+  if (safe < 1024 * 1024) {
+    const kb = safe / 1024;
+    const formatted = kb >= 100 ? String(Math.round(kb)) : kb.toFixed(1);
+    return lang === 'bn' ? `${formatted} KB/সে` : `${formatted} KB/s`;
+  }
+  const mb = safe / (1024 * 1024);
+  return lang === 'bn' ? `${mb.toFixed(1)} MB/সে` : `${mb.toFixed(1)} MB/s`;
+}
 
+export function formatDurationToken(seconds: number, lang: AppLanguage): string {
+  const safe = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
+  if (safe < 1) {
+    return lang === 'bn' ? '~1সে' : '~1s';
+  }
+  if (safe < 60) {
+    return lang === 'bn' ? `~${safe}সে` : `~${safe}s`;
+  }
+  if (safe < 3600) {
+    const mins = Math.floor(safe / 60);
+    const remSecs = safe % 60;
+    if (remSecs === 0) {
+      return lang === 'bn' ? `~${mins}মি` : `~${mins}m`;
+    }
+    return lang === 'bn' ? `~${mins}মি ${remSecs}সে` : `~${mins}m ${remSecs}s`;
+  }
+  const hrs = Math.floor(safe / 3600);
+  const remMins = Math.floor((safe % 3600) / 60);
+  if (remMins === 0) {
+    return lang === 'bn' ? `~${hrs}ঘ` : `~${hrs}h`;
+  }
+  return lang === 'bn' ? `~${hrs}ঘ ${remMins}মি` : `~${hrs}h ${remMins}m`;
+}
 
+export function formatUploadEta(seconds: number, lang: AppLanguage): string {
+  const safe = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
+  if (safe < 1) {
+    return lang === 'bn' ? 'প্রায় শেষ' : 'Almost done';
+  }
+  const token = formatDurationToken(safe, lang);
+  return lang === 'bn' ? `${token} বাকি` : `${token} left`;
+}
+
+export function formatPreUploadTotalEta(seconds: number, lang: AppLanguage): string {
+  const token = formatDurationToken(Math.max(1, seconds), lang);
+  return lang === 'bn' ? `মোট সময়: ${token}` : `Total: ${token}`;
+}
+
+export function formatActiveBatchTotalEta(seconds: number, lang: AppLanguage): string {
+  const safe = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
+  if (safe < 1) {
+    return lang === 'bn' ? 'মোট বাকি: প্রায় শেষ' : 'Total: Almost done';
+  }
+  const token = formatDurationToken(safe, lang);
+  return lang === 'bn' ? `মোট বাকি: ${token}` : `Total: ${token} left`;
+}
+
+export function formatDuplicateWarningSummary(
+  lang: AppLanguage,
+  count: number,
+  sampleNames: string
+): string {
+  if (lang === 'bn') {
+    return count === 1
+      ? `সতর্কতা: "${sampleNames}" নামের ফাইলটি আগেই আপলোড করা হয়েছে। পুনরায় আপলোড করতে চাইলে "তবুও আপলোড করুন" ক্লিক করুন, নতুবা বাদ দিন।`
+      : `সতর্কতা: বাছাই করা ${count}টি ফাইল আগেই আপলোড করা হয়েছে (${sampleNames})। পুনরায় আপলোড করতে চাইলে "তবুও আপলোড করুন" ক্লিক করুন, নতুবা বাদ দিন।`;
+  }
+  return count === 1
+    ? `Already uploaded: "${sampleNames}" already exists in your cloud. Skip it or choose Upload Anyway to re-upload.`
+    : `Already uploaded: ${count} selected files already exist in your cloud (${sampleNames}). Skip duplicates or choose Upload Anyway to re-upload.`;
+}

@@ -254,7 +254,7 @@ export function InspectUserWorkspace({
     <div
       data-testid="admin-user-inspector"
       {...mobileSwipeHandlers}
-      className="min-h-screen w-full bg-white text-[#1E1B4B] flex"
+      className="min-h-screen w-full bg-white ecube:bg-[#F3F3F7] text-[#1E1B4B] ecube:text-[#0C0C14] flex"
     >
       {/* Left Navigation Sidebar matching Flash Cloud workspace */}
       <Sidebar
@@ -278,7 +278,7 @@ export function InspectUserWorkspace({
       />
 
       {/* Right Main Viewport */}
-      <div className="flex-1 min-w-0 min-h-screen flex flex-col relative bg-white">
+      <div className="flex-1 min-w-0 min-h-screen flex flex-col relative bg-white ecube:bg-[#F3F3F7]">
         <TopBar
           activeSection={activeSection}
           activeFolder={activeFolder}
@@ -314,7 +314,7 @@ export function InspectUserWorkspace({
                       commitNav(activeSection, '');
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:border ecube:border-[#DCDCE6] ecube:text-[#0C0C14] text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>{t.back}</span>
@@ -322,15 +322,15 @@ export function InspectUserWorkspace({
               )}
 
             {activeSection === 'locker' && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                <Lock className="w-3 h-3" />
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 ecube:bg-emerald-50 ecube:border-emerald-600/30 ecube:text-[#0C0C14] text-[11px] font-semibold">
+                <Lock className="w-3 h-3 ecube:text-emerald-700" />
                 <span>{t.adminInspectVaultUnlocked}</span>
               </span>
             )}
 
             {activeSection === 'gallery' && (
               <div
-                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA]"
+                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA] ecube:bg-[#EAEAF2] ecube:border-[#DCDCE6]"
                 role="tablist"
                 aria-label="Gallery media filter"
               >
@@ -349,8 +349,8 @@ export function InspectUserWorkspace({
                     onClick={() => setGalleryFilter(tab.id)}
                     className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       galleryFilter === tab.id
-                        ? 'bg-[#5423B8] text-white shadow-sm'
-                        : 'text-[#4338CA] hover:bg-white/70'
+                        ? 'bg-[#5423B8] text-white ecube:bg-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/15 shadow-sm'
+                        : 'text-[#4338CA] hover:bg-white/70 ecube:text-[#4A4A58] ecube:hover:bg-white/70 ecube:hover:text-[#0C0C14]'
                     }`}
                   >
                     {tab.label}
@@ -361,17 +361,17 @@ export function InspectUserWorkspace({
 
             {activeSection === 'trash' && (
               <div className="space-y-0.5">
-                <p className="text-xs text-slate-600 font-medium">
+                <p className="text-xs text-slate-600 ecube:text-[#4A4A58] font-medium">
                   {t.adminInspectTrashEmptyNotice} @{user.username || 'user'}.
                 </p>
-                <p className="text-[11px] text-red-600 font-medium">
+                <p className="text-[11px] text-red-600 ecube:text-[#0C0C14] font-semibold">
                   {t.adminInspectUserPurgedNotice}
                 </p>
               </div>
             )}
 
             {searchQuery.trim() && (
-              <p className="text-xs text-[#5423B8] font-semibold">
+              <p className="text-xs text-[#5423B8] ecube:text-[#0C0C14] font-semibold">
                 &ldquo;{searchQuery.trim()}&rdquo;
               </p>
             )}
@@ -392,8 +392,8 @@ export function InspectUserWorkspace({
                 aria-pressed={selectionMode}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   selectionMode
-                    ? 'bg-[#5423B8] border-[#5423B8] text-white shadow-xs'
-                    : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8]'
+                    ? 'bg-[#5423B8] border-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border-[#0C0C14] ecube:text-[#0C0C14] shadow-xs'
+                    : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:border-[#DCDCE6] ecube:text-[#0C0C14]'
                 }`}
               >
                 <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -410,12 +410,12 @@ export function InspectUserWorkspace({
         {showBulkBar && (
           <div
             data-testid="inspect-bulk-action-bar"
-            className="mx-2.5 sm:mx-4 lg:mx-6 mb-3 rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] px-3 sm:px-4 py-2.5 shadow-[0_8px_24px_rgba(84,35,184,0.08)] flex flex-wrap items-center justify-between gap-2"
+            className="mx-2.5 sm:mx-4 lg:mx-6 mb-3 rounded-2xl border border-[#DFD5FA] bg-[#FAF8FF] shadow-[0_8px_24px_rgba(84,35,184,0.08)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_8px_24px_rgba(12,12,20,0.08)] px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
           >
             <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
               <span
                 data-testid="inspect-bulk-selected-count"
-                className="text-xs sm:text-sm font-bold text-[#1E1B4B] font-mono tabular-nums"
+                className="text-xs sm:text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14] font-mono tabular-nums"
               >
                 {formatSelectedCount(lang, selectedFilesList.length)} ·{' '}
                 {formatFileSize(selectedTotalBytes)}
@@ -424,7 +424,7 @@ export function InspectUserWorkspace({
                 type="button"
                 data-testid="inspect-bulk-select-all-btn"
                 onClick={handleToggleSelectAll}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F2ECFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{allVisibleSelected ? t.deselectAll : t.selectAll}</span>
@@ -437,7 +437,7 @@ export function InspectUserWorkspace({
                 disabled={selectedFilesList.length === 0 || bulkDownloadBusy}
                 onClick={() => void handleBulkDownload()}
                 data-testid="inspect-bulk-download-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{t.download}</span>
@@ -449,9 +449,9 @@ export function InspectUserWorkspace({
                   disabled={bulkDownloadBusy}
                   onClick={() => onBulkRestoreFiles(selectedRestorableFiles)}
                   data-testid="inspect-bulk-restore-btn"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:border ecube:border-emerald-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0 ecube:text-emerald-700" aria-hidden="true" />
                   <span>
                     {t.adminRestoreSelectedBtn} ({selectedRestorableFiles.length})
                   </span>
@@ -464,9 +464,9 @@ export function InspectUserWorkspace({
                   disabled={selectedFilesList.length === 0 || bulkDownloadBusy}
                   onClick={() => onBulkDeleteFiles(selectedFilesList)}
                   data-testid="inspect-bulk-delete-btn"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border ecube:border-red-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                 >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <Trash2 className="w-3.5 h-3.5 shrink-0 ecube:text-red-600" aria-hidden="true" />
                   <span>{t.permanentDelete}</span>
                 </button>
               )}
@@ -476,7 +476,7 @@ export function InspectUserWorkspace({
                 onClick={clearSelection}
                 aria-label={t.cancelSelection}
                 data-testid="inspect-bulk-cancel-btn"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#E5DCFA] bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-[#E5DCFA] bg-white hover:bg-slate-50 text-slate-600 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">{t.cancelSelection}</span>
@@ -488,8 +488,8 @@ export function InspectUserWorkspace({
         {/* Main Content Grid */}
         <main className="flex-1 px-2.5 sm:px-4 lg:px-6 pb-28 sm:pb-32">
           {visibleItems.folders.length === 0 && visibleItems.files.length === 0 ? (
-            <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] p-8 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] flex items-center justify-center mx-auto mb-4">
+            <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white p-8 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center mx-auto mb-4">
                 {activeSection === 'gallery' ? (
                   <ImageIcon className="w-7 h-7" />
                 ) : activeSection === 'trash' ? (
@@ -502,7 +502,7 @@ export function InspectUserWorkspace({
                   <Folder className="w-7 h-7" />
                 )}
               </div>
-              <h2 className="text-base font-bold text-[#1E1B4B] mb-1.5">
+              <h2 className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5">
                 {searchQuery.trim()
                   ? t.emptySearchTitle
                   : activeSection === 'gallery'
@@ -519,7 +519,7 @@ export function InspectUserWorkspace({
                   ? t.emptyFolderTitle
                   : t.emptyRootTitle}
               </h2>
-              <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+              <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mb-5 leading-relaxed">
                 {searchQuery.trim()
                   ? t.emptySearchDesc
                   : `@${user.username || 'user'}`}
@@ -528,7 +528,7 @@ export function InspectUserWorkspace({
                 type="button"
                 data-testid="inspect-back-empty"
                 onClick={onExitInspect}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-sm ecube:shadow-none cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{t.adminBackToAdminBtn}</span>
@@ -591,7 +591,7 @@ export function InspectUserWorkspace({
             onClick={onExitInspect}
             aria-label="Back from inspect"
             title="Back to Developer Portal"
-            className="pointer-events-auto absolute bottom-2.5 right-3 sm:bottom-3.5 sm:right-4 lg:bottom-4 lg:right-5 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-[#3B0CA3] hover:text-[#5423B8] hover:scale-110 active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8]"
+            className="pointer-events-auto absolute bottom-2.5 right-3 sm:bottom-3.5 sm:right-4 lg:bottom-4 lg:right-5 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-[#3B0CA3] hover:text-[#5423B8] ecube:text-[#0C0C14] ecube:hover:text-[#0C0C14] hover:scale-110 active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ecube:focus-visible:ring-[#0C0C14]"
           >
             <ArrowLeft className="w-8 h-8 sm:w-9 sm:h-9 stroke-[2.5]" />
           </button>

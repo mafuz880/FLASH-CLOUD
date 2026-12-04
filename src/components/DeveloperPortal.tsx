@@ -47,6 +47,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatSelectedCount, LanguageToggle, localizeLockerPinError, useLanguage } from '../i18n/LanguageContext';
+import { useTheme } from '../theme/ThemeContext';
 import type {
   AdminConsoleTab,
   AdminUserFilter,
@@ -84,6 +85,7 @@ import {
   isUserPurgedFile,
   validateLockerPin,
   type AdminActivityKind,
+  type AppTheme,
 } from '../utils/cloudLogic';
 import type { LiveSupabaseHealthReport } from '../lib/supabase';
 import {
@@ -177,7 +179,7 @@ function UserAvatar({
 
   return (
     <div
-      className={`${sizeClass} rounded-full overflow-hidden shrink-0 bg-[#DDD6FE] ring-2 ring-[#6D38E8]/35 text-[#4C1D95] font-bold flex items-center justify-center ${className}`}
+      className={`${sizeClass} rounded-full overflow-hidden shrink-0 bg-[#DDD6FE] ring-2 ring-[#6D38E8]/35 text-[#4C1D95] ecube:bg-[#EAEAF2] ecube:ring-[#0C0C14]/25 ecube:text-[#0C0C14] font-bold flex items-center justify-center ${className}`}
     >
       {cleanUrl && !imgFailed ? (
         <img
@@ -216,13 +218,13 @@ function CategoryGlyph({
   file: CloudFile;
   className?: string;
 }) {
-  if (isAdminTrashFile(file)) return <Trash2 className={`${className} text-red-500`} aria-hidden="true" />;
-  if (file.isLocked) return <Lock className={`${className} text-amber-500`} aria-hidden="true" />;
-  if (file.category === 'image') return <ImageIcon className={`${className} text-[#5423B8]`} aria-hidden="true" />;
-  if (file.category === 'video') return <Film className={`${className} text-indigo-600`} aria-hidden="true" />;
-  if (file.category === 'audio') return <Music className={`${className} text-emerald-600`} aria-hidden="true" />;
-  if (file.category === 'document') return <FileText className={`${className} text-sky-600`} aria-hidden="true" />;
-  return <FileIcon className={`${className} text-slate-500`} aria-hidden="true" />;
+  if (isAdminTrashFile(file)) return <Trash2 className={`${className} text-red-500 ecube:text-red-600`} aria-hidden="true" />;
+  if (file.isLocked) return <Lock className={`${className} text-amber-500 ecube:text-amber-600`} aria-hidden="true" />;
+  if (file.category === 'image') return <ImageIcon className={`${className} text-[#5423B8] ecube:text-[#0C0C14]`} aria-hidden="true" />;
+  if (file.category === 'video') return <Film className={`${className} text-indigo-600 ecube:text-indigo-700`} aria-hidden="true" />;
+  if (file.category === 'audio') return <Music className={`${className} text-emerald-600 ecube:text-emerald-700`} aria-hidden="true" />;
+  if (file.category === 'document') return <FileText className={`${className} text-sky-600 ecube:text-sky-700`} aria-hidden="true" />;
+  return <FileIcon className={`${className} text-slate-500 ecube:text-[#4A4A58]`} aria-hidden="true" />;
 }
 
 function FileThumbnailBox({ file }: { file: CloudFile }) {
@@ -230,7 +232,7 @@ function FileThumbnailBox({ file }: { file: CloudFile }) {
   const src = !imgFailed ? getImageThumbSrc(file) : null;
 
   return (
-    <div className="w-9 h-9 rounded-xl bg-[#F5F1FF] border border-[#E6DDFC] flex items-center justify-center overflow-hidden shrink-0 p-0.5">
+    <div className="w-9 h-9 rounded-xl bg-[#F5F1FF] border border-[#E6DDFC] ecube:bg-[#F7F7FA] ecube:border-[#DCDCE6] flex items-center justify-center overflow-hidden shrink-0 p-0.5">
       {src ? (
         <img
           src={src}
@@ -262,13 +264,14 @@ function StorageDonutChart({
   totalLabel: string;
   totalUsedCaption: string;
 }) {
+  const { isEcube } = useTheme();
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
 
   const segments = useMemo(() => {
     if (totalBytes <= 0) return [];
     const items = [
-      { id: 'drive', bytes: driveBytes, color: '#5423B8' },
+      { id: 'drive', bytes: driveBytes, color: isEcube ? '#0C0C14' : '#5423B8' },
       { id: 'locker', bytes: lockerBytes, color: '#D97706' },
       { id: 'trash', bytes: trashBytes, color: '#DC2626' },
     ].filter((s) => s.bytes > 0);
@@ -284,7 +287,7 @@ function StorageDonutChart({
       offset += length;
       return seg;
     });
-  }, [driveBytes, lockerBytes, trashBytes, totalBytes, circumference]);
+  }, [driveBytes, lockerBytes, trashBytes, totalBytes, circumference, isEcube]);
 
   return (
     <div className="relative w-40 h-40 shrink-0 mx-auto sm:mx-0">
@@ -294,7 +297,7 @@ function StorageDonutChart({
           cy="72"
           r={radius}
           fill="none"
-          stroke="#EDE7FD"
+          stroke={isEcube ? '#DCDCE6' : '#EDE7FD'}
           strokeWidth="12"
         />
         {segments.map((seg) => (
@@ -313,10 +316,10 @@ function StorageDonutChart({
         ))}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-        <span className="text-[11px] font-medium text-slate-500">
+        <span className="text-[11px] font-medium text-slate-500 ecube:text-[#4A4A58]">
           {totalUsedCaption}
         </span>
-        <span className="text-base font-bold font-mono tabular-nums text-[#1E1B4B] leading-tight mt-0.5">
+        <span className="text-base font-bold font-mono tabular-nums text-[#1E1B4B] ecube:text-[#0C0C14] leading-tight mt-0.5">
           {totalLabel}
         </span>
       </div>
@@ -522,10 +525,10 @@ function ChangeAdminPinModal({
     return (
       <div>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-[11px] font-semibold text-[#1E1B4B]">
+          <span className="text-[11px] font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
             {label}
           </span>
-          <span className="text-[11px] font-mono font-semibold text-[#5423B8] tabular-nums">
+          <span className="text-[11px] font-mono font-semibold text-[#5423B8] ecube:text-[#4A4A58] tabular-nums">
             {chars.length}/{maxLen}
           </span>
         </div>
@@ -536,11 +539,11 @@ function ChangeAdminPinModal({
           onClick={() => setActiveField(key)}
           className={`flex items-center gap-1.5 p-1.5 rounded-2xl border transition-colors cursor-pointer ${
             isFocused
-              ? 'border-[#5423B8] bg-[#FAF8FF] ring-2 ring-[#5423B8]/15'
-              : 'border-[#E6DDFC] bg-white hover:bg-[#FAF8FF]'
+              ? 'border-[#5423B8] bg-[#FAF8FF] ring-2 ring-[#5423B8]/15 ecube:border-[#0C0C14] ecube:bg-[#F7F7FA] ecube:ring-[#0C0C14]/15'
+              : 'border-[#E6DDFC] bg-white hover:bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#F7F7FA]'
           }`}
         >
-          <KeyRound className="w-3.5 h-3.5 text-[#5423B8] shrink-0 ml-1" aria-hidden="true" />
+          <KeyRound className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0 ml-1" aria-hidden="true" />
           <div className="flex-1 grid grid-cols-6 gap-1">
             {Array.from({ length: maxLen }).map((_, idx) => {
               const ch = chars[idx];
@@ -550,10 +553,10 @@ function ChangeAdminPinModal({
                   key={idx}
                   className={`h-8 rounded-lg border flex items-center justify-center text-xs font-bold select-none ${
                     ch
-                      ? 'border-[#C4B5FD] bg-white text-[#1E1B4B]'
+                      ? 'border-[#C4B5FD] bg-white text-[#1E1B4B] ecube:border-[#0C0C14]/45 ecube:bg-white ecube:text-[#0C0C14]'
                       : isCursor
-                      ? 'border-[#5423B8] bg-[#EDE7FD]/70'
-                      : 'border-[#EDE7FD] bg-white/80 text-slate-300'
+                      ? 'border-[#5423B8] bg-[#EDE7FD]/70 ecube:border-[#0C0C14] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14]'
+                      : 'border-[#EDE7FD] bg-white/80 text-slate-300 ecube:border-[#DCDCE6] ecube:bg-[#F3F3F7] ecube:text-[#8E8E9E]'
                   }`}
                 >
                   {ch ? (showPin ? ch : '•') : isCursor ? '_' : ''}
@@ -569,7 +572,7 @@ function ChangeAdminPinModal({
                 setShowPin((v) => !v);
               }}
               aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
-              className="p-1 rounded-lg text-slate-500 hover:text-[#5423B8] cursor-pointer shrink-0"
+              className="p-1 rounded-lg text-slate-500 hover:text-[#5423B8] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] cursor-pointer shrink-0"
             >
               {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
@@ -582,7 +585,7 @@ function ChangeAdminPinModal({
   return (
     <div
       data-testid="change-admin-pin-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-[2px] p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/45 backdrop-blur-[2px] p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="change-admin-pin-title"
@@ -592,14 +595,14 @@ function ChangeAdminPinModal({
           e.preventDefault();
           void submitPinRotation();
         }}
-        className="w-full max-w-md rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_64px_rgba(84,35,184,0.22)] overflow-hidden flex flex-col max-h-[94vh]"
+        className="w-full max-w-md rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_64px_rgba(84,35,184,0.22)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_24px_64px_rgba(12,12,20,0.18)] overflow-hidden flex flex-col max-h-[94vh]"
       >
-        <div className="px-5 py-3.5 bg-gradient-to-r from-[#5423B8] to-[#7C3AED] text-white flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-gradient-to-r from-[#5423B8] to-[#7C3AED] text-white ecube:bg-none ecube:bg-[#F7F7FA] ecube:border-b ecube:border-[#E2E2EC] ecube:text-[#0C0C14] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <KeyRound className="w-4 h-4 text-white shrink-0" aria-hidden="true" />
+            <KeyRound className="w-4 h-4 text-white ecube:text-[#0C0C14] shrink-0" aria-hidden="true" />
             <h2
               id="change-admin-pin-title"
-              className="text-sm font-bold text-white truncate"
+              className="text-sm font-bold text-white ecube:text-[#0C0C14] truncate"
             >
               {t.changeAdminPinTitle}
             </h2>
@@ -609,14 +612,14 @@ function ChangeAdminPinModal({
             disabled={busy}
             onClick={onClose}
             aria-label={t.close}
-            className="p-1.5 rounded-full text-white/85 hover:text-white hover:bg-white/15 cursor-pointer disabled:opacity-50"
+            className="p-1.5 rounded-full text-white/85 hover:text-white hover:bg-white/15 ecube:text-[#0C0C14]/80 ecube:hover:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-4 sm:p-5 space-y-3 overflow-y-auto">
-          <p className="text-xs text-slate-600 leading-relaxed">
+          <p className="text-xs text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
             {t.changeAdminPinDesc}
           </p>
 
@@ -627,7 +630,7 @@ function ChangeAdminPinModal({
           {errorMsg && (
             <p
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:text-[#0C0C14]"
             >
               {errorMsg}
             </p>
@@ -636,17 +639,17 @@ function ChangeAdminPinModal({
           {/* Compact 6-char Keypad */}
           <div
             data-testid="admin-pin-keypad"
-            className="rounded-2xl border border-[#E6DDFC] bg-[#FAF8FF] p-2.5 space-y-1.5 select-none"
+            className="rounded-2xl border border-[#E6DDFC] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F3F3F7] p-2.5 space-y-1.5 select-none"
           >
             <div className="flex items-center justify-between px-1 pb-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5423B8]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5423B8] ecube:text-[#0C0C14]">
                 {t.keypadBrand}
               </span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleClearActive}
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-[#5423B8] cursor-pointer"
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-[#5423B8] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>{t.clearBtn}</span>
@@ -655,14 +658,14 @@ function ChangeAdminPinModal({
 
             {keypadMode === 'num' ? (
               <div className="grid grid-cols-5 gap-1.5">
-                <div className="row-span-3 rounded-xl bg-[#5423B8] text-white flex flex-col justify-between py-0.5 px-0.5">
+                <div className="row-span-3 rounded-xl bg-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] flex flex-col justify-between py-0.5 px-0.5">
                   {PIN_SIDE_SYMBOLS.map((sym) => (
                     <button
                       key={sym}
                       type="button"
                       disabled={busy}
                       onClick={() => handleAppendChar(sym)}
-                      className="flex-1 w-full rounded-lg text-xs font-bold hover:bg-white/20 cursor-pointer"
+                      className="flex-1 w-full rounded-lg text-xs font-bold hover:bg-white/20 ecube:hover:bg-[#DDDDE8] cursor-pointer"
                     >
                       {sym}
                     </button>
@@ -674,7 +677,7 @@ function ChangeAdminPinModal({
                     type="button"
                     disabled={busy}
                     onClick={() => handleAppendChar(d)}
-                    className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-sm font-bold text-[#1E1B4B] hover:border-[#5423B8] cursor-pointer"
+                    className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-sm font-bold text-[#1E1B4B] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                   >
                     {d}
                   </button>
@@ -683,7 +686,7 @@ function ChangeAdminPinModal({
                   type="button"
                   disabled={busy}
                   onClick={() => handleAppendChar('%')}
-                  className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-xs font-bold text-[#312E81] hover:border-[#5423B8] cursor-pointer"
+                  className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-xs font-bold text-[#312E81] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                 >
                   %
                 </button>
@@ -693,7 +696,7 @@ function ChangeAdminPinModal({
                     type="button"
                     disabled={busy}
                     onClick={() => handleAppendChar(d)}
-                    className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-sm font-bold text-[#1E1B4B] hover:border-[#5423B8] cursor-pointer"
+                    className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-sm font-bold text-[#1E1B4B] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                   >
                     {d}
                   </button>
@@ -702,7 +705,7 @@ function ChangeAdminPinModal({
                   type="button"
                   disabled={busy}
                   onClick={() => handleAppendChar('@')}
-                  className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-xs font-bold text-[#312E81] hover:border-[#5423B8] cursor-pointer"
+                  className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-xs font-bold text-[#312E81] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                 >
                   @
                 </button>
@@ -712,7 +715,7 @@ function ChangeAdminPinModal({
                     type="button"
                     disabled={busy}
                     onClick={() => handleAppendChar(d)}
-                    className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-sm font-bold text-[#1E1B4B] hover:border-[#5423B8] cursor-pointer"
+                    className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-sm font-bold text-[#1E1B4B] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                   >
                     {d}
                   </button>
@@ -722,7 +725,7 @@ function ChangeAdminPinModal({
                   disabled={busy}
                   onClick={handleBackspace}
                   aria-label="Backspace"
-                  className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-[#5423B8] flex items-center justify-center hover:bg-[#EFEAFF] cursor-pointer"
+                  className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-[#5423B8] flex items-center justify-center hover:bg-[#EFEAFF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer"
                 >
                   <Delete className="w-4 h-4" />
                 </button>
@@ -730,7 +733,7 @@ function ChangeAdminPinModal({
                   type="button"
                   disabled={busy}
                   onClick={() => setKeypadMode('abc')}
-                  className="h-9 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-bold cursor-pointer"
+                  className="h-9 rounded-xl bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-bold cursor-pointer"
                 >
                   ABC
                 </button>
@@ -740,7 +743,7 @@ function ChangeAdminPinModal({
                     type="button"
                     disabled={busy}
                     onClick={() => handleAppendChar(k)}
-                    className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-sm font-bold text-[#1E1B4B] hover:border-[#5423B8] cursor-pointer"
+                    className="h-9 rounded-xl border border-[#E6DDFC] bg-white text-sm font-bold text-[#1E1B4B] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                   >
                     {k}
                   </button>
@@ -757,7 +760,7 @@ function ChangeAdminPinModal({
                         type="button"
                         disabled={busy}
                         onClick={() => handleAppendChar(ch)}
-                        className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-xs font-bold text-[#1E1B4B] hover:border-[#5423B8] cursor-pointer"
+                        className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-xs font-bold text-[#1E1B4B] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                       >
                         {ch}
                       </button>
@@ -773,7 +776,7 @@ function ChangeAdminPinModal({
                         type="button"
                         disabled={busy}
                         onClick={() => handleAppendChar(ch)}
-                        className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-xs font-bold text-[#1E1B4B] hover:border-[#5423B8] cursor-pointer"
+                        className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-xs font-bold text-[#1E1B4B] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                       >
                         {ch}
                       </button>
@@ -787,8 +790,8 @@ function ChangeAdminPinModal({
                     onClick={() => setShiftActive((v) => !v)}
                     className={`col-span-2 h-8 rounded-lg text-[11px] font-bold cursor-pointer ${
                       shiftActive
-                        ? 'bg-[#5423B8] text-white'
-                        : 'border border-[#E6DDFC] bg-white text-[#312E81]'
+                        ? 'bg-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14]'
+                        : 'border border-[#E6DDFC] bg-white text-[#312E81] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14]'
                     }`}
                   >
                     SHIFT
@@ -801,7 +804,7 @@ function ChangeAdminPinModal({
                         type="button"
                         disabled={busy}
                         onClick={() => handleAppendChar(ch)}
-                        className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-xs font-bold text-[#1E1B4B] hover:border-[#5423B8] cursor-pointer"
+                        className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-xs font-bold text-[#1E1B4B] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                       >
                         {ch}
                       </button>
@@ -812,7 +815,7 @@ function ChangeAdminPinModal({
                     disabled={busy}
                     onClick={handleBackspace}
                     aria-label="Backspace"
-                    className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-[#5423B8] flex items-center justify-center hover:bg-[#EFEAFF] cursor-pointer"
+                    className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-[#5423B8] flex items-center justify-center hover:bg-[#EFEAFF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer"
                   >
                     <Delete className="w-3.5 h-3.5" />
                   </button>
@@ -822,7 +825,7 @@ function ChangeAdminPinModal({
                     type="button"
                     disabled={busy}
                     onClick={() => setKeypadMode('num')}
-                    className="h-8 rounded-lg bg-[#5423B8] hover:bg-[#43189C] text-white text-[11px] font-bold cursor-pointer"
+                    className="h-8 rounded-lg bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-[11px] font-bold cursor-pointer"
                   >
                     123
                   </button>
@@ -832,7 +835,7 @@ function ChangeAdminPinModal({
                       type="button"
                       disabled={busy}
                       onClick={() => handleAppendChar(sym)}
-                      className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-xs font-bold text-[#1E1B4B] hover:border-[#5423B8] cursor-pointer"
+                      className="h-8 rounded-lg border border-[#E6DDFC] bg-white text-xs font-bold text-[#1E1B4B] hover:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:border-[#0C0C14] cursor-pointer"
                     >
                       {sym}
                     </button>
@@ -847,7 +850,7 @@ function ChangeAdminPinModal({
               type="button"
               disabled={busy}
               onClick={onClose}
-              className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F7F4FF] text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F7F4FF] text-xs font-semibold text-slate-700 ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#F7F7FA] ecube:text-[#0C0C14] cursor-pointer disabled:opacity-50"
             >
               {t.cancel}
             </button>
@@ -855,7 +858,7 @@ function ChangeAdminPinModal({
               type="submit"
               data-testid="save-admin-pin-btn"
               disabled={busy}
-              className="px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="px-5 py-2 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               {busy ? t.saving : t.saveAdminPinBtn}
             </button>
@@ -892,6 +895,7 @@ export function DeveloperPortal({
   onRouteChange,
 }: DeveloperPortalProps) {
   const { lang, setLang, t } = useLanguage();
+  const { theme: activeTheme, isEcube, setTheme } = useTheme();
   const [internalTab, setInternalTab] = useState<ConsoleTab>('users');
   const [internalDrawerUserId, setInternalDrawerUserId] = useState('');
   const [internalInspectingUserId, setInternalInspectingUserId] = useState('');
@@ -1662,11 +1666,11 @@ export function DeveloperPortal({
     storageBreakdown.totalBytes > 0 ? Math.max(0, 100 - drivePct - lockerPct) : 0;
 
   const categoryRows: Array<{ id: FileCategory; label: string; barClass: string }> = [
-    { id: 'image', label: lang === 'bn' ? 'ছবি ও ইমেজ' : 'Photos & Images', barClass: 'bg-violet-500' },
-    { id: 'video', label: lang === 'bn' ? 'ভিডিও' : 'Videos', barClass: 'bg-indigo-500' },
-    { id: 'document', label: lang === 'bn' ? 'ডকুমেন্ট' : 'Documents', barClass: 'bg-sky-500' },
-    { id: 'audio', label: lang === 'bn' ? 'অডিও' : 'Audio', barClass: 'bg-emerald-500' },
-    { id: 'other', label: lang === 'bn' ? 'অন্যান্য ফাইল' : 'Archives & Other', barClass: 'bg-slate-400' },
+    { id: 'image', label: lang === 'bn' ? 'ছবি ও ইমেজ' : 'Photos & Images', barClass: 'bg-violet-500 ecube:bg-[#0C0C14]' },
+    { id: 'video', label: lang === 'bn' ? 'ভিডিও' : 'Videos', barClass: 'bg-indigo-500 ecube:bg-[#4A4A58]' },
+    { id: 'document', label: lang === 'bn' ? 'ডকুমেন্ট' : 'Documents', barClass: 'bg-sky-500 ecube:bg-sky-600' },
+    { id: 'audio', label: lang === 'bn' ? 'অডিও' : 'Audio', barClass: 'bg-emerald-500 ecube:bg-emerald-600' },
+    { id: 'other', label: lang === 'bn' ? 'অন্যান্য ফাইল' : 'Archives & Other', barClass: 'bg-slate-400 ecube:bg-slate-400' },
   ];
 
   const navItems: Array<{
@@ -1753,44 +1757,44 @@ export function DeveloperPortal({
         return {
           label: t.adminEventJoined,
           icon: UserPlus,
-          tone: 'text-emerald-600',
+          tone: 'text-emerald-600 ecube:text-emerald-700',
         };
       case 'sub_admin_promoted':
         return {
           label: t.adminEventSubAdminPromoted,
           icon: ShieldCheck,
-          tone: 'text-sky-600',
+          tone: 'text-sky-600 ecube:text-sky-700',
         };
       case 'user_banned':
         return {
           label: t.adminEventBanned,
           icon: Ban,
-          tone: 'text-red-600',
+          tone: 'text-red-600 ecube:text-red-600',
         };
       case 'file_user_purged':
         return {
           label: t.adminEventUserPurged,
           icon: ShieldAlert,
-          tone: 'text-red-600',
+          tone: 'text-red-600 ecube:text-red-600',
         };
       case 'file_trashed':
         return {
           label: t.adminEventTrashed,
           icon: Trash2,
-          tone: 'text-amber-600',
+          tone: 'text-amber-600 ecube:text-amber-700',
         };
       case 'locker_secured':
         return {
           label: t.adminEventLocker,
           icon: Lock,
-          tone: 'text-[#5423B8]',
+          tone: 'text-[#5423B8] ecube:text-[#0C0C14]',
         };
       case 'file_uploaded':
       default:
         return {
           label: t.adminEventUploaded,
           icon: Sparkles,
-          tone: 'text-[#5423B8]',
+          tone: 'text-[#5423B8] ecube:text-[#0C0C14]',
         };
     }
   };
@@ -1800,23 +1804,23 @@ export function DeveloperPortal({
       {/* Ban / Unban Confirmation Modal (supports single & bulk targets) */}
       {banConfirmTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/45 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="admin-ban-modal-title"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] p-6 space-y-4">
+          <div className="w-full max-w-sm rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_24px_60px_rgba(12,12,20,0.18)] p-6 space-y-4">
             <div className="flex items-center gap-2.5">
               <div
                 className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                   banConfirmTarget.nextBanned
-                    ? 'bg-red-50 text-red-600 border border-red-200'
-                    : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                    ? 'bg-red-50 text-red-600 border border-red-200 ecube:bg-red-50 ecube:border-red-600/35 ecube:text-red-600'
+                    : 'bg-emerald-50 text-emerald-600 border border-emerald-200 ecube:bg-emerald-50 ecube:border-emerald-600/35 ecube:text-emerald-700'
                 }`}
               >
                 <ShieldAlert className="w-4.5 h-4.5" aria-hidden="true" />
               </div>
-              <h3 id="admin-ban-modal-title" className="text-base font-bold text-[#1E1B4B]">
+              <h3 id="admin-ban-modal-title" className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                 {banConfirmTarget.users.length === 1
                   ? `${banConfirmTarget.nextBanned ? t.adminBanBtn : t.adminUnbanBtn} @${
                       banConfirmTarget.users[0].username
@@ -1827,7 +1831,7 @@ export function DeveloperPortal({
               </h3>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
               {banConfirmTarget.users.length === 1
                 ? banConfirmTarget.users[0].email
                 : banConfirmTarget.users.map((u) => `@${u.username || u.email}`).join(', ')}
@@ -1836,7 +1840,7 @@ export function DeveloperPortal({
             {banActionError && (
               <p
                 role="alert"
-                className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:text-[#0C0C14]"
               >
                 {banActionError}
               </p>
@@ -1847,7 +1851,7 @@ export function DeveloperPortal({
                 type="button"
                 disabled={banBusy}
                 onClick={() => setBanConfirmTarget(null)}
-                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] hover:bg-[#EFEAFF] cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] hover:bg-[#EFEAFF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#F7F7FA] cursor-pointer disabled:opacity-50"
               >
                 {t.cancel}
               </button>
@@ -1858,8 +1862,8 @@ export function DeveloperPortal({
                 onClick={() => void handleConfirmBan()}
                 className={`px-4 py-2 rounded-full text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
                   banConfirmTarget.nextBanned
-                    ? 'bg-red-600 hover:bg-red-500'
-                    : 'bg-emerald-600 hover:bg-emerald-500'
+                    ? 'bg-red-600 hover:bg-red-500 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border ecube:border-red-600/35 ecube:text-[#0C0C14]'
+                    : 'bg-emerald-600 hover:bg-emerald-500 ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:border ecube:border-emerald-600/35 ecube:text-[#0C0C14]'
                 }`}
               >
                 {banBusy
@@ -1876,30 +1880,30 @@ export function DeveloperPortal({
       {/* Permanent File Delete / Platform Trash Purge Confirmation Modal */}
       {deleteConfirmTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/45 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="admin-delete-modal-title"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] p-6 space-y-4">
+          <div className="w-full max-w-sm rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_24px_60px_rgba(12,12,20,0.18)] p-6 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-red-50 border border-red-200 text-red-600 ecube:bg-red-50 ecube:border-red-600/35 ecube:text-red-600 flex items-center justify-center shrink-0">
                 <Trash2 className="w-4.5 h-4.5" aria-hidden="true" />
               </div>
-              <h3 id="admin-delete-modal-title" className="text-base font-bold text-[#1E1B4B]">
+              <h3 id="admin-delete-modal-title" className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                 {deleteConfirmTarget.isTrashPurge
                   ? t.adminConfirmCleanTrashTitle
                   : t.adminConfirmDeleteFilesTitle}
               </h3>
             </div>
 
-            <div className="text-xs text-slate-600 space-y-2 leading-relaxed">
+            <div className="text-xs text-slate-600 ecube:text-[#4A4A58] space-y-2 leading-relaxed">
               <p>
                 {deleteConfirmTarget.isTrashPurge
                   ? t.adminConfirmCleanTrashDesc
                   : t.adminConfirmDeleteSingleDesc}
               </p>
-              <p className="font-mono tabular-nums font-semibold text-[#1E1B4B]">
+              <p className="font-mono tabular-nums font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                 {pluralizeFiles(deleteConfirmTarget.files.length)} ·{' '}
                 {formatFileSize(
                   deleteConfirmTarget.files.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
@@ -1910,7 +1914,7 @@ export function DeveloperPortal({
             {deleteActionError && (
               <div
                 role="alert"
-                className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 space-y-2"
+                className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:text-[#0C0C14] space-y-2"
               >
                 <p>{deleteActionError}</p>
                 {isSchemaOrRlsErrorMessage(deleteActionError) && (
@@ -1918,7 +1922,7 @@ export function DeveloperPortal({
                     <button
                       type="button"
                       onClick={() => void handleCopyMigrationSql()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-red-200 bg-white text-[11px] font-semibold text-red-700 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-red-200 bg-white text-[11px] font-semibold text-red-700 ecube:border-red-600/35 ecube:bg-white ecube:text-[#0C0C14] cursor-pointer whitespace-nowrap"
                     >
                       {migrationSqlCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                       <span>{migrationSqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
@@ -1927,7 +1931,7 @@ export function DeveloperPortal({
                       <button
                         type="button"
                         onClick={onOpenSetupGuide}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <Database className="w-3 h-3" />
                         <span>{t.setupGuideButton}</span>
@@ -1943,7 +1947,7 @@ export function DeveloperPortal({
                 type="button"
                 disabled={deleteBusy}
                 onClick={() => setDeleteConfirmTarget(null)}
-                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] hover:bg-[#EFEAFF] cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] hover:bg-[#EFEAFF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#F7F7FA] cursor-pointer disabled:opacity-50"
               >
                 {t.cancel}
               </button>
@@ -1952,7 +1956,7 @@ export function DeveloperPortal({
                 data-testid="confirm-admin-delete-files"
                 disabled={deleteBusy}
                 onClick={() => void handleConfirmDeleteFiles()}
-                className="px-4 py-2 rounded-full bg-red-600 hover:bg-red-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full bg-red-600 hover:bg-red-500 text-xs font-semibold text-white ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border ecube:border-red-600/35 ecube:text-[#0C0C14] cursor-pointer disabled:opacity-50"
               >
                 {deleteBusy ? t.adminDeletingFiles : t.adminConfirmDeleteBtn}
               </button>
@@ -1964,28 +1968,28 @@ export function DeveloperPortal({
       {/* Restore Files to User Confirmation Modal */}
       {restoreConfirmTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/45 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="admin-restore-modal-title"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] p-6 space-y-4">
+          <div className="w-full max-w-sm rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_24px_60px_rgba(12,12,20,0.18)] p-6 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-600 ecube:bg-emerald-50 ecube:border-emerald-600/35 ecube:text-emerald-700 flex items-center justify-center shrink-0">
                 <RotateCcw className="w-4.5 h-4.5" aria-hidden="true" />
               </div>
-              <h3 id="admin-restore-modal-title" className="text-base font-bold text-[#1E1B4B]">
+              <h3 id="admin-restore-modal-title" className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                 {t.adminRestoreToUserBtn}
               </h3>
             </div>
 
-            <div className="text-xs text-slate-600 space-y-2 leading-relaxed">
-              <p className="truncate font-semibold text-[#1E1B4B]">
+            <div className="text-xs text-slate-600 ecube:text-[#4A4A58] space-y-2 leading-relaxed">
+              <p className="truncate font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                 {restoreConfirmTarget.length === 1
                   ? restoreConfirmTarget[0].name
                   : pluralizeFiles(restoreConfirmTarget.length)}
               </p>
-              <p className="font-mono tabular-nums font-semibold text-emerald-700">
+              <p className="font-mono tabular-nums font-semibold text-emerald-700 ecube:text-[#0C0C14]">
                 {pluralizeFiles(restoreConfirmTarget.length)} ·{' '}
                 {formatFileSize(
                   restoreConfirmTarget.reduce((acc, f) => acc + (f.sizeBytes || 0), 0)
@@ -1996,7 +2000,7 @@ export function DeveloperPortal({
             {restoreActionError && (
               <div
                 role="alert"
-                className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 space-y-2"
+                className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:text-[#0C0C14] space-y-2"
               >
                 <p>{restoreActionError}</p>
                 {isSchemaOrRlsErrorMessage(restoreActionError) && (
@@ -2004,7 +2008,7 @@ export function DeveloperPortal({
                     <button
                       type="button"
                       onClick={() => void handleCopyMigrationSql()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-red-200 bg-white text-[11px] font-semibold text-red-700 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-red-200 bg-white text-[11px] font-semibold text-red-700 ecube:border-red-600/35 ecube:bg-white ecube:text-[#0C0C14] cursor-pointer whitespace-nowrap"
                     >
                       {migrationSqlCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                       <span>{migrationSqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
@@ -2013,7 +2017,7 @@ export function DeveloperPortal({
                       <button
                         type="button"
                         onClick={onOpenSetupGuide}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <Database className="w-3 h-3" />
                         <span>{t.setupGuideButton}</span>
@@ -2029,7 +2033,7 @@ export function DeveloperPortal({
                 type="button"
                 disabled={restoreBusy}
                 onClick={() => setRestoreConfirmTarget(null)}
-                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] hover:bg-[#EFEAFF] cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] hover:bg-[#EFEAFF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#F7F7FA] cursor-pointer disabled:opacity-50"
               >
                 {t.cancel}
               </button>
@@ -2038,7 +2042,7 @@ export function DeveloperPortal({
                 data-testid="confirm-admin-restore-files"
                 disabled={restoreBusy}
                 onClick={() => void handleConfirmRestoreFiles()}
-                className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:border ecube:border-emerald-600/35 ecube:text-[#0C0C14] cursor-pointer disabled:opacity-50"
               >
                 {restoreBusy ? t.adminRestoringFiles : t.adminRestoreToUserBtn}
               </button>
@@ -2050,18 +2054,18 @@ export function DeveloperPortal({
       {/* Sub-Admin Grant / Revoke Confirmation Modal */}
       {subAdminConfirmTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B4B]/45 ecube:bg-[#0C0C14]/45 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="admin-subadmin-modal-title"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] p-6 space-y-4">
+          <div className="w-full max-w-sm rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_24px_60px_rgba(12,12,20,0.18)] p-6 space-y-4">
             <div className="flex items-center gap-2.5">
               <div
                 className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                   subAdminConfirmTarget.nextSubAdmin
-                    ? 'bg-[#EDE7FD] text-[#5423B8] border border-[#DFD5FA]'
-                    : 'bg-amber-50 text-amber-600 border border-amber-200'
+                    ? 'bg-[#EDE7FD] text-[#5423B8] border border-[#DFD5FA] ecube:bg-[#EAEAF2] ecube:border-[#0C0C14]/25 ecube:text-[#0C0C14]'
+                    : 'bg-amber-50 text-amber-600 border border-amber-200 ecube:bg-amber-50 ecube:border-amber-600/35 ecube:text-amber-700'
                 }`}
               >
                 {subAdminConfirmTarget.nextSubAdmin ? (
@@ -2070,7 +2074,7 @@ export function DeveloperPortal({
                   <UserMinus className="w-4.5 h-4.5" aria-hidden="true" />
                 )}
               </div>
-              <h3 id="admin-subadmin-modal-title" className="text-base font-bold text-[#1E1B4B]">
+              <h3 id="admin-subadmin-modal-title" className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                 {subAdminConfirmTarget.nextSubAdmin
                   ? t.confirmMakeSubAdminTitle
                   : t.confirmRevokeSubAdminTitle}{' '}
@@ -2078,8 +2082,8 @@ export function DeveloperPortal({
               </h3>
             </div>
 
-            <div className="space-y-1.5 text-xs text-slate-600 leading-relaxed">
-              <p className="font-mono text-[#5423B8] truncate">
+            <div className="space-y-1.5 text-xs text-slate-600 ecube:text-[#4A4A58] leading-relaxed">
+              <p className="font-mono text-[#5423B8] ecube:text-[#0C0C14] truncate">
                 {subAdminConfirmTarget.user.email}
               </p>
               <p>
@@ -2092,7 +2096,7 @@ export function DeveloperPortal({
             {subAdminActionError && (
               <div
                 role="alert"
-                className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 space-y-2"
+                className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:text-[#0C0C14] space-y-2"
               >
                 <p>{subAdminActionError}</p>
                 {isSchemaOrRlsErrorMessage(subAdminActionError) && (
@@ -2100,7 +2104,7 @@ export function DeveloperPortal({
                     <button
                       type="button"
                       onClick={() => void handleCopyMigrationSql()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-red-200 bg-white text-[11px] font-semibold text-red-700 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-red-200 bg-white text-[11px] font-semibold text-red-700 ecube:border-red-600/35 ecube:bg-white ecube:text-[#0C0C14] cursor-pointer whitespace-nowrap"
                     >
                       {migrationSqlCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                       <span>{migrationSqlCopied ? t.copied : t.copyMigrationSqlBtn}</span>
@@ -2109,7 +2113,7 @@ export function DeveloperPortal({
                       <button
                         type="button"
                         onClick={onOpenSetupGuide}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         <Database className="w-3 h-3" />
                         <span>{t.setupGuideButton}</span>
@@ -2125,7 +2129,7 @@ export function DeveloperPortal({
                 type="button"
                 disabled={subAdminBusy}
                 onClick={() => setSubAdminConfirmTarget(null)}
-                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] hover:bg-[#EFEAFF] cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] hover:bg-[#EFEAFF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#F7F7FA] cursor-pointer disabled:opacity-50"
               >
                 {t.cancel}
               </button>
@@ -2136,8 +2140,8 @@ export function DeveloperPortal({
                 onClick={() => void handleConfirmSubAdmin()}
                 className={`px-4 py-2 rounded-full text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
                   subAdminConfirmTarget.nextSubAdmin
-                    ? 'bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582]'
-                    : 'bg-amber-600 hover:bg-amber-500'
+                    ? 'bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] ecube:bg-none ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14]'
+                    : 'bg-amber-600 hover:bg-amber-500 ecube:bg-amber-50 ecube:hover:bg-amber-100 ecube:border ecube:border-amber-600/35 ecube:text-[#0C0C14]'
                 }`}
               >
                 {subAdminBusy
@@ -2167,8 +2171,8 @@ export function DeveloperPortal({
 
   if (inspectingUserId && !inspectingSummary && loading) {
     return (
-      <div className="min-h-screen w-full bg-white flex items-center justify-center p-6">
-        <div className="flex flex-col items-center gap-3 text-xs font-semibold text-[#5423B8]">
+      <div className="min-h-screen w-full bg-white ecube:bg-[#F3F3F7] flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3 text-xs font-semibold text-[#5423B8] ecube:text-[#0C0C14]">
           <RefreshCw className="w-6 h-6 animate-spin" aria-hidden="true" />
           <span>{t.loadingApp}</span>
         </div>
@@ -2253,20 +2257,20 @@ export function DeveloperPortal({
   const sidebarContent = (
     <aside
       aria-label="Admin Console Sidebar"
-      className="w-[248px] md:w-[208px] lg:w-[248px] h-full flex flex-col justify-between bg-gradient-to-b from-[#F5F1FF] via-[#FAF8FF] to-[#F1EBFF] border-r border-[#EAE1FF] shadow-[4px_0_24px_rgba(84,35,184,0.06)] relative overflow-hidden select-none"
+      className="w-[248px] md:w-[208px] lg:w-[248px] h-full flex flex-col justify-between bg-gradient-to-b from-[#F5F1FF] via-[#FAF8FF] to-[#F1EBFF] border-r border-[#EAE1FF] shadow-[4px_0_24px_rgba(84,35,184,0.06)] ecube:from-[#F2F2F7] ecube:via-[#F7F7FA] ecube:to-[#ECECF3] ecube:border-[#DCDCE6] ecube:shadow-[4px_0_24px_rgba(12,12,20,0.08)] relative overflow-hidden select-none"
     >
       {/* Top Section: Wavy Brand Header + Navigation + Active Inspection + Actions + Language */}
       <div className="flex-1 min-h-0 overflow-y-auto pb-2">
-        <div className="relative h-[72px] lg:h-[76px] px-4 flex items-center justify-between text-white">
+        <div className="relative h-[72px] lg:h-[76px] px-4 flex items-center justify-between text-white ecube:text-[#0C0C14]">
           <SidebarTopWave />
           <div className="relative z-10 flex items-center gap-2 lg:gap-2.5 min-w-0">
-            <FlashCloudLogoIcon className="w-6 h-6 lg:w-7 lg:h-7 text-white shrink-0" />
-            <div className="h-5 w-px bg-white/40 shrink-0" aria-hidden="true" />
+            <FlashCloudLogoIcon className="w-6 h-6 lg:w-7 lg:h-7 text-white ecube:text-[#0C0C14] shrink-0" />
+            <div className="h-5 w-px bg-white/40 ecube:bg-[#0C0C14]/30 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <p className="text-[14px] lg:text-[15px] font-extrabold tracking-wide uppercase whitespace-nowrap truncate leading-tight">
                 {t.brandName}
               </p>
-              <p className="text-[10px] font-semibold text-white/80 whitespace-nowrap truncate leading-tight">
+              <p className="text-[10px] font-semibold text-white/80 ecube:text-[#0C0C14]/75 whitespace-nowrap truncate leading-tight">
                 {t.adminConsoleSubtitle}
               </p>
             </div>
@@ -2275,14 +2279,14 @@ export function DeveloperPortal({
             type="button"
             onClick={() => setMobileMenuOpen(false)}
             aria-label="Close console menu"
-            className="relative z-10 md:hidden p-2 rounded-full hover:bg-white/20 text-white cursor-pointer shrink-0"
+            className="relative z-10 md:hidden p-2 rounded-full hover:bg-white/20 text-white ecube:text-[#0C0C14] ecube:hover:bg-[#0C0C14]/10 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <nav aria-label="Developer portal navigation" className="mt-4 px-0 space-y-1">
-          <p className="px-5 lg:px-6 pb-1 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70">
+          <p className="px-5 lg:px-6 pb-1 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70 ecube:text-[#4A4A58]">
             {t.adminWorkspaceSection}
           </p>
           {navItems.map((item) => {
@@ -2297,20 +2301,20 @@ export function DeveloperPortal({
                 aria-current={isCurrentTab ? 'page' : undefined}
                 className={`relative w-full flex items-center justify-between gap-2.5 px-5 lg:px-6 py-2.5 text-left text-[13.5px] lg:text-[14px] transition-colors cursor-pointer whitespace-nowrap ${
                   isCurrentTab
-                    ? 'bg-[#E9E2FF] text-[#1E1B4B] font-bold'
-                    : 'text-[#312E81]/80 font-medium hover:bg-[#EFEAFF]/70 hover:text-[#1E1B4B]'
+                    ? 'bg-[#E9E2FF] text-[#1E1B4B] ecube:bg-[#E4E4EE] ecube:text-[#0C0C14] font-bold'
+                    : 'text-[#312E81]/80 font-medium hover:bg-[#EFEAFF]/70 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:bg-[#EAEAF2] ecube:hover:text-[#0C0C14]'
                 }`}
               >
                 {isCurrentTab && (
                   <span
-                    className="absolute left-0 top-1 bottom-1 w-1.5 rounded-r-full bg-[#5423B8]"
+                    className="absolute left-0 top-1 bottom-1 w-1.5 rounded-r-full bg-[#5423B8] ecube:bg-[#0C0C14]"
                     aria-hidden="true"
                   />
                 )}
                 <span className="flex items-center gap-3 min-w-0">
                   <Icon
                     className={`w-[18px] h-[18px] shrink-0 ${
-                      isCurrentTab ? 'text-[#5423B8]' : 'text-[#4338CA]/75'
+                      isCurrentTab ? 'text-[#5423B8] ecube:text-[#0C0C14]' : 'text-[#4338CA]/75 ecube:text-[#4A4A58]'
                     }`}
                   />
                   <span className="truncate">{item.label}</span>
@@ -2318,8 +2322,8 @@ export function DeveloperPortal({
                 <span
                   className={`font-mono tabular-nums text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                     isCurrentTab
-                      ? 'bg-[#5423B8] text-white'
-                      : 'bg-[#EDE7FD] text-[#5423B8]'
+                      ? 'bg-[#5423B8] text-white ecube:bg-white ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14]'
+                      : 'bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#E4E4EE] ecube:text-[#0C0C14]'
                   }`}
                 >
                   {item.count}
@@ -2333,15 +2337,15 @@ export function DeveloperPortal({
         <section
           aria-label={t.adminRecentUploadersLabel}
           data-testid="admin-sidebar-recent-uploaders"
-          className="mt-3 pt-3 border-t border-[#E6DDFC]/90"
+          className="mt-3 pt-3 border-t border-[#E6DDFC]/90 ecube:border-[#DCDCE6]"
         >
-          <div className="px-5 lg:px-6 mb-1.5 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70">
+          <div className="px-5 lg:px-6 mb-1.5 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70 ecube:text-[#4A4A58]">
             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>{t.adminRecentUploadersLabel}</span>
           </div>
 
           {recentUploaders.length === 0 ? (
-            <p className="px-5 lg:px-6 py-1 text-[11px] text-slate-400">
+            <p className="px-5 lg:px-6 py-1 text-[11px] text-slate-400 ecube:text-[#4A4A58]">
               {t.adminNoRecentUploaders}
             </p>
           ) : (
@@ -2361,8 +2365,8 @@ export function DeveloperPortal({
                       }}
                       className={`w-full flex items-center justify-between gap-2 px-5 lg:px-6 py-1.5 text-left text-[12px] transition-colors cursor-pointer min-w-0 ${
                         isSelectedUser
-                          ? 'bg-[#E9E2FF]/80 text-[#5423B8] font-semibold'
-                          : 'text-[#312E81]/85 font-medium hover:bg-[#EFEAFF]/75 hover:text-[#1E1B4B]'
+                          ? 'bg-[#E9E2FF]/80 text-[#5423B8] ecube:bg-[#E4E4EE] ecube:text-[#0C0C14] font-semibold'
+                          : 'text-[#312E81]/85 font-medium hover:bg-[#EFEAFF]/75 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:bg-[#EAEAF2] ecube:hover:text-[#0C0C14]'
                       }`}
                     >
                       <span className="flex items-center gap-2 min-w-0">
@@ -2386,7 +2390,7 @@ export function DeveloperPortal({
                           )}
                         </span>
                       </span>
-                      <span className="text-[10px] font-mono tabular-nums text-[#5423B8]/70 shrink-0">
+                      <span className="text-[10px] font-mono tabular-nums text-[#5423B8]/70 ecube:text-[#4A4A58] shrink-0">
                         {formatShortDate(entry.latestUploadMs)}
                       </span>
                     </button>
@@ -2398,8 +2402,8 @@ export function DeveloperPortal({
         </section>
 
         {drawerSummary && (
-          <div className="mx-4 lg:mx-5 mt-3 p-3 rounded-2xl border border-[#DFD5FA] bg-white/85 shadow-2xs space-y-1.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#5423B8]/75">
+          <div className="mx-4 lg:mx-5 mt-3 p-3 rounded-2xl border border-[#DFD5FA] bg-white/85 ecube:border-[#DCDCE6] ecube:bg-white shadow-2xs space-y-1.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#5423B8]/75 ecube:text-[#4A4A58]">
               {t.adminActiveInspection}
             </p>
             <div className="flex items-center gap-2.5 min-w-0">
@@ -2411,7 +2415,7 @@ export function DeveloperPortal({
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-1 min-w-0">
-                  <p className="text-[12.5px] font-bold text-[#1E1B4B] truncate">
+                  <p className="text-[12.5px] font-bold text-[#1E1B4B] ecube:text-[#0C0C14] truncate">
                     @{drawerSummary.user.username}
                   </p>
                   {isAdminUser(drawerSummary.user) && (
@@ -2425,23 +2429,23 @@ export function DeveloperPortal({
                     />
                   )}
                 </div>
-                <p className="text-[11px] font-mono text-slate-500 truncate">
+                <p className="text-[11px] font-mono text-slate-500 ecube:text-[#4A4A58] truncate">
                   {drawerSummary.user.email}
                 </p>
               </div>
             </div>
-            <p className="text-[11px] font-mono tabular-nums font-semibold text-[#5423B8]">
+            <p className="text-[11px] font-mono tabular-nums font-semibold text-[#5423B8] ecube:text-[#0C0C14]">
               {drawerSummary.storageLabel} · {pluralizeFiles(drawerSummary.totalFiles)}
             </p>
           </div>
         )}
 
         {/* Admin Actions + Language Switcher (matches user Sidebar) */}
-        <div className="px-4 lg:px-6 mt-4 pt-3 border-t border-[#E6DDFC]/90 space-y-2">
+        <div className="px-4 lg:px-6 mt-4 pt-3 border-t border-[#E6DDFC]/90 ecube:border-[#DCDCE6] space-y-2">
           <button
             type="button"
             onClick={onExit}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] text-white text-[13.5px] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#4E1FB6] hover:to-[#3E1582] ecube:bg-none ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] text-white ecube:text-[#0C0C14] text-[13.5px] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.28)] ecube:shadow-[0_4px_12px_rgba(12,12,20,0.08)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{t.adminReturnDrive}</span>
@@ -2455,7 +2459,7 @@ export function DeveloperPortal({
                 setMobileMenuOpen(false);
                 setChangePinModalOpen(true);
               }}
-              className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-full border border-[#DFD5FA] bg-white/90 hover:bg-[#EFEAFF] text-[#5423B8] text-[12.5px] font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-full border border-[#DFD5FA] bg-white/90 hover:bg-[#EFEAFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-[12.5px] font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{t.changeAdminPinBtn}</span>
@@ -2471,42 +2475,62 @@ export function DeveloperPortal({
         <section
           aria-label={t.themesLabel}
           data-testid="admin-sidebar-themes-section"
-          className="mt-3 pt-3 border-t border-[#E6DDFC]/90 px-4 lg:px-6 pb-2"
+          className="mt-3 pt-3 border-t border-[#E6DDFC]/90 ecube:border-[#DCDCE6] px-4 lg:px-6 pb-2"
         >
-          <div className="mb-2 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70 px-1">
+          <div className="mb-2 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#5423B8]/70 ecube:text-[#4A4A58] px-1">
             <Palette className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>{t.themesLabel}</span>
           </div>
 
           <div className="space-y-1.5">
-            <button
-              type="button"
-              data-testid="admin-sidebar-theme-flade-purple"
-              aria-pressed="true"
-              onClick={() => {
-                try {
-                  window.localStorage.setItem('flash_cloud_theme_v1', 'flade-purple');
-                } catch {
-                  // Ignore storage access errors in restricted iframes
-                }
-              }}
-              className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border border-[#5423B8]/45 bg-[#E9E2FF]/90 text-left text-[12px] text-[#1E1B4B] font-bold shadow-2xs transition-colors duration-150 cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8]"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <span
-                  className="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-[#5423B8] to-[#C4B5FD] ring-1 ring-black/10 shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="truncate">{t.themeFladePurple}</span>
-              </span>
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#5423B8] text-white text-[9.5px] font-semibold shrink-0">
-                <Check className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                <span>{t.themeDefaultBadge}</span>
-              </span>
-            </button>
+            {(
+              [
+                {
+                  id: 'flade-purple' as AppTheme,
+                  label: t.themeFladePurple,
+                  swatchClass: 'from-[#5423B8] to-[#C4B5FD]',
+                },
+                {
+                  id: 'ecube' as AppTheme,
+                  label: t.themeEcube,
+                  swatchClass: 'from-[#0C0C14] to-[#FFFFFF]',
+                },
+              ]
+            ).map((themeItem) => {
+              const isSelected = activeTheme === themeItem.id;
+              return (
+                <button
+                  key={themeItem.id}
+                  type="button"
+                  data-testid={`admin-sidebar-theme-${themeItem.id}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setTheme(themeItem.id)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-left text-[12px] transition-colors duration-150 cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5423B8] ecube:focus-visible:ring-[#0C0C14] ${
+                    isSelected
+                      ? 'border-[#5423B8]/45 bg-[#E9E2FF]/90 text-[#1E1B4B] ecube:border-[#0C0C14] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] font-bold shadow-2xs'
+                      : 'border-[#E6DDFC] bg-white/80 hover:bg-[#EFEAFF] text-[#312E81]/85 ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#F7F7FA] ecube:text-[#0C0C14] font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${themeItem.swatchClass} ring-1 ring-black/10 ecube:ring-[#0C0C14]/25 shrink-0`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{themeItem.label}</span>
+                  </span>
+                  {isSelected && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#5423B8] text-white ecube:bg-white ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-[9.5px] font-semibold shrink-0">
+                      <Check className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {themeItem.id === 'flade-purple' ? t.themeDefaultBadge : t.themeActiveBadge}
+                      </span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
 
             {[
-              { id: 'ecube', label: t.themeEcube, swatchClass: 'from-[#1E293B] to-[#6366F1]' },
               { id: 'midnight-neon', label: t.themeUpcomingMidnight, swatchClass: 'from-[#0F172A] to-[#06B6D4]' },
               { id: 'ocean-breeze', label: t.themeUpcomingOcean, swatchClass: 'from-[#0284C7] to-[#67E8F9]' },
               { id: 'sunset-rose', label: t.themeUpcomingSunset, swatchClass: 'from-[#BE123C] to-[#FB7185]' },
@@ -2517,16 +2541,16 @@ export function DeveloperPortal({
                 disabled
                 aria-disabled="true"
                 data-testid={`admin-sidebar-theme-upcoming-${theme.id}`}
-                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border border-[#EAE3FB] bg-white/45 text-left text-[12px] font-medium text-slate-400 cursor-not-allowed whitespace-nowrap opacity-75"
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border border-[#EAE3FB] bg-white/45 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] text-left text-[12px] font-medium text-slate-400 ecube:text-[#4A4A58] cursor-not-allowed whitespace-nowrap opacity-75"
               >
                 <span className="flex items-center gap-2 min-w-0">
                   <span
-                    className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${theme.swatchClass} opacity-45 ring-1 ring-black/10 shrink-0`}
+                    className={`w-3.5 h-3.5 rounded-full bg-gradient-to-br ${theme.swatchClass} opacity-45 ring-1 ring-black/10 ecube:ring-[#0C0C14]/20 shrink-0`}
                     aria-hidden="true"
                   />
                   <span className="truncate">{theme.label}</span>
                 </span>
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EDE7FD]/80 text-[#6D5B97] text-[9.5px] font-semibold shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EDE7FD]/80 text-[#6D5B97] ecube:bg-[#E4E4EE] ecube:text-[#4A4A58] text-[9.5px] font-semibold shrink-0">
                   <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                   <span>{t.themeSoonBadge}</span>
                 </span>
@@ -2546,12 +2570,12 @@ export function DeveloperPortal({
               onClick={onExit}
               aria-label={t.adminReturnDrive}
               title={t.adminReturnDrive}
-              className="p-2 rounded-lg text-[#5423B8] hover:bg-[#E9E2FF] transition-colors cursor-pointer shrink-0"
+              className="p-2 rounded-lg text-[#5423B8] hover:bg-[#E9E2FF] ecube:text-[#0C0C14] ecube:hover:bg-[#E4E4EE] transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-5 h-5" />
             </button>
-            <div className="h-9 w-px bg-[#D9CEFA]" aria-hidden="true" />
-            <div className="w-16 h-16 rounded-full p-0.5 ring-2 ring-[#6D38E8] bg-white overflow-hidden shrink-0">
+            <div className="h-9 w-px bg-[#D9CEFA] ecube:bg-[#0C0C14]/25" aria-hidden="true" />
+            <div className="w-16 h-16 rounded-full p-0.5 ring-2 ring-[#6D38E8] bg-white ecube:ring-[#0C0C14] ecube:bg-white overflow-hidden shrink-0">
               {selfPhotoUrl ? (
                 <img
                   src={selfPhotoUrl}
@@ -2560,16 +2584,16 @@ export function DeveloperPortal({
                   className="w-full h-full rounded-full object-cover"
                 />
               ) : (
-                <div className="w-full h-full rounded-full bg-[#DDD6FE] text-[#4C1D95] font-bold text-lg flex items-center justify-center">
+                <div className="w-full h-full rounded-full bg-[#DDD6FE] text-[#4C1D95] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] font-bold text-lg flex items-center justify-center">
                   {selfInitials}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="space-y-1.5 text-[10.5px] text-[#1E1B4B]">
-            <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8]">
-              <UserIcon className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+          <div className="space-y-1.5 text-[10.5px] text-[#1E1B4B] ecube:text-[#0C0C14]">
+            <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8] ecube:border-[#DCDCE6]">
+              <UserIcon className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
               <div className="flex items-center gap-1 min-w-0 flex-1">
                 <span className="font-semibold truncate" title={selfName}>
                   {selfName}
@@ -2583,16 +2607,16 @@ export function DeveloperPortal({
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8]">
-              <Mail className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
+            <div className="flex items-center gap-2 pb-1.5 border-b border-[#DED5F8] ecube:border-[#DCDCE6]">
+              <Mail className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
               <span className="truncate" title={adminEmail}>
-                <span className="text-slate-500 mr-1">{t.emailShortLabel}</span>
+                <span className="text-slate-500 ecube:text-[#4A4A58] mr-1">{t.emailShortLabel}</span>
                 <span className="font-medium">{adminEmail}</span>
               </span>
             </div>
             <div className="flex items-center gap-2 pb-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#5423B8] shrink-0" />
-              <span className="truncate font-semibold text-[#5423B8]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" />
+              <span className="truncate font-semibold text-[#5423B8] ecube:text-[#0C0C14]">
                 {isSuperAdmin ? t.adminVerifiedBadge : t.subAdminVerifiedBadge}
               </span>
             </div>
@@ -2605,7 +2629,7 @@ export function DeveloperPortal({
   return (
     <div
       data-testid="developer-portal"
-      className="min-h-screen w-full bg-white text-[#1E1B4B] flex relative"
+      className="min-h-screen w-full bg-white ecube:bg-[#F3F3F7] text-[#1E1B4B] ecube:text-[#0C0C14] flex relative"
     >
       {/* Desktop & Tablet Wavy Console Sidebar */}
       <div className="hidden md:block h-screen sticky top-0 shrink-0 z-20">
@@ -2616,7 +2640,7 @@ export function DeveloperPortal({
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
           <div
-            className="fixed inset-0 bg-[#1E1B4B]/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-[#1E1B4B]/40 ecube:bg-[#0C0C14]/45 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative z-10 h-full max-w-[85vw]">
@@ -2626,28 +2650,28 @@ export function DeveloperPortal({
       )}
 
       {/* Main Console Column */}
-      <div className="flex-1 min-w-0 flex flex-col bg-white relative">
+      <div className="flex-1 min-w-0 flex flex-col bg-white ecube:bg-[#F3F3F7] relative">
         {/* User-Matched Header: Mobile Wavy Purple Strip + Floating Pill TopBar */}
-        <header className="w-full sticky top-0 z-30 bg-white/90 backdrop-blur-md">
+        <header className="w-full sticky top-0 z-30 bg-white/90 ecube:bg-[#F3F3F7]/90 backdrop-blur-md">
           {/* Mobile Brand Header (< 768px) */}
-          <div className="md:hidden relative h-[60px] px-3.5 flex items-center justify-between gap-2 text-white overflow-hidden select-none">
+          <div className="md:hidden relative h-[60px] px-3.5 flex items-center justify-between gap-2 text-white ecube:text-[#0C0C14] overflow-hidden select-none">
             <SidebarTopWave />
             <div className="relative z-10 flex items-center gap-2 min-w-0">
-              <FlashCloudLogoIcon className="w-6 h-6 text-white shrink-0" />
-              <div className="h-5 w-px bg-white/40 shrink-0" aria-hidden="true" />
+              <FlashCloudLogoIcon className="w-6 h-6 text-white ecube:text-[#0C0C14] shrink-0" />
+              <div className="h-5 w-px bg-white/40 ecube:bg-[#0C0C14]/30 shrink-0" aria-hidden="true" />
               <span className="text-[14px] font-extrabold tracking-wide uppercase whitespace-nowrap truncate">
                 {t.brandName}
               </span>
             </div>
 
             <div className="relative z-10 flex items-center gap-1.5 shrink-0">
-              <LanguageToggle variant="onPurple" />
+              <LanguageToggle variant="onHeader" />
               <button
                 type="button"
                 data-testid="admin-mobile-menu"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open console navigation"
-                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 flex items-center justify-center text-white shrink-0 transition-all cursor-pointer"
+                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 ecube:bg-[#0C0C14]/10 ecube:hover:bg-[#0C0C14]/20 active:scale-95 flex items-center justify-center text-white ecube:text-[#0C0C14] shrink-0 transition-all cursor-pointer"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -2657,14 +2681,14 @@ export function DeveloperPortal({
           {/* Floating Navigation Pill + Command Trigger + Language Toggle + Exit CTA */}
           <div className="pt-2.5 md:pt-4 pb-2.5 px-2.5 sm:px-4 lg:px-6">
             <div className="max-w-[1440px] mx-auto flex items-center gap-2 sm:gap-2.5">
-              <div className="flex-1 min-w-0 h-11 flex items-center justify-between gap-2 sm:gap-3 pl-3 sm:pl-4 pr-1.5 rounded-full bg-white border border-[#DFD5FA] shadow-[0_6px_24px_rgba(84,35,184,0.08)]">
+              <div className="flex-1 min-w-0 h-11 flex items-center justify-between gap-2 sm:gap-3 pl-3 sm:pl-4 pr-1.5 rounded-full bg-white border border-[#DFD5FA] shadow-[0_6px_24px_rgba(84,35,184,0.08)] ecube:bg-white ecube:border-[#DCDCE6] ecube:shadow-[0_6px_20px_rgba(12,12,20,0.08)]">
                 {/* Left: Portal Icon + Crisp Breadcrumb */}
                 <nav
                   aria-label="Developer portal breadcrumb"
                   className="flex items-center gap-1.5 sm:gap-2 min-w-0 text-[13px] sm:text-[15px]"
                 >
                   <ShieldCheck
-                    className="w-5 h-5 text-[#5423B8] fill-[#5423B8]/15 shrink-0"
+                    className="w-5 h-5 text-[#5423B8] fill-[#5423B8]/15 ecube:text-[#0C0C14] ecube:fill-[#0C0C14]/10 shrink-0"
                     aria-hidden="true"
                   />
                   <button
@@ -2672,14 +2696,14 @@ export function DeveloperPortal({
                     onClick={() => handleSwitchConsoleTab('users')}
                     className={`font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       activeTab !== 'users'
-                        ? 'text-[#5423B8]/80 hover:text-[#5423B8]'
-                        : 'text-[#1E1B4B]'
+                        ? 'text-[#5423B8]/80 hover:text-[#5423B8] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
+                        : 'text-[#1E1B4B] ecube:text-[#0C0C14]'
                     }`}
                   >
                     {t.adminPortalTitle}
                   </button>
-                  <ChevronRight className="w-4 h-4 text-[#5423B8]/60 shrink-0" aria-hidden="true" />
-                  <span className="text-[#5423B8] font-semibold whitespace-nowrap truncate">
+                  <ChevronRight className="w-4 h-4 text-[#5423B8]/60 ecube:text-[#4A4A58] shrink-0" aria-hidden="true" />
+                  <span className="text-[#5423B8] ecube:text-[#0C0C14] font-semibold whitespace-nowrap truncate">
                     <span className="sm:hidden">{activeNavMeta.shortLabel}</span>
                     <span className="hidden sm:inline">{activeNavMeta.label}</span>
                   </span>
@@ -2690,13 +2714,13 @@ export function DeveloperPortal({
                   type="button"
                   data-testid="admin-command-trigger"
                   onClick={() => setCommandOpen(true)}
-                  className="hidden sm:inline-flex items-center justify-between gap-3 h-8 px-3.5 rounded-full bg-[#F5F1FF] hover:bg-[#EFEAFF] border border-transparent hover:border-[#DFD5FA] text-xs text-[#1E1B4B]/75 transition-all cursor-pointer w-56 lg:w-72 shrink-0"
+                  className="hidden sm:inline-flex items-center justify-between gap-3 h-8 px-3.5 rounded-full bg-[#F5F1FF] hover:bg-[#EFEAFF] border border-transparent hover:border-[#DFD5FA] text-xs text-[#1E1B4B]/75 ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:border-[#DCDCE6] ecube:hover:border-[#0C0C14]/40 ecube:text-[#0C0C14] transition-all cursor-pointer w-56 lg:w-72 shrink-0"
                 >
                   <span className="inline-flex items-center gap-2 truncate">
-                    <Search className="w-3.5 h-3.5 text-[#5423B8] shrink-0" aria-hidden="true" />
+                    <Search className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" aria-hidden="true" />
                     <span className="truncate">{t.adminCommandPlaceholder}</span>
                   </span>
-                  <kbd className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[#DFD5FA] bg-white text-[#5423B8] shrink-0">
+                  <kbd className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[#DFD5FA] bg-white text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] shrink-0">
                     {t.adminCommandShortcut}
                   </kbd>
                 </button>
@@ -2712,7 +2736,7 @@ export function DeveloperPortal({
                 type="button"
                 onClick={() => setCommandOpen(true)}
                 aria-label={t.adminCmdTitle}
-                className="sm:hidden w-11 h-11 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] shadow-[0_4px_14px_rgba(84,35,184,0.08)] flex items-center justify-center cursor-pointer shrink-0"
+                className="sm:hidden w-11 h-11 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-[#5423B8] shadow-[0_4px_14px_rgba(84,35,184,0.08)] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center cursor-pointer shrink-0"
               >
                 <Command className="w-4 h-4" />
               </button>
@@ -2722,7 +2746,7 @@ export function DeveloperPortal({
                 type="button"
                 data-testid="exit-developer-portal"
                 onClick={onExit}
-                className="h-11 px-3.5 sm:px-4 rounded-full bg-[#5423B8] hover:bg-[#43189C] active:scale-95 text-white shadow-[0_6px_18px_rgba(84,35,184,0.3)] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="h-11 px-3.5 sm:px-4 rounded-full bg-[#5423B8] hover:bg-[#43189C] active:scale-95 text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] shadow-[0_6px_18px_rgba(84,35,184,0.3)] ecube:shadow-[0_4px_12px_rgba(12,12,20,0.08)] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">{t.adminExitPortal}</span>
@@ -2738,18 +2762,18 @@ export function DeveloperPortal({
             <section
               data-testid="admin-schema-migration-banner"
               aria-label={t.adminSchemaBannerTitle}
-              className="rounded-2xl border border-amber-300 bg-amber-50/90 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 shadow-xs"
+              className="rounded-2xl border border-amber-300 bg-amber-50/90 ecube:border-amber-600/35 ecube:bg-amber-50 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 shadow-xs"
             >
               <div className="flex items-start gap-3 min-w-0">
                 <Database
-                  className="w-4 h-4 text-amber-700 shrink-0 mt-0.5"
+                  className="w-4 h-4 text-amber-700 ecube:text-amber-700 shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
                 <div className="min-w-0 space-y-1">
-                  <h2 className="text-xs sm:text-[13px] font-bold text-amber-950">
+                  <h2 className="text-xs sm:text-[13px] font-bold text-amber-950 ecube:text-[#0C0C14]">
                     {t.adminSchemaBannerTitle}
                   </h2>
-                  <p className="text-xs text-amber-900 leading-relaxed">
+                  <p className="text-xs text-amber-900 ecube:text-[#4A4A58] leading-relaxed">
                     {t.adminSchemaBannerDesc}
                   </p>
                 </div>
@@ -2759,10 +2783,10 @@ export function DeveloperPortal({
                   type="button"
                   data-testid="admin-copy-migration-sql"
                   onClick={() => void handleCopyMigrationSql()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-300 bg-white hover:bg-amber-100/70 text-amber-950 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-300 bg-white hover:bg-amber-100/70 text-amber-950 ecube:border-amber-600/35 ecube:bg-white ecube:hover:bg-amber-100/70 ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
                 >
                   {migrationSqlCopied ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <Check className="w-3.5 h-3.5 text-emerald-600 ecube:text-emerald-700" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
@@ -2773,7 +2797,7 @@ export function DeveloperPortal({
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="admin-open-sql-editor"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-700 hover:bg-amber-600 text-white ecube:bg-amber-100 ecube:hover:bg-amber-200 ecube:border ecube:border-amber-600/35 ecube:text-[#0C0C14] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>{t.openSqlEditorBtn}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -2784,7 +2808,7 @@ export function DeveloperPortal({
                     data-testid="admin-recheck-schema"
                     disabled={recheckingSchema}
                     onClick={() => void handleRecheckSchema()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-300 bg-transparent hover:bg-amber-100/60 text-amber-950 text-xs font-semibold cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-300 bg-transparent hover:bg-amber-100/60 text-amber-950 ecube:border-amber-600/35 ecube:bg-white ecube:hover:bg-amber-100/60 ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${recheckingSchema ? 'animate-spin' : ''}`} />
                     <span>{recheckingSchema ? t.checkingSchemaBtn : t.recheckSchemaBtn}</span>
@@ -2798,17 +2822,17 @@ export function DeveloperPortal({
             <div
               role="status"
               data-testid="admin-pin-updated-banner"
-              className="rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-800"
+              className="rounded-2xl border border-emerald-200 bg-emerald-50/90 ecube:border-emerald-600/35 ecube:bg-emerald-50 px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-800 ecube:text-[#0C0C14]"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 ecube:text-emerald-700 shrink-0" />
                 <p className="leading-relaxed">{t.adminPinUpdatedMsg}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setPinUpdatedBanner(false)}
                 aria-label={t.close}
-                className="p-1 rounded-full text-emerald-700 hover:bg-emerald-200/50 cursor-pointer shrink-0"
+                className="p-1 rounded-full text-emerald-700 hover:bg-emerald-200/50 ecube:text-[#0C0C14] ecube:hover:bg-emerald-100 cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -2818,10 +2842,10 @@ export function DeveloperPortal({
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 flex items-start justify-between gap-3 text-xs text-red-800"
+              className="rounded-2xl border border-red-200 bg-red-50/90 ecube:border-red-600/35 ecube:bg-red-50 px-4 py-3 flex items-start justify-between gap-3 text-xs text-red-800 ecube:text-[#0C0C14]"
             >
               <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-red-600 ecube:text-red-600 shrink-0 mt-0.5" />
                 <div className="space-y-2 min-w-0">
                   <p className="leading-relaxed [overflow-wrap:anywhere]">{errorMsg}</p>
                   {isSchemaOrRlsErrorMessage(errorMsg) && (
@@ -2829,7 +2853,7 @@ export function DeveloperPortal({
                       <button
                         type="button"
                         onClick={() => void handleCopyMigrationSql()}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-red-200 bg-white text-red-800 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-red-200 bg-white text-red-800 ecube:border-red-600/35 ecube:bg-white ecube:text-[#0C0C14] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                       >
                         {migrationSqlCopied ? (
                           <Check className="w-3 h-3" />
@@ -2842,7 +2866,7 @@ export function DeveloperPortal({
                         <button
                           type="button"
                           onClick={onOpenSetupGuide}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                         >
                           <Database className="w-3 h-3" />
                           <span>{t.setupGuideButton}</span>
@@ -2856,7 +2880,7 @@ export function DeveloperPortal({
                 type="button"
                 onClick={onDismissError}
                 aria-label="Dismiss error"
-                className="p-1 rounded-full text-red-700 hover:bg-red-200/50 cursor-pointer shrink-0"
+                className="p-1 rounded-full text-red-700 hover:bg-red-200/50 ecube:text-[#0C0C14] ecube:hover:bg-red-100 cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -2866,79 +2890,79 @@ export function DeveloperPortal({
           {/* Overview KPI Strip */}
           <section
             aria-label="Platform overview metrics"
-            className="rounded-2xl border border-[#EAE1FF] bg-white shadow-[0_6px_24px_rgba(84,35,184,0.06)] overflow-hidden"
+            className="rounded-2xl border border-[#EAE1FF] bg-white shadow-[0_6px_24px_rgba(84,35,184,0.06)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_20px_rgba(12,12,20,0.06)] overflow-hidden"
           >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#EAE1FF]">
-              <div className="bg-white p-4 sm:p-5">
-                <p className="text-xs font-semibold text-[#5423B8]/75">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#EAE1FF] ecube:bg-[#DCDCE6]">
+              <div className="bg-white ecube:bg-white p-4 sm:p-5">
+                <p className="text-xs font-semibold text-[#5423B8]/75 ecube:text-[#4A4A58]">
                   {t.adminKpiTotalUsers}
                 </p>
                 <p
                   data-testid="admin-kpi-total-users"
-                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#1E1B4B]"
+                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#1E1B4B] ecube:text-[#0C0C14]"
                 >
                   {loading ? '—' : platformMetrics.totalUsers}
                 </p>
-                <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                <p className="mt-1 text-xs text-slate-500 ecube:text-[#4A4A58] tabular-nums">
                   {platformMetrics.activeCount} {t.adminActiveShort} · {platformMetrics.bannedCount} {t.adminBannedShort}
                 </p>
               </div>
 
-              <div className="bg-white p-4 sm:p-5">
-                <p className="text-xs font-semibold text-[#5423B8]/75">
+              <div className="bg-white ecube:bg-white p-4 sm:p-5">
+                <p className="text-xs font-semibold text-[#5423B8]/75 ecube:text-[#4A4A58]">
                   {t.adminKpiPlatformStorage}
                 </p>
                 <p
                   data-testid="admin-kpi-total-storage"
-                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#5423B8]"
+                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#5423B8] ecube:text-[#0C0C14]"
                 >
                   {loading ? '—' : platformMetrics.totalStorageLabel}
                 </p>
-                <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
+                <p className="mt-1 text-xs text-slate-500 ecube:text-[#4A4A58] font-mono tabular-nums whitespace-nowrap">
                   {t.adminDriveLabel} {drivePct}% · {t.adminLockerLabel} {lockerPct}%
                 </p>
               </div>
 
-              <div className="bg-white p-4 sm:p-5">
-                <p className="text-xs font-semibold text-[#5423B8]/75">
+              <div className="bg-white ecube:bg-white p-4 sm:p-5">
+                <p className="text-xs font-semibold text-[#5423B8]/75 ecube:text-[#4A4A58]">
                   {t.adminKpiStoredFiles}
                 </p>
                 <p
                   data-testid="admin-kpi-total-files"
-                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#1E1B4B]"
+                  className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#1E1B4B] ecube:text-[#0C0C14]"
                 >
                   {loading ? '—' : platformMetrics.totalFiles}
                 </p>
-                <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                <p className="mt-1 text-xs text-slate-500 ecube:text-[#4A4A58] tabular-nums">
                   {pluralizeFolders(platformMetrics.totalFolders)} · {platformMetrics.lockedCount} {t.adminLockedShort}
                 </p>
               </div>
 
-              <div className="bg-white p-4 sm:p-5">
-                <p className="text-xs font-semibold text-[#5423B8]/75">
+              <div className="bg-white ecube:bg-white p-4 sm:p-5">
+                <p className="text-xs font-semibold text-[#5423B8]/75 ecube:text-[#4A4A58]">
                   {t.adminKpiSuspendedAccounts}
                 </p>
                 <p
                   data-testid="admin-kpi-banned-users"
                   className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
                     platformMetrics.bannedCount > 0
-                      ? 'text-red-600'
-                      : 'text-[#1E1B4B]'
+                      ? 'text-red-600 ecube:text-red-600'
+                      : 'text-[#1E1B4B] ecube:text-[#0C0C14]'
                   }`}
                 >
                   {loading ? '—' : platformMetrics.bannedCount}
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-500 ecube:text-[#4A4A58]">
                   {t.adminKpiRealtimeEnforcement}
                 </p>
               </div>
             </div>
 
             {/* Integrated Storage Allocation Bar */}
-            <div className="border-t border-[#EAE1FF] bg-[#FAF8FF] px-4 sm:px-5 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono tabular-nums text-[#312E81]">
+            <div className="border-t border-[#EAE1FF] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] px-4 sm:px-5 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono tabular-nums text-[#312E81] ecube:text-[#0C0C14]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-xs bg-[#5423B8]" aria-hidden="true" />
+                  <span className="w-2 h-2 rounded-xs bg-[#5423B8] ecube:bg-[#0C0C14]" aria-hidden="true" />
                   <span>{t.adminDriveLabel} {formatFileSize(storageBreakdown.driveBytes)} ({drivePct}%)</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
@@ -2950,12 +2974,12 @@ export function DeveloperPortal({
                   <span>{t.adminTrashLabel} {formatFileSize(storageBreakdown.trashBytes)} ({trashPct}%)</span>
                 </span>
               </div>
-              <div className="h-2 w-full md:w-64 lg:w-80 rounded-full bg-[#EDE7FD] border border-[#DFD5FA] overflow-hidden flex shrink-0">
+              <div className="h-2 w-full md:w-64 lg:w-80 rounded-full bg-[#EDE7FD] border border-[#DFD5FA] ecube:bg-[#E4E4EE] ecube:border-[#DCDCE6] overflow-hidden flex shrink-0">
                 {storageBreakdown.totalBytes > 0 ? (
                   <>
                     {storageBreakdown.driveBytes > 0 && (
                       <div
-                        className="h-full bg-[#5423B8]"
+                        className="h-full bg-[#5423B8] ecube:bg-[#0C0C14]"
                         style={{
                           width: `${Math.max(2, (storageBreakdown.driveBytes / storageBreakdown.totalBytes) * 100)}%`,
                         }}
@@ -2979,7 +3003,7 @@ export function DeveloperPortal({
                     )}
                   </>
                 ) : (
-                  <div className="h-full w-full bg-[#EDE7FD]" />
+                  <div className="h-full w-full bg-[#EDE7FD] ecube:bg-[#E4E4EE]" />
                 )}
               </div>
             </div>
@@ -2991,10 +3015,10 @@ export function DeveloperPortal({
             <section data-testid="admin-storage-analytics" className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-bold text-[#1E1B4B] tracking-tight">
+                  <h1 className="text-xl font-bold text-[#1E1B4B] ecube:text-[#0C0C14] tracking-tight">
                     {t.adminAnalyticsTitle}
                   </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                     {t.adminAnalyticsSubtitle}
                   </p>
                 </div>
@@ -3002,7 +3026,7 @@ export function DeveloperPortal({
                 <div
                   role="tablist"
                   aria-label="Growth window"
-                  className="inline-flex items-center gap-1 p-1 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] self-start sm:self-auto"
+                  className="inline-flex items-center gap-1 p-1 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white self-start sm:self-auto"
                 >
                   {(
                     [
@@ -3019,8 +3043,8 @@ export function DeveloperPortal({
                       onClick={() => setGrowthWindowDays(win.days)}
                       className={`px-3.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                         growthWindowDays === win.days
-                          ? 'bg-[#5423B8] text-white shadow-xs'
-                          : 'text-[#312E81]/75 hover:text-[#1E1B4B]'
+                          ? 'bg-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] shadow-xs'
+                          : 'text-[#312E81]/75 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
                       }`}
                     >
                       {win.label}
@@ -3032,27 +3056,27 @@ export function DeveloperPortal({
               {/* Daily Storage Growth Chart */}
               <div
                 data-testid="admin-growth-chart"
-                className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] p-5 space-y-4"
+                className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_20px_rgba(12,12,20,0.06)] p-5 space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
-                    <h2 className="text-sm font-bold text-[#1E1B4B]">
+                    <h2 className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                       {t.adminGrowthTitle}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                       {t.adminGrowthSubtitle}
                     </p>
                   </div>
 
                   {activeTrendPoint && (
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-600">
-                      <span className="font-semibold text-[#1E1B4B]">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-600 ecube:text-[#4A4A58]">
+                      <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                         {activeTrendPoint.label}
                       </span>
                       <span>
                         +{formatFileSize(activeTrendPoint.uploadedBytes)} ({pluralizeFiles(activeTrendPoint.uploadedCount)})
                       </span>
-                      <span className="font-semibold text-[#5423B8]">
+                      <span className="font-semibold text-[#5423B8] ecube:text-[#0C0C14]">
                         {t.adminTotalUsedLabel}: {formatFileSize(activeTrendPoint.cumulativeBytes)}
                       </span>
                     </div>
@@ -3075,7 +3099,7 @@ export function DeveloperPortal({
                           y1={y}
                           x2="624"
                           y2={y}
-                          stroke="#EDE7FD"
+                          stroke={isEcube ? '#DCDCE6' : '#EDE7FD'}
                           strokeDasharray="3 3"
                           strokeWidth="1"
                         />
@@ -3115,8 +3139,14 @@ export function DeveloperPortal({
                             fill={
                               pt.uploadedBytes > 0
                                 ? isActive
-                                  ? '#5423B8'
+                                  ? isEcube
+                                    ? '#0C0C14'
+                                    : '#5423B8'
+                                  : isEcube
+                                  ? '#8E8E9E'
                                   : '#A78BFA'
+                                : isEcube
+                                ? '#E4E4EE'
                                 : '#EDE7FD'
                             }
                           />
@@ -3126,7 +3156,7 @@ export function DeveloperPortal({
                               y={170}
                               textAnchor="middle"
                               fontSize="10"
-                              fill="#6D5B97"
+                              fill={isEcube ? '#4A4A58' : '#6D5B97'}
                               className="font-mono"
                             >
                               {pt.label}
@@ -3152,12 +3182,12 @@ export function DeveloperPortal({
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                 {/* Vault Share Donut Panel */}
-                <div className="lg:col-span-5 border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] p-5 flex flex-col justify-between gap-5">
+                <div className="lg:col-span-5 border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_20px_rgba(12,12,20,0.06)] p-5 flex flex-col justify-between gap-5">
                   <div>
-                    <h2 className="text-sm font-bold text-[#1E1B4B]">
+                    <h2 className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                       {t.adminVaultDistribution}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                       {t.adminVaultDistributionSub}
                     </p>
                   </div>
@@ -3174,29 +3204,29 @@ export function DeveloperPortal({
 
                     <div className="w-full space-y-3 text-xs">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-[#1E1B4B] font-medium">
-                          <span className="w-2.5 h-2.5 rounded-xs bg-[#5423B8]" aria-hidden="true" />
+                        <span className="inline-flex items-center gap-2 text-[#1E1B4B] ecube:text-[#0C0C14] font-medium">
+                          <span className="w-2.5 h-2.5 rounded-xs bg-[#5423B8] ecube:bg-[#0C0C14]" aria-hidden="true" />
                           <span>{t.adminDriveLabel}</span>
                         </span>
-                        <span className="font-mono tabular-nums text-slate-600">
+                        <span className="font-mono tabular-nums text-slate-600 ecube:text-[#4A4A58]">
                           {formatFileSize(storageBreakdown.driveBytes)} ({drivePct}%)
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-[#1E1B4B] font-medium">
+                        <span className="inline-flex items-center gap-2 text-[#1E1B4B] ecube:text-[#0C0C14] font-medium">
                           <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" aria-hidden="true" />
                           <span>{t.adminLockerLabel}</span>
                         </span>
-                        <span className="font-mono tabular-nums text-slate-600">
+                        <span className="font-mono tabular-nums text-slate-600 ecube:text-[#4A4A58]">
                           {formatFileSize(storageBreakdown.lockerBytes)} ({lockerPct}%)
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-2 text-[#1E1B4B] font-medium">
+                        <span className="inline-flex items-center gap-2 text-[#1E1B4B] ecube:text-[#0C0C14] font-medium">
                           <span className="w-2.5 h-2.5 rounded-xs bg-red-500" aria-hidden="true" />
                           <span>{t.adminTrashLabel}</span>
                         </span>
-                        <span className="font-mono tabular-nums text-slate-600">
+                        <span className="font-mono tabular-nums text-slate-600 ecube:text-[#4A4A58]">
                           {formatFileSize(storageBreakdown.trashBytes)} ({trashPct}%)
                         </span>
                       </div>
@@ -3205,12 +3235,12 @@ export function DeveloperPortal({
                 </div>
 
                 {/* Storage by File Category */}
-                <div className="lg:col-span-7 border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] overflow-hidden">
-                  <div className="p-5 border-b border-[#EAE1FF] bg-[#FAF8FF]">
-                    <h2 className="text-sm font-bold text-[#1E1B4B]">
+                <div className="lg:col-span-7 border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_20px_rgba(12,12,20,0.06)] overflow-hidden">
+                  <div className="p-5 border-b border-[#EAE1FF] bg-[#FAF8FF] ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA]">
+                    <h2 className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                       {t.adminCategoryBreakdown}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                       {t.adminCategoryBreakdownSub}
                     </p>
                   </div>
@@ -3224,14 +3254,14 @@ export function DeveloperPortal({
                       return (
                         <div key={cat.id} className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold text-[#1E1B4B]">
+                            <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                               {cat.label}
                             </span>
-                            <span className="font-mono tabular-nums text-slate-600">
+                            <span className="font-mono tabular-nums text-slate-600 ecube:text-[#4A4A58]">
                               {pluralizeFiles(stats.count)} · {formatFileSize(stats.bytes)} ({share}%)
                             </span>
                           </div>
-                          <div className="h-2 w-full rounded-full bg-[#F5F1FF] border border-[#E6DDFC] overflow-hidden">
+                          <div className="h-2 w-full rounded-full bg-[#F5F1FF] border border-[#E6DDFC] ecube:bg-[#E4E4EE] ecube:border-[#DCDCE6] overflow-hidden">
                             <div
                               className={`h-full ${cat.barClass} transition-all`}
                               style={{ width: `${stats.bytes > 0 ? Math.max(2, share) : 0}%` }}
@@ -3245,21 +3275,21 @@ export function DeveloperPortal({
               </div>
 
               {/* Top Storage Consumers */}
-              <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] overflow-hidden">
-                <div className="p-5 border-b border-[#EAE1FF] bg-[#FAF8FF]">
-                  <h2 className="text-sm font-bold text-[#1E1B4B]">
+              <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_20px_rgba(12,12,20,0.06)] overflow-hidden">
+                <div className="p-5 border-b border-[#EAE1FF] bg-[#FAF8FF] ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA]">
+                  <h2 className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">
                     {t.adminTopConsumers}
                   </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                     {t.adminTopConsumersSub}
                   </p>
                 </div>
                 {topConsumers.length === 0 ? (
-                  <div className="p-10 text-center text-xs text-slate-500">
+                  <div className="p-10 text-center text-xs text-slate-500 ecube:text-[#4A4A58]">
                     {t.adminNoUsersTitle}
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#F0E9FE]">
+                  <div className="divide-y divide-[#F0E9FE] ecube:divide-[#E2E2EC]">
                     {topConsumers.map((entry, index) => {
                       const pct =
                         maxUserBytes > 0
@@ -3270,10 +3300,10 @@ export function DeveloperPortal({
                           key={entry.user.uid}
                           type="button"
                           onClick={() => handleOpenUserDrawer(entry.user.uid)}
-                          className="w-full px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8FF] transition-colors text-left cursor-pointer"
+                          className="w-full px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8FF] ecube:hover:bg-[#F7F7FA] transition-colors text-left cursor-pointer"
                         >
                           <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                            <span className="w-6 text-xs font-mono tabular-nums text-[#5423B8]/60 font-semibold shrink-0">
+                            <span className="w-6 text-xs font-mono tabular-nums text-[#5423B8]/60 ecube:text-[#4A4A58] font-semibold shrink-0">
                               #{index + 1}
                             </span>
                             <UserAvatar
@@ -3284,7 +3314,7 @@ export function DeveloperPortal({
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-3">
-                                <span className="inline-flex items-center gap-1 min-w-0 text-xs font-semibold text-[#1E1B4B]">
+                                <span className="inline-flex items-center gap-1 min-w-0 text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                                   <span className="truncate">@{entry.user.username || 'unnamed'}</span>
                                   {isAdminUser(entry.user) && (
                                     <AdminVerifiedBadge
@@ -3296,23 +3326,23 @@ export function DeveloperPortal({
                                       }
                                     />
                                   )}
-                                  <span className="ml-1.5 font-mono font-normal text-slate-500 hidden sm:inline truncate">
+                                  <span className="ml-1.5 font-mono font-normal text-slate-500 ecube:text-[#4A4A58] hidden sm:inline truncate">
                                     {entry.user.email}
                                   </span>
                                 </span>
-                                <span className="text-xs font-mono tabular-nums font-bold text-[#5423B8] shrink-0">
+                                <span className="text-xs font-mono tabular-nums font-bold text-[#5423B8] ecube:text-[#0C0C14] shrink-0">
                                   {entry.storageLabel}
                                 </span>
                               </div>
-                              <div className="mt-2 h-1.5 w-full rounded-full bg-[#EDE7FD] overflow-hidden">
+                              <div className="mt-2 h-1.5 w-full rounded-full bg-[#EDE7FD] ecube:bg-[#E4E4EE] overflow-hidden">
                                 <div
-                                  className="h-full bg-[#5423B8]"
+                                  className="h-full bg-[#5423B8] ecube:bg-[#0C0C14]"
                                   style={{ width: `${entry.totalBytes > 0 ? Math.max(2, pct) : 0}%` }}
                                 />
                               </div>
                             </div>
                           </div>
-                          <ArrowUpRight className="w-4 h-4 text-[#5423B8]/60 shrink-0" aria-hidden="true" />
+                          <ArrowUpRight className="w-4 h-4 text-[#5423B8]/60 ecube:text-[#4A4A58] shrink-0" aria-hidden="true" />
                         </button>
                       );
                     })}
@@ -3325,10 +3355,10 @@ export function DeveloperPortal({
             <section data-testid="admin-activity-feed" className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-bold text-[#1E1B4B] tracking-tight">
+                  <h1 className="text-xl font-bold text-[#1E1B4B] ecube:text-[#0C0C14] tracking-tight">
                     {t.adminActivityTitle}
                   </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                     {t.adminActivitySubtitle}
                   </p>
                 </div>
@@ -3336,7 +3366,7 @@ export function DeveloperPortal({
                 <div
                   role="tablist"
                   aria-label={t.adminActivityTitle}
-                  className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] self-start sm:self-auto"
+                  className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white self-start sm:self-auto"
                 >
                   {(
                     [
@@ -3355,8 +3385,8 @@ export function DeveloperPortal({
                       onClick={() => setActivityFilter(tab.id)}
                       className={`px-3.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                         activityFilter === tab.id
-                          ? 'bg-[#5423B8] text-white shadow-xs'
-                          : 'text-[#312E81]/75 hover:text-[#1E1B4B]'
+                          ? 'bg-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] shadow-xs'
+                          : 'text-[#312E81]/75 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
                       }`}
                     >
                       {tab.label}
@@ -3365,16 +3395,16 @@ export function DeveloperPortal({
                 </div>
               </div>
 
-              <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] overflow-hidden">
+              <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_20px_rgba(12,12,20,0.06)] overflow-hidden">
                 {filteredActivity.length === 0 ? (
                   <div className="p-10 text-center space-y-2">
-                    <Activity className="w-7 h-7 text-[#5423B8]/50 mx-auto" />
-                    <p className="text-xs text-slate-500">
+                    <Activity className="w-7 h-7 text-[#5423B8]/50 ecube:text-[#4A4A58] mx-auto" />
+                    <p className="text-xs text-slate-500 ecube:text-[#4A4A58]">
                       {t.adminActivityEmpty}
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#F0E9FE]">
+                  <div className="divide-y divide-[#F0E9FE] ecube:divide-[#E2E2EC]">
                     {filteredActivity.map((event) => {
                       const meta = activityMeta(event.kind);
                       const EventIcon = meta.icon;
@@ -3385,10 +3415,10 @@ export function DeveloperPortal({
                       return (
                         <div
                           key={event.id}
-                          className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8FF] transition-colors"
+                          className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF8FF] ecube:hover:bg-[#F7F7FA] transition-colors"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9 rounded-xl bg-[#F5F1FF] border border-[#E6DDFC] flex items-center justify-center shrink-0">
+                            <div className="w-9 h-9 rounded-xl bg-[#F5F1FF] border border-[#E6DDFC] ecube:bg-[#F7F7FA] ecube:border-[#DCDCE6] flex items-center justify-center shrink-0">
                               <EventIcon className={`w-4 h-4 ${meta.tone}`} aria-hidden="true" />
                             </div>
                             <div className="min-w-0">
@@ -3396,7 +3426,7 @@ export function DeveloperPortal({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenUserDrawer(event.actorUid)}
-                                  className="inline-flex items-center gap-1 font-semibold text-[#1E1B4B] hover:text-[#5423B8] cursor-pointer"
+                                  className="inline-flex items-center gap-1 font-semibold text-[#1E1B4B] hover:text-[#5423B8] ecube:text-[#0C0C14] ecube:hover:text-[#0C0C14] cursor-pointer"
                                 >
                                   <span>@{event.actorUsername}</span>
                                   {actorVerified && (
@@ -3410,15 +3440,15 @@ export function DeveloperPortal({
                                     />
                                   )}
                                 </button>
-                                <span aria-hidden="true" className="text-slate-400">·</span>
+                                <span aria-hidden="true" className="text-slate-400 ecube:text-[#4A4A58]">·</span>
                                 <span className={`font-semibold ${meta.tone}`}>{meta.label}</span>
                                 {event.file && (
                                   <>
-                                    <span aria-hidden="true" className="text-slate-400">·</span>
+                                    <span aria-hidden="true" className="text-slate-400 ecube:text-[#4A4A58]">·</span>
                                     <button
                                       type="button"
                                       onClick={() => onPreviewFile(event.file!)}
-                                      className="font-mono text-[#5423B8] hover:underline truncate max-w-[220px] sm:max-w-[320px] cursor-pointer"
+                                      className="font-mono text-[#5423B8] ecube:text-[#0C0C14] hover:underline truncate max-w-[220px] sm:max-w-[320px] cursor-pointer"
                                     >
                                       {event.file.name}
                                     </button>
@@ -3426,14 +3456,14 @@ export function DeveloperPortal({
                                 )}
                                 {event.folderName && (
                                   <>
-                                    <span aria-hidden="true" className="text-slate-400">·</span>
-                                    <span className="font-mono text-slate-700 truncate max-w-[200px]">
+                                    <span aria-hidden="true" className="text-slate-400 ecube:text-[#4A4A58]">·</span>
+                                    <span className="font-mono text-slate-700 ecube:text-[#4A4A58] truncate max-w-[200px]">
                                       {event.folderName}
                                     </span>
                                   </>
                                 )}
                               </div>
-                              <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                              <p className="text-[11px] font-mono tabular-nums text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                                 {event.actorEmail}
                                 {typeof event.sizeBytes === 'number' && event.sizeBytes > 0
                                   ? ` · ${formatFileSize(event.sizeBytes)}`
@@ -3447,7 +3477,7 @@ export function DeveloperPortal({
                           <button
                             type="button"
                             onClick={() => handleOpenUserDrawer(event.actorUid)}
-                            className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-xs font-semibold text-[#5423B8] cursor-pointer whitespace-nowrap shrink-0"
+                            className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-xs font-semibold text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] cursor-pointer whitespace-nowrap shrink-0"
                           >
                             <span>{t.adminInspectBtn}</span>
                           </button>
@@ -3463,10 +3493,10 @@ export function DeveloperPortal({
             <section data-testid="admin-all-files-audit" className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-bold text-[#1E1B4B] tracking-tight">
+                  <h1 className="text-xl font-bold text-[#1E1B4B] ecube:text-[#0C0C14] tracking-tight">
                     {t.adminAuditTitle}
                   </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                     {t.adminAuditSubtitle}
                   </p>
                 </div>
@@ -3483,9 +3513,9 @@ export function DeveloperPortal({
                         isTrashPurge: true,
                       });
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-700 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 self-start sm:self-auto"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:text-[#0C0C14] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 self-start sm:self-auto"
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Trash2 className="w-3.5 h-3.5 ecube:text-red-600" aria-hidden="true" />
                     <span>
                       {t.adminCleanTrashBtn}
                       {trashSummary.count > 0
@@ -3501,12 +3531,12 @@ export function DeveloperPortal({
                 auditedFiles.length > 0 && (
                   <div
                     data-testid="audit-bulk-action-bar"
-                    className="rounded-2xl border border-[#DFD5FA] bg-[#F5F1FF] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+                    className="rounded-2xl border border-[#DFD5FA] bg-[#F5F1FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_18px_rgba(12,12,20,0.06)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <span
                         data-testid="audit-bulk-selected-count"
-                        className="text-xs font-bold text-[#1E1B4B] font-mono tabular-nums"
+                        className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14] font-mono tabular-nums"
                       >
                         {formatSelectedCount(lang, selectedAuditedFiles.length)} ·{' '}
                         {formatFileSize(
@@ -3517,7 +3547,7 @@ export function DeveloperPortal({
                         type="button"
                         data-testid="audit-bulk-select-all-btn"
                         onClick={toggleAllAuditedFiles}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#EFEAFF] text-[#5423B8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#EFEAFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>{allAuditedFilesSelected ? t.deselectAll : t.selectAll}</span>
@@ -3529,7 +3559,7 @@ export function DeveloperPortal({
                         data-testid="audit-bulk-download-btn"
                         disabled={selectedAuditedFiles.length === 0 || auditDownloadBusy}
                         onClick={() => void handleAuditBulkDownload()}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t.download}</span>
@@ -3543,9 +3573,9 @@ export function DeveloperPortal({
                             setRestoreActionError(null);
                             setRestoreConfirmTarget(selectedRestorableFiles);
                           }}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:border ecube:border-emerald-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 cursor-pointer whitespace-nowrap"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <RotateCcw className="w-3.5 h-3.5 ecube:text-emerald-700" aria-hidden="true" />
                           <span>
                             {t.adminRestoreSelectedBtn} ({selectedRestorableFiles.length})
                           </span>
@@ -3563,9 +3593,9 @@ export function DeveloperPortal({
                               isTrashPurge: false,
                             });
                           }}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border ecube:border-red-600/35 ecube:text-[#0C0C14] text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                         >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Trash2 className="w-3.5 h-3.5 ecube:text-red-600" aria-hidden="true" />
                           <span>{t.adminDeleteSelectedBtn}</span>
                         </button>
                       )}
@@ -3573,7 +3603,7 @@ export function DeveloperPortal({
                         type="button"
                         data-testid="audit-bulk-cancel-btn"
                         onClick={clearAuditFileSelection}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-xs font-semibold text-slate-600 cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-xs font-semibold text-slate-600 ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#F7F7FA] ecube:text-[#0C0C14] cursor-pointer whitespace-nowrap"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t.cancelSelection}</span>
@@ -3582,12 +3612,12 @@ export function DeveloperPortal({
                   </div>
                 )}
 
-              <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] overflow-hidden">
-                <div className="p-4 sm:px-5 border-b border-[#EAE1FF] flex flex-col gap-3">
+              <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_20px_rgba(12,12,20,0.06)] overflow-hidden">
+                <div className="p-4 sm:px-5 border-b border-[#EAE1FF] ecube:border-[#E2E2EC] flex flex-col gap-3">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div className="relative flex-1 sm:max-w-xs">
                       <Search
-                        className="w-3.5 h-3.5 text-[#5423B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                         aria-hidden="true"
                       />
                       <input
@@ -3596,7 +3626,7 @@ export function DeveloperPortal({
                         onChange={(e) => setAuditSearch(e.target.value)}
                         placeholder={t.adminAuditSearchPlaceholder}
                         aria-label="Search all platform files"
-                        className="w-full pl-9 pr-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] focus:bg-white text-xs text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:border-[#5423B8] focus:ring-2 focus:ring-[#5423B8]/15"
+                        className="w-full pl-9 pr-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] focus:bg-white text-xs text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:border-[#5423B8] focus:ring-2 focus:ring-[#5423B8]/15 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:focus:bg-white ecube:text-[#0C0C14] ecube:placeholder:text-[#4A4A58] ecube:focus:border-[#0C0C14] ecube:focus:ring-[#0C0C14]/15"
                       />
                     </div>
 
@@ -3615,8 +3645,8 @@ export function DeveloperPortal({
                           }}
                           className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                             auditSelectionMode
-                              ? 'bg-[#5423B8] border-[#5423B8] text-white shadow-xs'
-                              : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8]'
+                              ? 'bg-[#5423B8] border-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border-[#0C0C14] ecube:text-[#0C0C14] shadow-xs'
+                              : 'bg-white hover:bg-[#F5F1FF] border-[#DFD5FA] text-[#5423B8] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:border-[#DCDCE6] ecube:text-[#0C0C14]'
                           }`}
                         >
                           <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -3628,7 +3658,7 @@ export function DeveloperPortal({
                         aria-label="Filter files by scope or type"
                         value={auditScope}
                         onChange={(e) => setAuditScope(e.target.value as AuditScopeFilter)}
-                        className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#5423B8] cursor-pointer"
+                        className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#0C0C14] ecube:focus:border-[#0C0C14] cursor-pointer"
                       >
                         <option value="all">{t.adminScopeAll}</option>
                         <option value="drive">{t.adminScopeDrive}</option>
@@ -3648,7 +3678,7 @@ export function DeveloperPortal({
                     <div
                       role="tablist"
                       aria-label={t.adminScopeTrash}
-                      className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] self-start"
+                      className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] self-start"
                     >
                       <button
                         type="button"
@@ -3658,8 +3688,8 @@ export function DeveloperPortal({
                         onClick={() => setTrashSubFilter('all')}
                         className={`px-3.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap font-mono tabular-nums ${
                           trashSubFilter === 'all'
-                            ? 'bg-[#5423B8] text-white shadow-xs'
-                            : 'text-[#312E81]/75 hover:text-[#1E1B4B]'
+                            ? 'bg-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] shadow-xs'
+                            : 'text-[#312E81]/75 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
                         }`}
                       >
                         {t.adminTrashSubAll} ({trashSummary.count})
@@ -3672,8 +3702,8 @@ export function DeveloperPortal({
                         onClick={() => setTrashSubFilter('purged')}
                         className={`px-3.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap font-mono tabular-nums ${
                           trashSubFilter === 'purged'
-                            ? 'bg-red-600 text-white shadow-xs'
-                            : 'text-[#312E81]/75 hover:text-[#1E1B4B]'
+                            ? 'bg-red-600 text-white ecube:bg-red-50 ecube:border ecube:border-red-600/35 ecube:text-[#0C0C14] shadow-xs'
+                            : 'text-[#312E81]/75 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
                         }`}
                       >
                         {t.adminTrashSubUserPurged} ({trashSummary.userPurgedCount})
@@ -3684,8 +3714,8 @@ export function DeveloperPortal({
 
                 {auditedFiles.length === 0 ? (
                   <div className="p-10 text-center space-y-3">
-                    <Files className="w-8 h-8 text-[#5423B8]/40 mx-auto" />
-                    <p className="text-sm font-semibold text-[#1E1B4B]">
+                    <Files className="w-8 h-8 text-[#5423B8]/40 ecube:text-[#4A4A58] mx-auto" />
+                    <p className="text-sm font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                       {files.length === 0 ? t.adminNoFilesAudit : t.adminNoFilesMatchAudit}
                     </p>
                     {(auditSearch || auditScope !== 'all') && (
@@ -3695,7 +3725,7 @@ export function DeveloperPortal({
                           setAuditSearch('');
                           setAuditScope('all');
                         }}
-                        className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-xs font-semibold text-[#5423B8] cursor-pointer"
+                        className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-xs font-semibold text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] cursor-pointer"
                       >
                         {t.adminResetFilters}
                       </button>
@@ -3705,14 +3735,14 @@ export function DeveloperPortal({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-[#EAE1FF] bg-[#FAF8FF] text-[11px] font-bold uppercase tracking-wider text-[#5423B8]/75">
+                        <tr className="border-b border-[#EAE1FF] bg-[#FAF8FF] text-[11px] font-bold uppercase tracking-wider text-[#5423B8]/75 ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA] ecube:text-[#4A4A58]">
                           <th className="py-3 pl-4 pr-2 w-10">
                             <input
                               type="checkbox"
                               checked={allAuditedFilesSelected}
                               onChange={toggleAllAuditedFiles}
                               aria-label={t.adminSelectAll}
-                              className="w-4 h-4 rounded accent-[#5423B8] cursor-pointer"
+                              className="w-4 h-4 rounded accent-[#5423B8] ecube:accent-[#0C0C14] cursor-pointer"
                             />
                           </th>
                           <th className="py-3 px-4">{t.adminColFile}</th>
@@ -3723,7 +3753,7 @@ export function DeveloperPortal({
                           <th className="py-3 px-4 text-right">{t.adminColActions}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#F0E9FE] text-xs">
+                      <tbody className="divide-y divide-[#F0E9FE] ecube:divide-[#E2E2EC] text-xs">
                         {auditedFiles.map((file) => {
                           const owner = usersById.get(file.ownerId);
                           const downloadUrl = getFileDownloadUrl(file);
@@ -3737,9 +3767,9 @@ export function DeveloperPortal({
                                   toggleFileRowSelection(file.id);
                                 }
                               }}
-                              className={`hover:bg-[#FAF8FF] transition-colors ${
+                              className={`hover:bg-[#FAF8FF] ecube:hover:bg-[#F7F7FA] transition-colors ${
                                 auditSelectionMode ? 'cursor-pointer' : ''
-                              } ${isChecked ? 'bg-[#F5F1FF]' : ''}`}
+                              } ${isChecked ? 'bg-[#F5F1FF] ecube:bg-[#EAEAF2]' : ''}`}
                             >
                               <td
                                 className="py-3 pl-4 pr-2"
@@ -3750,9 +3780,9 @@ export function DeveloperPortal({
                                   checked={isChecked}
                                   onChange={() => toggleFileRowSelection(file.id)}
                                   aria-label={file.name}
-                                  className={`w-4 h-4 rounded accent-[#5423B8] cursor-pointer ${
+                                  className={`w-4 h-4 rounded accent-[#5423B8] ecube:accent-[#0C0C14] cursor-pointer ${
                                     auditSelectionMode && !isChecked
-                                      ? 'ring-2 ring-[#5423B8]/30'
+                                      ? 'ring-2 ring-[#5423B8]/30 ecube:ring-[#0C0C14]/35'
                                       : ''
                                   }`}
                                 />
@@ -3772,10 +3802,10 @@ export function DeveloperPortal({
                                 >
                                   <FileThumbnailBox file={file} />
                                   <div className="min-w-0">
-                                    <p className="font-semibold text-[#1E1B4B] truncate max-w-[200px] sm:max-w-[280px]">
+                                    <p className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] truncate max-w-[200px] sm:max-w-[280px]">
                                       {file.name}
                                     </p>
-                                    <p className="text-[11px] font-mono text-slate-500 truncate max-w-[200px]">
+                                    <p className="text-[11px] font-mono text-slate-500 ecube:text-[#4A4A58] truncate max-w-[200px]">
                                       {file.category} · {file.mimeType || 'binary'}
                                     </p>
                                   </div>
@@ -3790,7 +3820,7 @@ export function DeveloperPortal({
                                     type="button"
                                     data-testid={`audit-owner-link-${file.id}`}
                                     onClick={() => handleOpenUserDrawer(owner.uid)}
-                                    className="inline-flex items-center gap-2.5 text-left hover:text-[#5423B8] transition-colors cursor-pointer max-w-[220px]"
+                                    className="inline-flex items-center gap-2.5 text-left hover:text-[#5423B8] ecube:hover:text-[#0C0C14] transition-colors cursor-pointer max-w-[220px]"
                                   >
                                     <UserAvatar
                                       photoURL={owner.photoURL}
@@ -3799,7 +3829,7 @@ export function DeveloperPortal({
                                       size="xs"
                                     />
                                     <div className="min-w-0">
-                                      <span className="inline-flex items-center gap-1 min-w-0 max-w-full font-semibold text-[#5423B8]">
+                                      <span className="inline-flex items-center gap-1 min-w-0 max-w-full font-semibold text-[#5423B8] ecube:text-[#0C0C14]">
                                         <span className="truncate">@{owner.username || 'unnamed'}</span>
                                         {isAdminUser(owner) && (
                                           <AdminVerifiedBadge
@@ -3812,38 +3842,38 @@ export function DeveloperPortal({
                                           />
                                         )}
                                       </span>
-                                      <span className="text-[11px] font-mono text-slate-500 block truncate max-w-[170px]">
+                                      <span className="text-[11px] font-mono text-slate-500 ecube:text-[#4A4A58] block truncate max-w-[170px]">
                                         {owner.email}
                                       </span>
                                     </div>
                                   </button>
                                 ) : (
-                                  <span className="font-mono text-slate-500">{file.ownerId}</span>
+                                  <span className="font-mono text-slate-500 ecube:text-[#4A4A58]">{file.ownerId}</span>
                                 )}
                               </td>
-                              <td className="py-3 px-4 font-mono text-slate-700 whitespace-nowrap">
+                              <td className="py-3 px-4 font-mono text-slate-700 ecube:text-[#0C0C14] whitespace-nowrap">
                                 {isUserPurgedFile(file) ? (
                                   <div className="inline-flex flex-col items-start gap-1">
                                     <span
                                       data-testid={`audit-user-purged-${file.id}`}
-                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-700 text-[11px] font-semibold"
+                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:text-[#0C0C14] text-[11px] font-semibold"
                                     >
-                                      <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                      <ShieldAlert className="w-3 h-3 shrink-0 ecube:text-red-600" aria-hidden="true" />
                                       <span>{t.adminUserPurgedBadge}</span>
                                     </span>
                                   </div>
                                 ) : isAdminTrashFile(file) ? (
-                                  <span className="text-red-600 font-semibold">{t.adminTrashLabel}</span>
+                                  <span className="text-red-600 ecube:text-red-600 font-semibold">{t.adminTrashLabel}</span>
                                 ) : file.isLocked ? (
-                                  <span className="text-amber-600 font-semibold">{t.adminLockerLabel}</span>
+                                  <span className="text-amber-600 ecube:text-amber-700 font-semibold">{t.adminLockerLabel}</span>
                                 ) : (
-                                  <span className="text-[#5423B8] font-semibold">{t.adminDriveLabel}</span>
+                                  <span className="text-[#5423B8] ecube:text-[#0C0C14] font-semibold">{t.adminDriveLabel}</span>
                                 )}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#5423B8] whitespace-nowrap">
+                              <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#5423B8] ecube:text-[#0C0C14] whitespace-nowrap">
                                 {formatFileSize(file.sizeBytes)}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                              <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 ecube:text-[#4A4A58] whitespace-nowrap">
                                 {formatShortDate(file.updatedAtMs)}
                               </td>
                               <td
@@ -3855,7 +3885,7 @@ export function DeveloperPortal({
                                     type="button"
                                     onClick={() => onPreviewFile(file)}
                                     aria-label={`${t.preview} ${file.name}`}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] font-semibold cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] font-semibold cursor-pointer"
                                   >
                                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                                     <span className="hidden xl:inline">{t.preview}</span>
@@ -3864,7 +3894,7 @@ export function DeveloperPortal({
                                     href={downloadUrl}
                                     download={file.name}
                                     aria-label={`${t.download} ${file.name}`}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] font-semibold"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] font-semibold"
                                   >
                                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                                     <span className="hidden xl:inline">{t.download}</span>
@@ -3878,9 +3908,9 @@ export function DeveloperPortal({
                                         setRestoreConfirmTarget([file]);
                                       }}
                                       aria-label={`${t.adminRestoreToUserBtn} ${file.name}`}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold cursor-pointer"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 ecube:border-emerald-600/35 ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:text-[#0C0C14] font-semibold cursor-pointer"
                                     >
-                                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                                      <RotateCcw className="w-3.5 h-3.5 ecube:text-emerald-700" aria-hidden="true" />
                                       <span className="hidden xl:inline">{t.adminRestoreToUserBtn}</span>
                                     </button>
                                   )}
@@ -3896,7 +3926,7 @@ export function DeveloperPortal({
                                         });
                                       }}
                                       aria-label={`${t.deleteForever} ${file.name}`}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-semibold cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:text-red-600 font-semibold cursor-pointer"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                     </button>
@@ -3917,10 +3947,10 @@ export function DeveloperPortal({
             <section className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-bold text-[#1E1B4B] tracking-tight">
+                  <h1 className="text-xl font-bold text-[#1E1B4B] ecube:text-[#0C0C14] tracking-tight">
                     {t.adminUsersTitle}
                   </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                     {t.adminUsersSubtitle}
                   </p>
                 </div>
@@ -3930,12 +3960,12 @@ export function DeveloperPortal({
                   data-testid="admin-export-csv"
                   disabled={filteredDirectory.length === 0}
                   onClick={() => handleExportCsv(filteredDirectory)}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-xs font-semibold text-[#5423B8] shadow-2xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 self-start sm:self-auto"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#F5F1FF] text-xs font-semibold text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] shadow-2xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 self-start sm:self-auto"
                 >
                   {csvExported ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                      <span className="text-emerald-700">{t.adminExportedCsv}</span>
+                      <Check className="w-3.5 h-3.5 text-emerald-600 ecube:text-emerald-700" aria-hidden="true" />
+                      <span className="text-emerald-700 ecube:text-[#0C0C14]">{t.adminExportedCsv}</span>
                     </>
                   ) : (
                     <>
@@ -3950,9 +3980,9 @@ export function DeveloperPortal({
               {selectedUserIds.size > 0 && (
                 <div
                   data-testid="admin-bulk-bar"
-                  className="rounded-2xl border border-[#DFD5FA] bg-[#F5F1FF] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+                  className="rounded-2xl border border-[#DFD5FA] bg-[#F5F1FF] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_18px_rgba(12,12,20,0.06)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
                 >
-                  <span className="text-xs font-semibold text-[#1E1B4B] font-mono tabular-nums">
+                  <span className="text-xs font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] font-mono tabular-nums">
                     {selectedUserIds.size} {lang === 'bn' ? 'টি অ্যাকাউন্ট বাছাই করা' : 'selected'}
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
@@ -3963,7 +3993,7 @@ export function DeveloperPortal({
                         setBanActionError(null);
                         setBanConfirmTarget({ users: bulkBanTargets, nextBanned: true });
                       }}
-                      className="px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                      className="px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white ecube:bg-red-50 ecube:hover:bg-red-100 ecube:border ecube:border-red-600/35 ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                     >
                       {t.adminBulkBan} ({bulkBanTargets.length})
                     </button>
@@ -3974,7 +4004,7 @@ export function DeveloperPortal({
                         setBanActionError(null);
                         setBanConfirmTarget({ users: bulkUnbanTargets, nextBanned: false });
                       }}
-                      className="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                      className="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:border ecube:border-emerald-600/35 ecube:text-[#0C0C14] text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                     >
                       {t.adminBulkUnban} ({bulkUnbanTargets.length})
                     </button>
@@ -3985,14 +4015,14 @@ export function DeveloperPortal({
                           userSummaries.filter((s) => selectedUserIds.has(s.user.uid))
                         )
                       }
-                      className="px-3.5 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-xs font-semibold text-[#5423B8] cursor-pointer whitespace-nowrap"
+                      className="px-3.5 py-1.5 rounded-full border border-[#DFD5FA] bg-white hover:bg-[#FAF8FF] text-xs font-semibold text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] cursor-pointer whitespace-nowrap"
                     >
                       {t.adminBulkExport}
                     </button>
                     <button
                       type="button"
                       onClick={() => setSelectedUserIds(new Set())}
-                      className="px-3 py-1.5 rounded-full text-xs font-semibold text-slate-600 hover:text-[#1E1B4B] cursor-pointer whitespace-nowrap"
+                      className="px-3 py-1.5 rounded-full text-xs font-semibold text-slate-600 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] cursor-pointer whitespace-nowrap"
                     >
                       {t.adminClearSelection}
                     </button>
@@ -4000,12 +4030,12 @@ export function DeveloperPortal({
                 </div>
               )}
 
-              <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] overflow-hidden">
+              <div className="border border-[#EAE1FF] rounded-2xl bg-white shadow-[0_6px_24px_rgba(84,35,184,0.05)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_6px_20px_rgba(12,12,20,0.06)] overflow-hidden">
                 {/* Directory Toolbar */}
-                <div className="p-4 sm:px-5 border-b border-[#EAE1FF] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div className="p-4 sm:px-5 border-b border-[#EAE1FF] ecube:border-[#E2E2EC] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                   <div className="relative w-full lg:w-80">
                     <Search
-                      className="w-3.5 h-3.5 text-[#5423B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                       aria-hidden="true"
                     />
                     <input
@@ -4014,7 +4044,7 @@ export function DeveloperPortal({
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder={t.adminSearchUsersPlaceholder}
                       aria-label="Search registered users"
-                      className="w-full pl-9 pr-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] focus:bg-white text-xs text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:border-[#5423B8] focus:ring-2 focus:ring-[#5423B8]/15"
+                      className="w-full pl-9 pr-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] focus:bg-white text-xs text-[#1E1B4B] placeholder:text-slate-400 focus:outline-none focus:border-[#5423B8] focus:ring-2 focus:ring-[#5423B8]/15 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:focus:bg-white ecube:text-[#0C0C14] ecube:placeholder:text-[#4A4A58] ecube:focus:border-[#0C0C14] ecube:focus:ring-[#0C0C14]/15"
                     />
                   </div>
 
@@ -4022,7 +4052,7 @@ export function DeveloperPortal({
                     <div
                       role="tablist"
                       aria-label="Filter users by account status"
-                      className="inline-flex items-center gap-1 p-1 rounded-full border border-[#DFD5FA] bg-[#FAF8FF]"
+                      className="inline-flex items-center gap-1 p-1 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA]"
                     >
                       {(
                         [
@@ -4040,8 +4070,8 @@ export function DeveloperPortal({
                           onClick={() => setStatusFilter(tab.id)}
                           className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                             statusFilter === tab.id
-                              ? 'bg-[#5423B8] text-white shadow-xs'
-                              : 'text-[#312E81]/75 hover:text-[#1E1B4B]'
+                              ? 'bg-[#5423B8] text-white ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] shadow-xs'
+                              : 'text-[#312E81]/75 hover:text-[#1E1B4B] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
                           }`}
                         >
                           {tab.label}
@@ -4053,7 +4083,7 @@ export function DeveloperPortal({
                       aria-label="Sort users"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as AdminUserSort)}
-                      className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#5423B8] cursor-pointer"
+                      className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#0C0C14] ecube:focus:border-[#0C0C14] cursor-pointer"
                     >
                       <option value="storage_desc">{t.adminSortMostStorage}</option>
                       <option value="newest">{t.adminSortNewestAccount}</option>
@@ -4067,17 +4097,17 @@ export function DeveloperPortal({
                     {Array.from({ length: 4 }).map((_, idx) => (
                       <div
                         key={idx}
-                        className="h-12 rounded-2xl bg-[#FAF8FF] border border-[#EAE1FF] animate-pulse"
+                        className="h-12 rounded-2xl bg-[#FAF8FF] border border-[#EAE1FF] ecube:bg-[#F7F7FA] ecube:border-[#DCDCE6] animate-pulse"
                       />
                     ))}
                   </div>
                 ) : filteredDirectory.length === 0 ? (
                   <div className="p-10 text-center space-y-3">
-                    <Users className="w-8 h-8 text-[#5423B8]/40 mx-auto" />
-                    <p className="text-sm font-semibold text-[#1E1B4B]">
+                    <Users className="w-8 h-8 text-[#5423B8]/40 ecube:text-[#4A4A58] mx-auto" />
+                    <p className="text-sm font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                       {users.length === 0 ? t.adminNoUsersTitle : t.adminNoUsersFilteredTitle}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 ecube:text-[#4A4A58]">
                       {users.length === 0 ? t.adminNoUsersDesc : t.adminNoUsersFilteredDesc}
                     </p>
                     {(searchQuery || statusFilter !== 'all') && (
@@ -4087,7 +4117,7 @@ export function DeveloperPortal({
                           setSearchQuery('');
                           setStatusFilter('all');
                         }}
-                        className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-xs font-semibold text-[#5423B8] cursor-pointer"
+                        className="px-4 py-2 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-xs font-semibold text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] cursor-pointer"
                       >
                         {t.adminResetFilters}
                       </button>
@@ -4099,14 +4129,14 @@ export function DeveloperPortal({
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="border-b border-[#EAE1FF] bg-[#FAF8FF] text-[11px] font-bold uppercase tracking-wider text-[#5423B8]/75">
+                          <tr className="border-b border-[#EAE1FF] bg-[#FAF8FF] text-[11px] font-bold uppercase tracking-wider text-[#5423B8]/75 ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA] ecube:text-[#4A4A58]">
                             <th className="py-3 pl-4 pr-2 w-10">
                               <input
                                 type="checkbox"
                                 checked={allVisibleUsersSelected}
                                 onChange={toggleAllVisibleUsers}
                                 aria-label={t.adminSelectAll}
-                                className="w-4 h-4 rounded accent-[#5423B8] cursor-pointer"
+                                className="w-4 h-4 rounded accent-[#5423B8] ecube:accent-[#0C0C14] cursor-pointer"
                               />
                             </th>
                             <th className="py-3 px-4">{t.adminColAccount}</th>
@@ -4117,7 +4147,7 @@ export function DeveloperPortal({
                             <th className="py-3 px-4 text-right">{t.adminColActions}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#F0E9FE] text-xs">
+                        <tbody className="divide-y divide-[#F0E9FE] ecube:divide-[#E2E2EC] text-xs">
                           {filteredDirectory.map((entry) => {
                             const isSelfAdmin = isDeveloperAdminEmail(entry.user.email);
                             const isVerifiedAdmin = isAdminUser(entry.user);
@@ -4136,8 +4166,8 @@ export function DeveloperPortal({
                                 key={entry.user.uid}
                                 data-testid={`admin-user-row-${entry.user.uid}`}
                                 onClick={() => handleOpenUserDrawer(entry.user.uid)}
-                                className={`hover:bg-[#FAF8FF] transition-colors cursor-pointer ${
-                                  isChecked ? 'bg-[#F5F1FF]' : ''
+                                className={`hover:bg-[#FAF8FF] ecube:hover:bg-[#F7F7FA] transition-colors cursor-pointer ${
+                                  isChecked ? 'bg-[#F5F1FF] ecube:bg-[#EAEAF2]' : ''
                                 }`}
                               >
                                 <td
@@ -4149,7 +4179,7 @@ export function DeveloperPortal({
                                     checked={isChecked}
                                     onChange={() => toggleUserRowSelection(entry.user.uid)}
                                     aria-label={entry.user.username || entry.user.email}
-                                    className="w-4 h-4 rounded accent-[#5423B8] cursor-pointer"
+                                    className="w-4 h-4 rounded accent-[#5423B8] ecube:accent-[#0C0C14] cursor-pointer"
                                   />
                                 </td>
                                 <td className="py-3.5 px-4">
@@ -4162,7 +4192,7 @@ export function DeveloperPortal({
                                     />
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-1.5 min-w-0">
-                                        <span className="font-semibold text-[#1E1B4B] truncate max-w-[160px]">
+                                        <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] truncate max-w-[160px]">
                                           {entry.user.username || 'Unnamed User'}
                                         </span>
                                         {isVerifiedAdmin && (
@@ -4173,7 +4203,7 @@ export function DeveloperPortal({
                                           />
                                         )}
                                         {isVerifiedAdmin && (
-                                          <span className="text-[11px] font-semibold text-sky-600 whitespace-nowrap shrink-0">
+                                          <span className="text-[11px] font-semibold text-sky-600 ecube:text-sky-700 whitespace-nowrap shrink-0">
                                             · {isSelfAdmin ? t.superAdminRoleLabel : t.subAdminRoleLabel}
                                           </span>
                                         )}
@@ -4186,11 +4216,11 @@ export function DeveloperPortal({
                                           void handleCopyText(entry.user.uid, entry.user.uid);
                                         }}
                                         title={t.copy}
-                                        className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 hover:text-[#5423B8] cursor-pointer"
+                                        className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 hover:text-[#5423B8] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] cursor-pointer"
                                       >
                                         <span className="truncate max-w-[130px]">{entry.user.uid}</span>
                                         {copiedUid === entry.user.uid ? (
-                                          <span className="text-emerald-600 font-sans font-medium">
+                                          <span className="text-emerald-600 ecube:text-emerald-700 font-sans font-medium">
                                             {t.copied}
                                           </span>
                                         ) : (
@@ -4201,31 +4231,31 @@ export function DeveloperPortal({
                                   </div>
                                 </td>
                                 <td className="py-3.5 px-4">
-                                  <div className="font-mono text-[#1E1B4B] truncate max-w-[230px]">
+                                  <div className="font-mono text-[#1E1B4B] ecube:text-[#0C0C14] truncate max-w-[230px]">
                                     {entry.user.email}
                                   </div>
-                                  <div className="text-[11px] font-mono tabular-nums text-slate-500">
+                                  <div className="text-[11px] font-mono tabular-nums text-slate-500 ecube:text-[#4A4A58]">
                                     {entry.user.phone || '—'}
                                   </div>
                                 </td>
                                 <td className="py-3.5 px-4 text-right">
-                                  <div className="font-mono tabular-nums text-[#1E1B4B] font-medium">
+                                  <div className="font-mono tabular-nums text-[#1E1B4B] ecube:text-[#0C0C14] font-medium">
                                     {entry.totalFiles} / {entry.totalFolders}
                                   </div>
                                   {entry.lockedFiles + entry.lockedFolders > 0 && (
-                                    <div className="text-[11px] font-mono tabular-nums text-amber-600">
+                                    <div className="text-[11px] font-mono tabular-nums text-amber-600 ecube:text-amber-700">
                                       {entry.lockedFiles + entry.lockedFolders} {t.adminLockedShort}
                                     </div>
                                   )}
                                 </td>
                                 <td className="py-3.5 px-4 text-right">
                                   <div className="inline-flex flex-col items-end gap-1.5 min-w-[110px]">
-                                    <span className="font-mono tabular-nums font-bold text-[#5423B8]">
+                                    <span className="font-mono tabular-nums font-bold text-[#5423B8] ecube:text-[#0C0C14]">
                                       {entry.storageLabel}
                                     </span>
-                                    <div className="w-24 h-1.5 rounded-full bg-[#EDE7FD] overflow-hidden">
+                                    <div className="w-24 h-1.5 rounded-full bg-[#EDE7FD] ecube:bg-[#E4E4EE] overflow-hidden">
                                       <div
-                                        className="h-full bg-[#5423B8]"
+                                        className="h-full bg-[#5423B8] ecube:bg-[#0C0C14]"
                                         style={{
                                           width: `${entry.totalBytes > 0 ? Math.max(6, relativePct) : 0}%`,
                                         }}
@@ -4235,12 +4265,12 @@ export function DeveloperPortal({
                                 </td>
                                 <td className="py-3.5 px-4">
                                   {isBanned ? (
-                                    <span className="inline-flex items-center gap-1.5 font-semibold text-red-600">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-red-600 ecube:text-red-600">
                                       <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                                       <span>{t.adminFilterBanned}</span>
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 ecube:text-emerald-700">
                                       <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                                       <span>{t.adminFilterActive}</span>
                                     </span>
@@ -4255,7 +4285,7 @@ export function DeveloperPortal({
                                       type="button"
                                       data-testid={`admin-inspect-user-${entry.user.uid}`}
                                       onClick={() => handleInspectFullWorkspace(entry.user.uid)}
-                                      className="px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                                      className="px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] hover:bg-[#EFEAFF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                                     >
                                       {t.adminInspectBtn}
                                     </button>
@@ -4272,8 +4302,8 @@ export function DeveloperPortal({
                                         }}
                                         className={`px-3 py-1.5 rounded-full font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                                           entry.user.isSubAdmin
-                                            ? 'border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800'
-                                            : 'border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700'
+                                            ? 'border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 ecube:border-amber-600/35 ecube:bg-amber-50 ecube:hover:bg-amber-100 ecube:text-[#0C0C14]'
+                                            : 'border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 ecube:border-sky-600/35 ecube:bg-sky-50 ecube:hover:bg-sky-100 ecube:text-[#0C0C14]'
                                         }`}
                                       >
                                         {entry.user.isSubAdmin
@@ -4294,10 +4324,10 @@ export function DeveloperPortal({
                                       }}
                                       className={`px-3 py-1.5 rounded-full font-semibold transition-colors whitespace-nowrap ${
                                         !canBan
-                                          ? 'border border-[#EAE1FF] bg-[#FAF8FF] text-slate-400 cursor-not-allowed'
+                                          ? 'border border-[#EAE1FF] bg-[#FAF8FF] text-slate-400 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#4A4A58] cursor-not-allowed'
                                           : isBanned
-                                          ? 'border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer'
-                                          : 'border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer'
+                                          ? 'border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 ecube:border-emerald-600/35 ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:text-[#0C0C14] cursor-pointer'
+                                          : 'border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:text-[#0C0C14] cursor-pointer'
                                       }`}
                                     >
                                       {!canBan
@@ -4318,7 +4348,7 @@ export function DeveloperPortal({
                     </div>
 
                     {/* Mobile Compact Rows */}
-                    <div className="md:hidden divide-y divide-[#F0E9FE]">
+                    <div className="md:hidden divide-y divide-[#F0E9FE] ecube:divide-[#E2E2EC]">
                       {filteredDirectory.map((entry) => {
                         const isSelfAdmin = isDeveloperAdminEmail(entry.user.email);
                         const isVerifiedAdmin = isAdminUser(entry.user);
@@ -4337,8 +4367,8 @@ export function DeveloperPortal({
                             key={entry.user.uid}
                             data-testid={`admin-user-card-${entry.user.uid}`}
                             onClick={() => handleOpenUserDrawer(entry.user.uid)}
-                            className={`p-4 space-y-3 hover:bg-[#FAF8FF] transition-colors cursor-pointer ${
-                              isChecked ? 'bg-[#F5F1FF]' : ''
+                            className={`p-4 space-y-3 hover:bg-[#FAF8FF] ecube:hover:bg-[#F7F7FA] transition-colors cursor-pointer ${
+                              isChecked ? 'bg-[#F5F1FF] ecube:bg-[#EAEAF2]' : ''
                             }`}
                           >
                             <div className="flex items-start justify-between gap-3">
@@ -4349,7 +4379,7 @@ export function DeveloperPortal({
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={() => toggleUserRowSelection(entry.user.uid)}
                                   aria-label={entry.user.username || entry.user.email}
-                                  className="mt-1 w-4 h-4 rounded accent-[#5423B8] cursor-pointer shrink-0"
+                                  className="mt-1 w-4 h-4 rounded accent-[#5423B8] ecube:accent-[#0C0C14] cursor-pointer shrink-0"
                                 />
                                 <UserAvatar
                                   photoURL={entry.user.photoURL}
@@ -4360,7 +4390,7 @@ export function DeveloperPortal({
                                 />
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 min-w-0">
-                                    <p className="text-sm font-bold text-[#1E1B4B] truncate">
+                                    <p className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14] truncate">
                                       {entry.user.username || 'Unnamed User'}
                                     </p>
                                     {isVerifiedAdmin && (
@@ -4371,32 +4401,32 @@ export function DeveloperPortal({
                                       />
                                     )}
                                     {isVerifiedAdmin && (
-                                      <span className="text-[11px] font-semibold text-sky-600 whitespace-nowrap shrink-0">
+                                      <span className="text-[11px] font-semibold text-sky-600 ecube:text-sky-700 whitespace-nowrap shrink-0">
                                         · {isSelfAdmin ? t.superAdminRoleLabel : t.subAdminRoleLabel}
                                       </span>
                                     )}
                                   </div>
-                                  <p className="text-xs font-mono text-slate-600 truncate">
+                                  <p className="text-xs font-mono text-slate-600 ecube:text-[#4A4A58] truncate">
                                     {entry.user.email}
                                   </p>
-                                  <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
+                                  <p className="text-xs font-mono tabular-nums text-slate-500 ecube:text-[#4A4A58] mt-0.5">
                                     {entry.user.phone || '—'}
                                   </p>
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
-                                <p className="text-sm font-mono tabular-nums font-bold text-[#5423B8]">
+                                <p className="text-sm font-mono tabular-nums font-bold text-[#5423B8] ecube:text-[#0C0C14]">
                                   {entry.storageLabel}
                                 </p>
-                                <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                                <p className="text-[11px] font-mono tabular-nums text-slate-500 ecube:text-[#4A4A58]">
                                   {pluralizeFiles(entry.totalFiles)} · {pluralizeFolders(entry.totalFolders)}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="h-1.5 w-full rounded-full bg-[#EDE7FD] overflow-hidden">
+                            <div className="h-1.5 w-full rounded-full bg-[#EDE7FD] ecube:bg-[#E4E4EE] overflow-hidden">
                               <div
-                                className="h-full bg-[#5423B8]"
+                                className="h-full bg-[#5423B8] ecube:bg-[#0C0C14]"
                                 style={{
                                   width: `${entry.totalBytes > 0 ? Math.max(5, relativePct) : 0}%`,
                                 }}
@@ -4408,12 +4438,12 @@ export function DeveloperPortal({
                               onClick={(e) => e.stopPropagation()}
                             >
                               {isBanned ? (
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 ecube:text-red-600">
                                   <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                                   <span>{t.adminFilterBanned}</span>
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 ecube:text-emerald-700">
                                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                                   <span>{t.adminFilterActive}</span>
                                 </span>
@@ -4423,7 +4453,7 @@ export function DeveloperPortal({
                                 <button
                                   type="button"
                                   onClick={() => handleInspectFullWorkspace(entry.user.uid)}
-                                  className="px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#5423B8] cursor-pointer whitespace-nowrap"
+                                  className="px-3 py-1.5 rounded-full border border-[#DFD5FA] bg-[#FAF8FF] text-xs font-semibold text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] cursor-pointer whitespace-nowrap"
                                 >
                                   {t.adminInspectDataBtn}
                                 </button>
@@ -4439,8 +4469,8 @@ export function DeveloperPortal({
                                     }}
                                     className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer whitespace-nowrap ${
                                       entry.user.isSubAdmin
-                                        ? 'border border-amber-200 bg-amber-50 text-amber-800'
-                                        : 'border border-sky-200 bg-sky-50 text-sky-700'
+                                        ? 'border border-amber-200 bg-amber-50 text-amber-800 ecube:border-amber-600/35 ecube:bg-amber-50 ecube:text-[#0C0C14]'
+                                        : 'border border-sky-200 bg-sky-50 text-sky-700 ecube:border-sky-600/35 ecube:bg-sky-50 ecube:text-[#0C0C14]'
                                     }`}
                                   >
                                     {entry.user.isSubAdmin
@@ -4460,10 +4490,10 @@ export function DeveloperPortal({
                                   }}
                                   className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${
                                     !canBan
-                                      ? 'border border-[#EAE1FF] bg-[#FAF8FF] text-slate-400 cursor-not-allowed'
+                                      ? 'border border-[#EAE1FF] bg-[#FAF8FF] text-slate-400 ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:text-[#4A4A58] cursor-not-allowed'
                                       : isBanned
-                                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 cursor-pointer'
-                                      : 'border border-red-200 bg-red-50 text-red-700 cursor-pointer'
+                                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 ecube:border-emerald-600/35 ecube:bg-emerald-50 ecube:text-[#0C0C14] cursor-pointer'
+                                      : 'border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:text-[#0C0C14] cursor-pointer'
                                   }`}
                                 >
                                   {!canBan
@@ -4498,17 +4528,17 @@ export function DeveloperPortal({
           data-testid="admin-user-drawer"
         >
           <div
-            className="fixed inset-0 bg-[#1E1B4B]/35 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#1E1B4B]/35 ecube:bg-[#0C0C14]/45 backdrop-blur-xs"
             onClick={() => commitAdminRoute({ drawerUserId: '' })}
           />
-          <aside className="relative z-10 w-full max-w-md h-full bg-white border-l border-[#EAE1FF] shadow-[-12px_0_40px_rgba(84,35,184,0.12)] flex flex-col">
-            <div className="px-5 py-4 border-b border-[#EAE1FF] bg-[#FAF8FF] flex items-center justify-between gap-3">
-              <p className="text-sm font-bold text-[#1E1B4B]">{t.adminDrawerTitle}</p>
+          <aside className="relative z-10 w-full max-w-md h-full bg-white border-l border-[#EAE1FF] shadow-[-12px_0_40px_rgba(84,35,184,0.12)] ecube:bg-white ecube:border-[#DCDCE6] ecube:shadow-[-12px_0_40px_rgba(12,12,20,0.12)] flex flex-col">
+            <div className="px-5 py-4 border-b border-[#EAE1FF] bg-[#FAF8FF] ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA] flex items-center justify-between gap-3">
+              <p className="text-sm font-bold text-[#1E1B4B] ecube:text-[#0C0C14]">{t.adminDrawerTitle}</p>
               <button
                 type="button"
                 onClick={() => commitAdminRoute({ drawerUserId: '' })}
                 aria-label={t.close}
-                className="w-8 h-8 rounded-full border border-[#DFD5FA] bg-white flex items-center justify-center text-[#5423B8] hover:bg-[#F2ECFF] transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full border border-[#DFD5FA] bg-white flex items-center justify-center text-[#5423B8] hover:bg-[#F2ECFF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4526,7 +4556,7 @@ export function DeveloperPortal({
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <h3 className="text-base font-bold text-[#1E1B4B] truncate">
+                      <h3 className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] truncate">
                         @{drawerSummary.user.username || 'user'}
                       </h3>
                       {isAdminUser(drawerSummary.user) && (
@@ -4541,7 +4571,7 @@ export function DeveloperPortal({
                         />
                       )}
                       {isAdminUser(drawerSummary.user) && (
-                        <span className="text-[11px] font-semibold text-[#5423B8] whitespace-nowrap shrink-0">
+                        <span className="text-[11px] font-semibold text-[#5423B8] ecube:text-[#4A4A58] whitespace-nowrap shrink-0">
                           ·{' '}
                           {isDeveloperAdminEmail(drawerSummary.user.email)
                             ? t.superAdminRoleLabel
@@ -4550,21 +4580,21 @@ export function DeveloperPortal({
                       )}
                     </div>
                     {drawerSummary.user.isBanned ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 font-semibold text-red-700 shrink-0">
-                        <Ban className="w-3 h-3" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 font-semibold text-red-700 ecube:bg-red-50 ecube:border-red-600/35 ecube:text-[#0C0C14] shrink-0">
+                        <Ban className="w-3 h-3 ecube:text-red-600" aria-hidden="true" />
                         <span>{t.adminFilterBanned}</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 font-semibold text-emerald-700 shrink-0">
-                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 font-semibold text-emerald-700 ecube:bg-emerald-50 ecube:border-emerald-600/35 ecube:text-[#0C0C14] shrink-0">
+                        <CheckCircle2 className="w-3 h-3 ecube:text-emerald-700" aria-hidden="true" />
                         <span>{t.adminFilterActive}</span>
                       </span>
                     )}
                   </div>
-                  <p className="font-mono text-[#6B5F93] truncate">
+                  <p className="font-mono text-[#6B5F93] ecube:text-[#4A4A58] truncate">
                     {drawerSummary.user.email}
                   </p>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[#7C719E]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[#7C719E] ecube:text-[#4A4A58]">
                     {drawerSummary.user.phone && (
                       <span className="inline-flex items-center gap-1">
                         <Phone className="w-3 h-3" aria-hidden="true" />
@@ -4588,7 +4618,7 @@ export function DeveloperPortal({
                 <button
                   type="button"
                   onClick={() => handleInspectFullWorkspace(drawerSummary.user.uid)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#5423B8] hover:to-[#431886] text-white font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.22)] transition-all cursor-pointer whitespace-nowrap"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-[#5B27C9] to-[#4C1D95] hover:from-[#5423B8] hover:to-[#431886] ecube:bg-none ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:border ecube:border-[#0C0C14] text-white ecube:text-[#0C0C14] font-semibold shadow-[0_6px_16px_rgba(84,35,184,0.22)] ecube:shadow-[0_4px_12px_rgba(12,12,20,0.08)] transition-all cursor-pointer whitespace-nowrap"
                 >
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{t.adminDrawerOpenWorkspace}</span>
@@ -4606,8 +4636,8 @@ export function DeveloperPortal({
                     }}
                     className={`px-3.5 py-2 rounded-full font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                       drawerSummary.user.isSubAdmin
-                        ? 'border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800'
-                        : 'border border-[#DFD5FA] bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8]'
+                        ? 'border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 ecube:border-amber-600/35 ecube:bg-amber-50 ecube:hover:bg-amber-100 ecube:text-[#0C0C14]'
+                        : 'border border-[#DFD5FA] bg-[#F5F1FF] hover:bg-[#EAE1FF] text-[#5423B8] ecube:border-[#DCDCE6] ecube:bg-[#F7F7FA] ecube:hover:bg-[#EAEAF2] ecube:text-[#0C0C14]'
                     }`}
                   >
                     {drawerSummary.user.isSubAdmin
@@ -4627,8 +4657,8 @@ export function DeveloperPortal({
                   }}
                   className={`px-3.5 py-2 rounded-full font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap transition-colors ${
                     drawerSummary.user.isBanned
-                      ? 'border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
-                      : 'border border-red-200 bg-red-50 hover:bg-red-100 text-red-700'
+                      ? 'border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 ecube:border-emerald-600/35 ecube:bg-emerald-50 ecube:hover:bg-emerald-100 ecube:text-[#0C0C14]'
+                      : 'border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:hover:bg-red-100 ecube:text-[#0C0C14]'
                   }`}
                 >
                   {!canBanTargetUser(actorProfile, drawerSummary.user)
@@ -4642,31 +4672,31 @@ export function DeveloperPortal({
               </div>
 
               {/* Storage Breakdown */}
-              <div className="pt-4 border-t border-[#EAE1FF] space-y-2.5">
+              <div className="pt-4 border-t border-[#EAE1FF] ecube:border-[#E2E2EC] space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#1E1B4B]">
+                  <span className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                     {t.adminDrawerStorageSplit}
                   </span>
-                  <span className="font-mono tabular-nums font-semibold text-[#5423B8]">
+                  <span className="font-mono tabular-nums font-semibold text-[#5423B8] ecube:text-[#0C0C14]">
                     {drawerSummary.storageLabel}
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2.5 font-mono tabular-nums">
-                  <div className="p-3 rounded-2xl bg-[#FAF8FF] border border-[#EAE1FF]">
-                    <p className="text-[10px] text-[#7C719E]">{t.adminDriveLabel}</p>
-                    <p className="text-xs font-bold text-[#1E1B4B] mt-0.5">
+                  <div className="p-3 rounded-2xl bg-[#FAF8FF] border border-[#EAE1FF] ecube:bg-[#F7F7FA] ecube:border-[#DCDCE6]">
+                    <p className="text-[10px] text-[#7C719E] ecube:text-[#4A4A58]">{t.adminDriveLabel}</p>
+                    <p className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mt-0.5">
                       {drawerFileCounts.drive}
                     </p>
                   </div>
-                  <div className="p-3 rounded-2xl bg-[#FAF8FF] border border-[#EAE1FF]">
-                    <p className="text-[10px] text-amber-600">{t.adminLockerLabel}</p>
-                    <p className="text-xs font-bold text-[#1E1B4B] mt-0.5">
+                  <div className="p-3 rounded-2xl bg-[#FAF8FF] border border-[#EAE1FF] ecube:bg-[#F7F7FA] ecube:border-[#DCDCE6]">
+                    <p className="text-[10px] text-amber-600 ecube:text-amber-700">{t.adminLockerLabel}</p>
+                    <p className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mt-0.5">
                       {drawerFileCounts.locker}
                     </p>
                   </div>
-                  <div className="p-3 rounded-2xl bg-[#FAF8FF] border border-[#EAE1FF]">
-                    <p className="text-[10px] text-red-600">{t.adminTrashLabel}</p>
-                    <p className="text-xs font-bold text-[#1E1B4B] mt-0.5">
+                  <div className="p-3 rounded-2xl bg-[#FAF8FF] border border-[#EAE1FF] ecube:bg-[#F7F7FA] ecube:border-[#DCDCE6]">
+                    <p className="text-[10px] text-red-600 ecube:text-red-600">{t.adminTrashLabel}</p>
+                    <p className="text-xs font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mt-0.5">
                       {drawerFileCounts.trash}
                     </p>
                   </div>
@@ -4674,18 +4704,18 @@ export function DeveloperPortal({
               </div>
 
               {/* Recent Files */}
-              <div className="pt-4 border-t border-[#EAE1FF] space-y-2.5">
-                <p className="font-semibold text-[#1E1B4B]">
+              <div className="pt-4 border-t border-[#EAE1FF] ecube:border-[#E2E2EC] space-y-2.5">
+                <p className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14]">
                   {t.adminDrawerRecentFiles}
                 </p>
                 {drawerRecentFiles.length === 0 ? (
-                  <p className="text-[#7C719E] py-4">{t.adminDrawerNoFiles}</p>
+                  <p className="text-[#7C719E] ecube:text-[#4A4A58] py-4">{t.adminDrawerNoFiles}</p>
                 ) : (
-                  <div className="divide-y divide-[#F0E9FE] border border-[#EAE1FF] rounded-2xl overflow-hidden bg-white">
+                  <div className="divide-y divide-[#F0E9FE] border border-[#EAE1FF] ecube:divide-[#E2E2EC] ecube:border-[#DCDCE6] rounded-2xl overflow-hidden bg-white ecube:bg-white">
                     {drawerRecentFiles.map((file) => (
                       <div
                         key={file.id}
-                        className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 bg-white hover:bg-[#FAF8FF] transition-colors"
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 bg-white hover:bg-[#FAF8FF] ecube:bg-white ecube:hover:bg-[#F7F7FA] transition-colors"
                       >
                         <button
                           type="button"
@@ -4695,16 +4725,16 @@ export function DeveloperPortal({
                           <FileThumbnailBox file={file} />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <p className="font-semibold text-[#1E1B4B] truncate">
+                              <p className="font-semibold text-[#1E1B4B] ecube:text-[#0C0C14] truncate">
                                 {file.name}
                               </p>
                               {isUserPurgedFile(file) && (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-700 text-[9px] font-semibold shrink-0">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-700 ecube:border-red-600/35 ecube:bg-red-50 ecube:text-[#0C0C14] text-[9px] font-semibold shrink-0">
                                   {t.adminUserPurgedBadge}
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] font-mono tabular-nums text-[#7C719E]">
+                            <p className="text-[11px] font-mono tabular-nums text-[#7C719E] ecube:text-[#4A4A58]">
                               {formatFileSize(file.sizeBytes)} · {formatShortDate(file.updatedAtMs)}
                             </p>
                           </div>
@@ -4714,7 +4744,7 @@ export function DeveloperPortal({
                             type="button"
                             onClick={() => onPreviewFile(file)}
                             aria-label={t.preview}
-                            className="p-1.5 rounded-full text-[#7C719E] hover:text-[#5423B8] hover:bg-[#F5F1FF] transition-colors cursor-pointer"
+                            className="p-1.5 rounded-full text-[#7C719E] hover:text-[#5423B8] hover:bg-[#F5F1FF] ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] transition-colors cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
@@ -4727,7 +4757,7 @@ export function DeveloperPortal({
                               }}
                               aria-label={t.adminRestoreToUserBtn}
                               title={t.adminRestoreToUserBtn}
-                              className="p-1.5 rounded-full text-[#7C719E] hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-full text-[#7C719E] hover:text-emerald-700 hover:bg-emerald-50 ecube:text-[#4A4A58] ecube:hover:text-emerald-700 ecube:hover:bg-emerald-50 transition-colors cursor-pointer"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
@@ -4740,7 +4770,7 @@ export function DeveloperPortal({
                                 setDeleteConfirmTarget({ files: [file], isTrashPurge: false });
                               }}
                               aria-label={t.deleteForever}
-                              className="p-1.5 rounded-full text-[#7C719E] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-full text-[#7C719E] hover:text-red-600 hover:bg-red-50 ecube:text-[#4A4A58] ecube:hover:text-red-600 ecube:hover:bg-red-50 transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -4760,7 +4790,7 @@ export function DeveloperPortal({
       {commandOpen && (
         <div
           data-testid="admin-command-palette"
-          className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-[#1E1B4B]/40 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-[#1E1B4B]/40 ecube:bg-[#0C0C14]/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label={t.adminCmdTitle}
@@ -4768,10 +4798,10 @@ export function DeveloperPortal({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] overflow-hidden"
+            className="w-full max-w-lg rounded-3xl border border-[#DFD5FA] bg-white shadow-[0_24px_60px_rgba(84,35,184,0.22)] ecube:border-[#DCDCE6] ecube:bg-white ecube:shadow-[0_24px_60px_rgba(12,12,20,0.18)] overflow-hidden"
           >
-            <div className="px-4 py-3.5 border-b border-[#EAE1FF] bg-[#FAF8FF] flex items-center gap-2.5">
-              <Search className="w-4 h-4 text-[#5423B8] shrink-0" aria-hidden="true" />
+            <div className="px-4 py-3.5 border-b border-[#EAE1FF] bg-[#FAF8FF] ecube:border-[#E2E2EC] ecube:bg-[#F7F7FA] flex items-center gap-2.5">
+              <Search className="w-4 h-4 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" aria-hidden="true" />
               <input
                 ref={commandInputRef}
                 type="text"
@@ -4800,20 +4830,20 @@ export function DeveloperPortal({
                   }
                 }}
                 placeholder={t.adminCommandPlaceholder}
-                className="flex-1 bg-transparent text-sm text-[#1E1B4B] placeholder:text-[#8E82B4] focus:outline-none"
+                className="flex-1 bg-transparent text-sm text-[#1E1B4B] placeholder:text-[#8E82B4] ecube:text-[#0C0C14] ecube:placeholder:text-[#4A4A58] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setCommandOpen(false)}
-                className="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[#DFD5FA] bg-white text-[#5423B8] hover:bg-[#F2ECFF] transition-colors cursor-pointer"
+                className="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[#DFD5FA] bg-white text-[#5423B8] hover:bg-[#F2ECFF] ecube:border-[#DCDCE6] ecube:bg-white ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] transition-colors cursor-pointer"
               >
                 ESC
               </button>
             </div>
 
-            <div className="max-h-80 overflow-y-auto divide-y divide-[#F0E9FE]">
+            <div className="max-h-80 overflow-y-auto divide-y divide-[#F0E9FE] ecube:divide-[#E2E2EC]">
               {commandEntries.length === 0 ? (
-                <div className="p-8 text-center text-xs text-[#7C719E]">
+                <div className="p-8 text-center text-xs text-[#7C719E] ecube:text-[#4A4A58]">
                   {t.adminCmdEmpty}
                 </div>
               ) : (
@@ -4828,17 +4858,17 @@ export function DeveloperPortal({
                     }}
                     className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left text-xs transition-colors cursor-pointer ${
                       idx === commandCursor
-                        ? 'bg-[#E9E2FF] text-[#1E1B4B]'
-                        : 'text-[#312E81] hover:bg-[#FAF8FF]'
+                        ? 'bg-[#E9E2FF] text-[#1E1B4B] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14]'
+                        : 'text-[#312E81] hover:bg-[#FAF8FF] ecube:text-[#4A4A58] ecube:hover:bg-[#F7F7FA] ecube:hover:text-[#0C0C14]'
                     }`}
                   >
                     <div className="min-w-0">
                       <p className="font-semibold truncate">{entry.title}</p>
-                      <p className="text-[11px] font-mono text-[#7C719E] truncate">
+                      <p className="text-[11px] font-mono text-[#7C719E] ecube:text-[#4A4A58] truncate">
                         {entry.section} · {entry.subtitle}
                       </p>
                     </div>
-                    <ChevronRight className="w-3.5 h-3.5 text-[#5423B8] shrink-0" aria-hidden="true" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#5423B8] ecube:text-[#0C0C14] shrink-0" aria-hidden="true" />
                   </button>
                 ))
               )}
@@ -4847,7 +4877,7 @@ export function DeveloperPortal({
         </div>
       )}
 
-      {/* Bottom-right subtle Flade Purple wave accent */}
+      {/* Bottom-right subtle Flade Purple / Ecube wave accent */}
       <div className="w-44 h-28 fixed bottom-0 right-0 pointer-events-none z-0 opacity-75">
         <CornerUploadWave />
       </div>

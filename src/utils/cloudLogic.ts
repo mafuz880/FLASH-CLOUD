@@ -2001,6 +2001,346 @@ export function computeBatchUploadProgress(
   };
 }
 
+export interface UploadThroughputTracker {
+  startedAtMs: number;
+  lastSampleMs: number;
+  lastBytes: number;
+  emaBytesPerSec: number;
+}
+
+export interface UploadSpeedAndEta {
+  bytesPerSec: number | null;
+  etaSeconds: number | null;
+  isCalculating: boolean;
+  isFinalizing: boolean;
+}
+
+export function advanceUploadThroughputTracker(
+  tracker: UploadThroughputTracker | null,
+  uploadedBytes: number,
+  nowMs: number
+): UploadThroughputTracker {
+  const safeBytes = Math.max(0, Number.isFinite(uploadedBytes) ? uploadedBytes : 0);
+  if (!tracker) {
+    return {
+      startedAtMs: nowMs,
+      lastSampleMs: nowMs,
+      lastBytes: safeBytes,
+      emaBytesPerSec: 0,
+    };
+  }
+  if (safeBytes <= tracker.lastBytes) {
+    return tracker;
+  }
+
+  const deltaBytes = safeBytes - tracker.lastBytes;
+  const dtSec = Math.max(0.15, (nowMs - tracker.lastSampleMs) / 1000);
+  const elapsedSec = Math.max(0.35, (nowMs - tracker.startedAtMs) / 1000);
+  const instantBps = deltaBytes / dtSec;
+  const overallAvgBps = safeBytes / elapsedSec;
+
+  const nextEma =
+    tracker.emaBytesPerSec <= 0
+      ? Math.min(instantBps, overallAvgBps * 2.5)
+      : tracker.emaBytesPerSec * 0.65 + instantBps * 0.35;
+
+  return {
+    startedAtMs: tracker.startedAtMs,
+    lastSampleMs: nowMs,
+    lastBytes: safeBytes,
+    emaBytesPerSec: Number.isFinite(nextEma) && nextEma > 0 ? nextEma : tracker.emaBytesPerSec,
+  };
+}
+
+export function estimateUploadSpeedAndEta(params: {
+  tracker: UploadThroughputTracker | null;
+  uploadedBytes: number;
+  totalBytes: number;
+  nowMs: number;
+  isFinalizing?: boolean;
+}): UploadSpeedAndEta {
+  const { tracker, uploadedBytes, totalBytes, nowMs, isFinalizing = false } = params;
+  const safeTotal = Math.max(0, Number.isFinite(totalBytes) ? totalBytes : 0);
+  const safeUploaded = Math.min(
+    safeTotal,
+    Math.max(0, Number.isFinite(uploadedBytes) ? uploadedBytes : 0)
+  );
+
+  if (isFinalizing) {
+    return {
+      bytesPerSec: tracker && tracker.emaBytesPerSec > 0 ? tracker.emaBytesPerSec : null,
+      etaSeconds: null,
+      isCalculating: false,
+      isFinalizing: true,
+    };
+  }
+
+  if (safeTotal <= 0 || safeUploaded >= safeTotal) {
+    return {
+      bytesPerSec: tracker && tracker.emaBytesPerSec > 0 ? tracker.emaBytesPerSec : null,
+      etaSeconds: 0,
+      isCalculating: false,
+      isFinalizing: false,
+    };
+  }
+
+  if (!tracker || safeUploaded <= 0) {
+    return {
+      bytesPerSec: null,
+      etaSeconds: null,
+      isCalculating: true,
+      isFinalizing: false,
+    };
+  }
+
+  const elapsedSec = Math.max(0, (nowMs - tracker.startedAtMs) / 1000);
+  if (elapsedSec < 0.6 && safeUploaded < safeTotal * 0.05 && tracker.emaBytesPerSec <= 0) {
+    return {
+      bytesPerSec: null,
+      etaSeconds: null,
+      isCalculating: true,
+      isFinalizing: false,
+    };
+  }
+
+  const avgBps = safeUploaded / Math.max(0.25, elapsedSec);
+  const staleSec = Math.max(0, (nowMs - tracker.lastSampleMs) / 1000);
+  let effectiveBps = tracker.emaBytesPerSec > 0 ? tracker.emaBytesPerSec : avgBps;
+
+  // Gently blend down toward cumulative average if no new chunk/XHR ticks arrived recently
+  if (staleSec > 3 && avgBps < effectiveBps) {
+    effectiveBps = effectiveBps * 0.5 + avgBps * 0.5;
+  }
+
+  if (!Number.isFinite(effectiveBps) || effectiveBps < 64) {
+    return {
+      bytesPerSec: null,
+      etaSeconds: null,
+      isCalculating: true,
+      isFinalizing: false,
+    };
+  }
+
+  const remainingBytes = Math.max(0, safeTotal - safeUploaded);
+  const rawEta = remainingBytes / effectiveBps;
+  const adjustedEta = staleSec <= rawEta ? rawEta - staleSec * 0.85 : Math.max(1, remainingBytes / Math.max(64, avgBps));
+
+  if (!Number.isFinite(adjustedEta) || adjustedEta > 99 * 3600) {
+    return {
+      bytesPerSec: effectiveBps,
+      etaSeconds: null,
+      isCalculating: true,
+      isFinalizing: false,
+    };
+  }
+
+  return {
+    bytesPerSec: effectiveBps,
+    etaSeconds: Math.max(1, Math.ceil(adjustedEta)),
+    isCalculating: false,
+    isFinalizing: false,
+  };
+}
+
+export const RECENT_UPLOAD_SPEED_STORAGE_KEY = 'flash_cloud_recent_upload_speed_v1';
+export const RECENT_UPLOAD_SPEED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const DEFAULT_BASELINE_UPLOAD_BYTES_PER_SEC = Math.round(1.5 * 1024 * 1024);
+export const MIN_BASELINE_UPLOAD_BYTES_PER_SEC = 64 * 1024;
+export const MAX_BASELINE_UPLOAD_BYTES_PER_SEC = 100 * 1024 * 1024;
+
+export interface RecentUploadSpeedSnapshot {
+  version: 1;
+  bytesPerSec: number;
+  recordedAtMs: number;
+}
+
+export type BaselineUploadSpeedSource = 'recent' | 'network' | 'default';
+
+export interface BaselineUploadSpeedResult {
+  bytesPerSec: number;
+  source: BaselineUploadSpeedSource;
+}
+
+function clampBaselineUploadSpeed(bytesPerSec: number): number {
+  return Math.min(
+    MAX_BASELINE_UPLOAD_BYTES_PER_SEC,
+    Math.max(MIN_BASELINE_UPLOAD_BYTES_PER_SEC, Math.round(bytesPerSec))
+  );
+}
+
+export function serializeRecentUploadSpeedSnapshot(
+  bytesPerSec: number,
+  nowMs = Date.now()
+): string | null {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return null;
+  const payload: RecentUploadSpeedSnapshot = {
+    version: 1,
+    bytesPerSec: clampBaselineUploadSpeed(bytesPerSec),
+    recordedAtMs: Math.max(0, Math.round(nowMs)),
+  };
+  return JSON.stringify(payload);
+}
+
+export function parseRecentUploadSpeedSnapshot(
+  raw: string | null | undefined,
+  nowMs = Date.now()
+): RecentUploadSpeedSnapshot | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<RecentUploadSpeedSnapshot>;
+    if (
+      !parsed ||
+      parsed.version !== 1 ||
+      typeof parsed.bytesPerSec !== 'number' ||
+      !Number.isFinite(parsed.bytesPerSec) ||
+      parsed.bytesPerSec <= 0 ||
+      typeof parsed.recordedAtMs !== 'number' ||
+      !Number.isFinite(parsed.recordedAtMs) ||
+      parsed.recordedAtMs <= 0
+    ) {
+      return null;
+    }
+    const ageMs = nowMs - parsed.recordedAtMs;
+    if (ageMs < -60_000 || ageMs > RECENT_UPLOAD_SPEED_TTL_MS) {
+      return null;
+    }
+    return {
+      version: 1,
+      bytesPerSec: clampBaselineUploadSpeed(parsed.bytesPerSec),
+      recordedAtMs: parsed.recordedAtMs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function resolveBaselineUploadSpeed(params: {
+  savedSnapshot: RecentUploadSpeedSnapshot | null;
+  downlinkMbps?: number | null;
+}): BaselineUploadSpeedResult {
+  const { savedSnapshot, downlinkMbps } = params;
+  if (savedSnapshot && Number.isFinite(savedSnapshot.bytesPerSec) && savedSnapshot.bytesPerSec > 0) {
+    return {
+      bytesPerSec: clampBaselineUploadSpeed(savedSnapshot.bytesPerSec),
+      source: 'recent',
+    };
+  }
+
+  if (typeof downlinkMbps === 'number' && Number.isFinite(downlinkMbps) && downlinkMbps > 0) {
+    // Residential / mobile upload throughput is typically ~35-40% of reported downlink Mbps
+    const conservativeUploadBps = ((downlinkMbps * 1_000_000) / 8) * 0.4;
+    return {
+      bytesPerSec: Math.min(25 * 1024 * 1024, Math.max(128 * 1024, Math.round(conservativeUploadBps))),
+      source: 'network',
+    };
+  }
+
+  return {
+    bytesPerSec: DEFAULT_BASELINE_UPLOAD_BYTES_PER_SEC,
+    source: 'default',
+  };
+}
+
+export function estimatePreUploadTotalEta(params: {
+  totalBytes: number;
+  baselineBytesPerSec: number;
+}): number | null {
+  const { totalBytes, baselineBytesPerSec } = params;
+  if (
+    !Number.isFinite(totalBytes) ||
+    totalBytes <= 0 ||
+    !Number.isFinite(baselineBytesPerSec) ||
+    baselineBytesPerSec <= 0
+  ) {
+    return null;
+  }
+  const seconds = totalBytes / baselineBytesPerSec;
+  if (!Number.isFinite(seconds) || seconds > 99 * 3600) {
+    return null;
+  }
+  return Math.max(1, Math.ceil(seconds));
+}
+
+export interface DuplicateUploadMatch {
+  index: number;
+  file: File;
+  signature: string;
+  existingFile: CloudFile;
+}
+
+export interface DuplicateUploadInspection {
+  matches: DuplicateUploadMatch[];
+  unacknowledgedMatches: DuplicateUploadMatch[];
+  matchedIndices: Set<number>;
+  unacknowledgedIndices: Set<number>;
+  matchByIndex: Record<number, CloudFile>;
+}
+
+export function buildExistingFileSignature(name: string, sizeBytes: number): string {
+  const normalizedName = String(name || '').trim().toLowerCase();
+  const normalizedSize = Math.max(0, Math.round(Number(sizeBytes) || 0));
+  return `${normalizedName}::${normalizedSize}`;
+}
+
+export function inspectQueueDuplicates(
+  queuedFiles: readonly File[],
+  existingFiles: readonly CloudFile[],
+  acknowledgedSignatures?: ReadonlySet<string>
+): DuplicateUploadInspection {
+  const existingBySignature = new Map<string, CloudFile>();
+  for (const item of existingFiles) {
+    if (item.isTrashed || item.userDeleted) continue;
+    const sig = buildExistingFileSignature(item.name, item.sizeBytes);
+    if (!existingBySignature.has(sig)) {
+      existingBySignature.set(sig, item);
+    }
+  }
+
+  const matches: DuplicateUploadMatch[] = [];
+  const unacknowledgedMatches: DuplicateUploadMatch[] = [];
+  const matchedIndices = new Set<number>();
+  const unacknowledgedIndices = new Set<number>();
+  const matchByIndex: Record<number, CloudFile> = {};
+
+  for (let i = 0; i < queuedFiles.length; i += 1) {
+    const file = queuedFiles[i];
+    const sig = buildExistingFileSignature(file.name, file.size);
+    const existingFile = existingBySignature.get(sig);
+    if (!existingFile) continue;
+
+    const match: DuplicateUploadMatch = {
+      index: i,
+      file,
+      signature: sig,
+      existingFile,
+    };
+    matches.push(match);
+    matchedIndices.add(i);
+    matchByIndex[i] = existingFile;
+
+    if (!acknowledgedSignatures || !acknowledgedSignatures.has(sig)) {
+      unacknowledgedMatches.push(match);
+      unacknowledgedIndices.add(i);
+    }
+  }
+
+  return {
+    matches,
+    unacknowledgedMatches,
+    matchedIndices,
+    unacknowledgedIndices,
+    matchByIndex,
+  };
+}
+
+export function filterOutDuplicateQueueFiles(
+  queuedFiles: readonly File[],
+  matchedIndices: ReadonlySet<number>
+): File[] {
+  if (matchedIndices.size === 0) return [...queuedFiles];
+  return queuedFiles.filter((_, idx) => !matchedIndices.has(idx));
+}
+
 export const PERSISTENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days automatic sign-in
 
 export interface PersistentSessionSnapshot {
@@ -3629,6 +3969,16 @@ export function parseAppRouteSnapshot(raw: string | null): ParsedAppRoute | null
     return null;
   }
 }
+
+export type AppTheme = 'flade-purple' | 'ecube';
+
+export const APP_THEME_STORAGE_KEY = 'flash_cloud_theme_v1';
+
+export function parseAppTheme(raw: unknown): AppTheme {
+  if (typeof raw !== 'string') return 'flade-purple';
+  return raw.trim().toLowerCase() === 'ecube' ? 'ecube' : 'flade-purple';
+}
+
 
 
 

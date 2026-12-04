@@ -9,6 +9,7 @@ import {
   FolderPlus,
   Image as ImageIcon,
   Lock,
+  Music,
   RotateCcw,
   Star,
   Trash2,
@@ -35,6 +36,7 @@ import {
 } from './components/Modals';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { useInlineAudioPlayer } from './hooks/useInlineAudioPlayer';
 import { useSwipeDrawer } from './hooks/useSwipeDrawer';
 import {
   formatBulkDeleteTitle,
@@ -779,6 +781,13 @@ export default function App() {
   const [helplineOpen, setHelplineOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<CloudFile | null>(null);
+  const { audioPlayback, toggleFilePlayback, stopAudioPlayback } = useInlineAudioPlayer();
+
+  useEffect(() => {
+    if (previewFile) {
+      stopAudioPlayback();
+    }
+  }, [previewFile, stopAudioPlayback]);
   const [renameTarget, setRenameTarget] = useState<{
     kind: 'folder' | 'file';
     id: string;
@@ -1523,6 +1532,7 @@ export default function App() {
   const handleSignOut = async () => {
     setCachedGmailAccessToken(null);
     handledAuthUserRef.current = null;
+    stopAudioPlayback();
     setLockerUnlocked(false);
     setLockerPinModalOpen(false);
     setDeveloperPortalOpen(false);
@@ -1979,6 +1989,7 @@ export default function App() {
   };
 
   const handleLockVault = () => {
+    stopAudioPlayback();
     setLockerUnlocked(false);
     clearSelection();
     if (previewFile?.isLocked) {
@@ -3276,7 +3287,7 @@ export default function App() {
 
             {activeSection === 'gallery' && (
               <div
-                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA] ecube:bg-[#EAEAF2] ecube:border-[#DCDCE6]"
+                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA] ecube:bg-[#EAEAF2] ecube:border-[#DCDCE6] max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 role="tablist"
                 aria-label="Gallery media filter"
               >
@@ -3285,15 +3296,17 @@ export default function App() {
                     { id: 'all', label: t.allMedia },
                     { id: 'image', label: t.photos },
                     { id: 'video', label: t.videos },
+                    { id: 'audio', label: t.audioTabLabel },
                   ] as const
                 ).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     role="tab"
+                    data-testid={`gallery-filter-${tab.id}`}
                     aria-selected={galleryFilter === tab.id}
                     onClick={() => setGalleryFilter(tab.id)}
-                    className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-3 sm:px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       galleryFilter === tab.id
                         ? 'bg-[#5423B8] text-white ecube:bg-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/15 shadow-sm'
                         : 'text-[#4338CA] hover:bg-white/70 ecube:text-[#4A4A58] ecube:hover:bg-white/70 ecube:hover:text-[#0C0C14]'
@@ -3303,6 +3316,13 @@ export default function App() {
                   </button>
                 ))}
               </div>
+            )}
+
+            {activeSection === 'audio' && (
+              <p className="inline-flex items-center gap-1.5 text-xs text-[#5423B8] ecube:text-[#0C0C14] font-semibold">
+                <Music className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{t.audioSectionHint}</span>
+              </p>
             )}
 
             {activeSection === 'trash' && (
@@ -3566,6 +3586,7 @@ export default function App() {
             if (
               (activeSection !== 'files' &&
                 activeSection !== 'gallery' &&
+                activeSection !== 'audio' &&
                 !(activeSection === 'locker' && lockerUnlocked)) ||
               searchQuery.trim() ||
               dataLoading ||
@@ -3592,7 +3613,7 @@ export default function App() {
             e.preventDefault();
             if (activeSection === 'files' || activeSection === 'locker') {
               setNewFolderOpen(true);
-            } else if (activeSection === 'gallery') {
+            } else if (activeSection === 'gallery' || activeSection === 'audio') {
               setUploadOpen(true);
             }
           }}
@@ -3680,7 +3701,10 @@ export default function App() {
           ) : visibleItems.folders.length === 0 && visibleItems.files.length === 0 ? (
             <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white p-8 text-center">
               <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center mx-auto mb-4">
-                {activeSection === 'gallery' ? (
+                {activeSection === 'audio' ||
+                (activeSection === 'gallery' && galleryFilter === 'audio') ? (
+                  <Music className="w-7 h-7" />
+                ) : activeSection === 'gallery' ? (
                   <ImageIcon className="w-7 h-7" />
                 ) : activeSection === 'trash' ? (
                   <Trash2 className="w-7 h-7" />
@@ -3695,6 +3719,9 @@ export default function App() {
               <h2 className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5">
                 {searchQuery.trim()
                   ? t.emptySearchTitle
+                  : activeSection === 'audio' ||
+                    (activeSection === 'gallery' && galleryFilter === 'audio')
+                  ? t.emptyAudioTitle
                   : activeSection === 'gallery'
                   ? t.emptyGalleryTitle
                   : activeSection === 'trash'
@@ -3712,6 +3739,9 @@ export default function App() {
               <p className="text-xs text-slate-500 ecube:text-[#4A4A58] mb-5 leading-relaxed">
                 {searchQuery.trim()
                   ? t.emptySearchDesc
+                  : activeSection === 'audio' ||
+                    (activeSection === 'gallery' && galleryFilter === 'audio')
+                  ? t.emptyAudioDesc
                   : activeSection === 'gallery'
                   ? t.emptyGalleryDesc
                   : activeSection === 'trash'
@@ -3800,6 +3830,8 @@ export default function App() {
                   selectable
                   selectionMode={selectionMode}
                   selected={selectedFileIds.has(file.id)}
+                  audioPlayback={audioPlayback}
+                  onToggleAudioPlay={toggleFilePlayback}
                   onToggleSelect={handleToggleSelectFile}
                   onPreview={handleOpenFilePreview}
                   onRename={(f) =>

@@ -100,6 +100,7 @@ interface Translations {
 
   // Navigation & Sidebar
   navGallery: string;
+  navAudio: string;
   navFiles: string;
   navTrash: string;
   navFavourite: string;
@@ -142,6 +143,8 @@ interface Translations {
   allMedia: string;
   photos: string;
   videos: string;
+  audioTabLabel: string;
+  audioSectionHint: string;
   addFilesAria: string;
   uploadToCloudTitle: string;
 
@@ -183,6 +186,12 @@ interface Translations {
   emptySearchDesc: string;
   emptyGalleryTitle: string;
   emptyGalleryDesc: string;
+  emptyAudioTitle: string;
+  emptyAudioDesc: string;
+  playAudioBtn: string;
+  pauseAudioBtn: string;
+  loadingAudioLabel: string;
+  audioInlineError: string;
   emptyTrashTitle: string;
   emptyTrashDesc: string;
   emptyFavTitle: string;
@@ -627,6 +636,7 @@ const EN: Translations = {
     'Always share https://flash-cloud.vercel.app (or disable Vercel Deployment Protection on preview builds in Vercel Settings).',
 
   navGallery: 'Gallery',
+  navAudio: 'Audio',
   navFiles: 'Files',
   navTrash: 'Trash',
   navFavourite: 'Favourite',
@@ -668,6 +678,8 @@ const EN: Translations = {
   allMedia: 'All Media',
   photos: 'Photos',
   videos: 'Videos',
+  audioTabLabel: 'Audio',
+  audioSectionHint: 'Audio files only',
   addFilesAria: 'Add files',
   uploadToCloudTitle: 'Upload files to cloud',
 
@@ -715,6 +727,12 @@ const EN: Translations = {
   emptySearchDesc: 'Try another keyword or clear your search filter.',
   emptyGalleryTitle: 'No photos or videos yet',
   emptyGalleryDesc: 'Upload pictures or videos and they will appear here automatically.',
+  emptyAudioTitle: 'No audio files yet',
+  emptyAudioDesc: 'Upload MP3, WAV, FLAC, M4A, or voice recordings and they will appear here automatically.',
+  playAudioBtn: 'Play',
+  pauseAudioBtn: 'Pause',
+  loadingAudioLabel: 'Loading...',
+  audioInlineError: 'Open preview or download to play',
   emptyTrashTitle: 'Trash is empty',
   emptyTrashDesc: 'Deleted folders and files will appear here for recovery or permanent deletion.',
   emptyFavTitle: 'No favourites yet',
@@ -1147,6 +1165,7 @@ const BN: Translations = {
     'সবসময় সবাইকে https://flash-cloud.vercel.app লিংক দিন (অথবা Vercel Settings থেকে Deployment Protection বন্ধ রাখুন)।',
 
   navGallery: 'গ্যালারি',
+  navAudio: 'অডিও',
   navFiles: 'ফাইলস',
   navTrash: 'ট্র্যাশ',
   navFavourite: 'প্রিয়',
@@ -1188,6 +1207,8 @@ const BN: Translations = {
   allMedia: 'সব মিডিয়া',
   photos: 'ছবি',
   videos: 'ভিডিও',
+  audioTabLabel: 'অডিও',
+  audioSectionHint: 'শুধু অডিও ফাইল',
   addFilesAria: 'ফাইল যোগ করুন',
   uploadToCloudTitle: 'ক্লাউডে ফাইল আপলোড করুন',
 
@@ -1226,6 +1247,12 @@ const BN: Translations = {
   emptySearchDesc: 'অন্য কোনো শব্দ দিয়ে খুঁজুন অথবা সার্চ ফিল্টার মুছুন।',
   emptyGalleryTitle: 'এখনো কোনো ছবি বা ভিডিও নেই',
   emptyGalleryDesc: 'ছবি বা ভিডিও আপলোড করলে সেগুলো স্বয়ংক্রিয়ভাবে এখানে দেখা যাবে।',
+  emptyAudioTitle: 'এখনো কোনো অডিও ফাইল নেই',
+  emptyAudioDesc: 'MP3, WAV, FLAC, M4A বা ভয়েস রেকর্ডিং আপলোড করলে সেগুলো স্বয়ংক্রিয়ভাবে এখানে দেখা যাবে।',
+  playAudioBtn: 'চালান',
+  pauseAudioBtn: 'বিরতি',
+  loadingAudioLabel: 'লোড হচ্ছে...',
+  audioInlineError: 'চালাতে প্রিভিউ খুলুন বা ডাউনলোড করুন',
   emptyTrashTitle: 'ট্র্যাশ খালি',
   emptyTrashDesc: 'মুছে ফেলা ফোল্ডার ও ফাইল পুনরুদ্ধার বা স্থায়ীভাবে মুছে ফেলার জন্য এখানে থাকবে।',
   emptyFavTitle: 'এখনো কোনো প্রিয় আইটেম নেই',

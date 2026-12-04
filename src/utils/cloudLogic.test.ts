@@ -2951,3 +2951,129 @@ test('parseZipCentralDirectory and locateZipCentralDirectoryFromTail parse synth
   assert.equal(zip64Summary.isZip64, true);
 });
 
+test('Audio section and Gallery Audio tab isolate audio files while keeping All Media strictly photos and videos', async () => {
+  const {
+    filterAndSearchItems,
+    formatAudioElapsedSeconds,
+    parseAppHashRoute,
+    serializeAppHashRoute,
+  } = await import('./cloudLogic.ts');
+
+  const mkFile = (overrides: Partial<CloudFile> & { id: string; name: string; category: CloudFile['category'] }): CloudFile => ({
+    ownerId: 'u1',
+    folderId: 'fld_music',
+    mimeType:
+      overrides.category === 'audio'
+        ? 'audio/mpeg'
+        : overrides.category === 'image'
+        ? 'image/png'
+        : overrides.category === 'video'
+        ? 'video/mp4'
+        : 'application/pdf',
+    sizeBytes: 1024,
+    storageKey: `tg--${overrides.id}`,
+    isFavorite: false,
+    isTrashed: false,
+    trashedAt: '',
+    isLocked: false,
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+    ...overrides,
+  });
+
+  const sampleFiles: CloudFile[] = [
+    mkFile({ id: 'img_1', name: 'sunset.png', category: 'image', updatedAtMs: 100 }),
+    mkFile({ id: 'vid_1', name: 'clip.mp4', category: 'video', updatedAtMs: 200 }),
+    mkFile({ id: 'aud_1', name: 'track.mp3', category: 'audio', mimeType: 'audio/mpeg', updatedAtMs: 300 }),
+    mkFile({ id: 'aud_2', name: 'studio.flac', category: 'audio', mimeType: 'audio/flac', folderId: '', updatedAtMs: 400 }),
+    mkFile({ id: 'aud_trash', name: 'deleted.wav', category: 'audio', isTrashed: true, trashedAt: '2026-01-01' }),
+    mkFile({ id: 'aud_lock', name: 'secret.m4a', category: 'audio', isLocked: true }),
+    mkFile({ id: 'doc_1', name: 'notes.pdf', category: 'document' }),
+  ];
+
+  // Gallery 'all' excludes audio files
+  const galleryAll = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'newest',
+    folders: [],
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    galleryAll.files.map((f) => f.id),
+    ['vid_1', 'img_1']
+  );
+
+  // Gallery 'audio' tab shows ONLY active non-locked audio files
+  const galleryAudio = filterAndSearchItems({
+    section: 'gallery',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'audio',
+    sortBy: 'newest',
+    folders: [],
+    files: sampleFiles,
+  });
+  assert.equal(galleryAudio.folders.length, 0);
+  assert.deepEqual(
+    galleryAudio.files.map((f) => f.id),
+    ['aud_2', 'aud_1']
+  );
+
+  // Dedicated 'audio' section shows ONLY active non-locked audio files across all folders
+  const audioSection = filterAndSearchItems({
+    section: 'audio',
+    activeFolderId: '',
+    searchQuery: '',
+    galleryFilter: 'all',
+    sortBy: 'newest',
+    folders: [],
+    files: sampleFiles,
+  });
+  assert.equal(audioSection.folders.length, 0);
+  assert.deepEqual(
+    audioSection.files.map((f) => f.id),
+    ['aud_2', 'aud_1']
+  );
+
+  // Search within 'audio' section filters only audio files
+  const audioSearch = filterAndSearchItems({
+    section: 'audio',
+    activeFolderId: '',
+    searchQuery: 'flac',
+    galleryFilter: 'all',
+    sortBy: 'newest',
+    folders: [],
+    files: sampleFiles,
+  });
+  assert.deepEqual(
+    audioSearch.files.map((f) => f.id),
+    ['aud_2']
+  );
+
+  // Hash routing round-trip for #/audio and admin inspect #/admin/inspect/u1/audio
+  const parsedUserAudio = parseAppHashRoute('#/audio');
+  assert.deepEqual(parsedUserAudio, { kind: 'user', section: 'audio', folderId: '' });
+  assert.equal(serializeAppHashRoute(parsedUserAudio!), '#/audio');
+
+  const parsedInspectAudio = parseAppHashRoute('#/admin/inspect/u1/audio');
+  assert.deepEqual(parsedInspectAudio, {
+    kind: 'admin_inspect',
+    targetUid: 'u1',
+    section: 'audio',
+    folderId: '',
+    returnTab: 'users',
+  });
+  assert.equal(serializeAppHashRoute(parsedInspectAudio!), '#/admin/inspect/u1/audio');
+
+  // Elapsed timer formatting
+  assert.equal(formatAudioElapsedSeconds(-5), '0:00');
+  assert.equal(formatAudioElapsedSeconds(NaN), '0:00');
+  assert.equal(formatAudioElapsedSeconds(9), '0:09');
+  assert.equal(formatAudioElapsedSeconds(225), '3:45');
+  assert.equal(formatAudioElapsedSeconds(3725), '1:02:05');
+});
+
+

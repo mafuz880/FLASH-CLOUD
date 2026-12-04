@@ -9,6 +9,7 @@ import {
   LifeBuoy,
   Lock,
   Menu,
+  Music,
   Plus,
   Search,
   Star,
@@ -79,6 +80,7 @@ export function TopBar({
     { label: string; icon: React.ComponentType<{ className?: string }> }
   > = {
     gallery: { label: t.navGallery, icon: ImageIcon },
+    audio: { label: t.navAudio, icon: Music },
     files: { label: t.navFiles, icon: Folder },
     trash: { label: t.navTrash, icon: Trash2 },
     favourite: { label: t.navFavourite, icon: Star },
@@ -217,7 +219,7 @@ export function TopBar({
                       <div className="my-1.5 border-t border-[#EFEAFF] ecube:border-[#EAEAF0]" />
                     </>
                   )}
-                  {(['gallery', 'files', 'favourite', 'locker', 'trash'] as NavSection[]).map((sec) => {
+                  {(['gallery', 'audio', 'files', 'favourite', 'locker', 'trash'] as NavSection[]).map((sec) => {
                     const SIcon = sectionMeta[sec].icon;
                     const isSecActive = activeSection === sec;
                     return (

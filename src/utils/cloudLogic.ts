@@ -669,6 +669,24 @@ export function filterAndSearchItems(params: FilterParams): FilteredResult {
       };
     }
 
+    if (section === 'audio') {
+      return {
+        folders: [],
+        files: sortFilesList(
+          files.filter(
+            (f) =>
+              !f.isTrashed &&
+              !f.isLocked &&
+              f.category === 'audio' &&
+              (f.name.toLowerCase().includes(query) ||
+                f.mimeType.toLowerCase().includes(query) ||
+                f.category.toLowerCase().includes(query))
+          ),
+          sortBy
+        ),
+      };
+    }
+
     if (section === 'gallery') {
       return {
         folders: [],
@@ -677,8 +695,11 @@ export function filterAndSearchItems(params: FilterParams): FilteredResult {
             (f) =>
               !f.isTrashed &&
               !f.isLocked &&
-              (f.category === 'image' || f.category === 'video') &&
-              (galleryFilter === 'all' || f.category === galleryFilter) &&
+              (galleryFilter === 'audio'
+                ? f.category === 'audio'
+                : galleryFilter === 'all'
+                ? f.category === 'image' || f.category === 'video'
+                : f.category === galleryFilter) &&
               (f.name.toLowerCase().includes(query) || f.mimeType.toLowerCase().includes(query))
           ),
           sortBy
@@ -728,6 +749,15 @@ export function filterAndSearchItems(params: FilterParams): FilteredResult {
   }
 
   switch (section) {
+    case 'audio':
+      return {
+        folders: [],
+        files: sortFilesList(
+          files.filter((f) => !f.isTrashed && !f.isLocked && f.category === 'audio'),
+          sortBy
+        ),
+      };
+
     case 'gallery':
       return {
         folders: [],
@@ -736,8 +766,11 @@ export function filterAndSearchItems(params: FilterParams): FilteredResult {
             (f) =>
               !f.isTrashed &&
               !f.isLocked &&
-              (f.category === 'image' || f.category === 'video') &&
-              (galleryFilter === 'all' || f.category === galleryFilter)
+              (galleryFilter === 'audio'
+                ? f.category === 'audio'
+                : galleryFilter === 'all'
+                ? f.category === 'image' || f.category === 'video'
+                : f.category === galleryFilter)
           ),
           sortBy
         ),
@@ -4072,6 +4105,7 @@ export type ParsedAppRoute =
 
 const VALID_NAV_SECTIONS: readonly NavSection[] = [
   'gallery',
+  'audio',
   'files',
   'trash',
   'favourite',
@@ -4781,6 +4815,21 @@ export function parseZipCentralDirectory(
   const cdSlice = zipBytes.subarray(located.centralDirOffset);
   return parseZipCentralDirectoryEntries(cdSlice, located.totalEntries, maxEntries);
 }
+
+export function formatAudioElapsedSeconds(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return '0:00';
+  }
+  const rounded = Math.floor(seconds);
+  const hours = Math.floor(rounded / 3600);
+  const mins = Math.floor((rounded % 3600) / 60);
+  const secs = rounded % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 
 
 

@@ -8,9 +8,10 @@ import {
   FileText,
   FolderInput,
   ImageOff,
+  Loader2,
   Lock,
   MoreVertical,
-  Music,
+  Pause,
   Play,
   RotateCcw,
   ShieldAlert,
@@ -19,9 +20,11 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { CloudFile } from '../types/cloud';
+import type { InlineAudioPlaybackState } from '../hooks/useInlineAudioPlayer';
 import {
   buildGalleryThumbnailUrl,
   buildStorageUrl,
+  formatAudioElapsedSeconds,
   formatFileSize,
   formatShortDate,
 } from '../utils/cloudLogic';
@@ -36,6 +39,8 @@ interface FileCardProps {
   selectable?: boolean;
   selectionMode?: boolean;
   selected?: boolean;
+  audioPlayback?: InlineAudioPlaybackState;
+  onToggleAudioPlay?: (file: CloudFile) => void;
   onToggleSelect?: (file: CloudFile) => void;
   onPreview: (file: CloudFile) => void;
   onRename: (file: CloudFile) => void;
@@ -57,6 +62,8 @@ export function FileCard({
   selectable = false,
   selectionMode = false,
   selected = false,
+  audioPlayback,
+  onToggleAudioPlay,
   onToggleSelect,
   onPreview,
   onRename,
@@ -147,6 +154,17 @@ export function FileCard({
 
   const ext = file.name.split('.').pop()?.toUpperCase().slice(0, 5) || 'FILE';
   const isCardSelectionActive = Boolean(selectionMode && selectable);
+  const isAudioCard = file.category === 'audio';
+  const isThisAudioActive = isAudioCard && audioPlayback?.activeFileId === file.id;
+  const isAudioPlaying = Boolean(isThisAudioActive && audioPlayback?.isPlaying);
+  const isAudioBuffering = Boolean(isThisAudioActive && audioPlayback?.isBuffering);
+  const isAudioError = Boolean(isThisAudioActive && audioPlayback?.hasError);
+  const audioCurrentTimeSec = isThisAudioActive ? audioPlayback?.currentTimeSec || 0 : 0;
+  const audioDurationSec = isThisAudioActive ? audioPlayback?.durationSec || 0 : 0;
+  const audioProgressPct =
+    audioDurationSec > 0
+      ? Math.max(0, Math.min(100, (audioCurrentTimeSec / audioDurationSec) * 100))
+      : 0;
 
   return (
     <article
@@ -450,92 +468,193 @@ export function FileCard({
         </div>
       </div>
 
-      {/* Visual Thumbnail / File Icon */}
-      <button
-        ref={thumbRef}
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (isCardSelectionActive) {
-            onToggleSelect?.(file);
-            return;
-          }
-          onPreview(file);
-        }}
-        aria-label={
-          isCardSelectionActive
-            ? selected
-              ? `Deselect ${file.name}`
-              : `Select ${file.name}`
-            : `Preview ${file.name}`
-        }
-        className="w-full aspect-[4/3] rounded-lg sm:rounded-xl overflow-hidden bg-[#F6F3FF] border border-[#EDE7FD] ecube:bg-[#F3F3F7] ecube:border-[#E2E2EC] flex items-center justify-center relative mb-2 sm:mb-3 cursor-pointer"
-      >
-        {file.category === 'image' && !imgError && activeImgSrc ? (
-          <>
-            {!imgLoaded && (
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-[#EFEAFF] ecube:bg-[#E4E4EE] animate-pulse"
+      {/* Visual Thumbnail / File Icon / Inline Audio Quick-Play Stage */}
+      {isAudioCard ? (
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isCardSelectionActive) {
+              onToggleSelect?.(file);
+              return;
+            }
+            onPreview(file);
+          }}
+          className={`w-full aspect-[4/3] rounded-lg sm:rounded-xl overflow-hidden border flex flex-col items-center justify-center relative mb-2 sm:mb-3 cursor-pointer transition-colors ${
+            isAudioPlaying
+              ? 'bg-[#EFE8FF] border-[#7C4DFF]/55 ecube:bg-[#EAEAF2] ecube:border-[#0C0C14]/55'
+              : 'bg-[#F6F3FF] border-[#EDE7FD] ecube:bg-[#F3F3F7] ecube:border-[#E2E2EC]'
+          }`}
+        >
+          {/* Subtle top waveform silhouette */}
+          <div
+            className="flex items-end gap-1 h-4 sm:h-5 mb-1.5 sm:mb-2 pointer-events-none"
+            aria-hidden="true"
+          >
+            {[0.45, 0.85, 0.6, 1, 0.55].map((scale, idx) => (
+              <span
+                key={idx}
+                className={`w-1 rounded-full transition-opacity ${
+                  isAudioPlaying
+                    ? 'bg-[#5423B8] ecube:bg-[#0C0C14] animate-pulse motion-reduce:animate-none'
+                    : 'bg-[#5423B8]/30 ecube:bg-[#0C0C14]/25'
+                }`}
+                style={{
+                  height: `${Math.round(scale * 100)}%`,
+                  animationDelay: `${idx * 90}ms`,
+                }}
               />
+            ))}
+          </div>
+
+          <button
+            type="button"
+            data-testid={`audio-play-toggle-${file.id}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCardSelectionActive) {
+                onToggleSelect?.(file);
+                return;
+              }
+              if (onToggleAudioPlay) {
+                onToggleAudioPlay(file);
+              } else {
+                onPreview(file);
+              }
+            }}
+            aria-label={
+              isCardSelectionActive
+                ? selected
+                  ? `Deselect ${file.name}`
+                  : `Select ${file.name}`
+                : isAudioPlaying
+                ? `${t.pauseAudioBtn} ${file.name}`
+                : `${t.playAudioBtn} ${file.name}`
+            }
+            className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#5423B8] hover:bg-[#43189C] text-white ecube:bg-white ecube:hover:bg-[#E8E8F0] ecube:border-[1.5px] ecube:border-[#0C0C14] ecube:text-[#0C0C14] flex items-center justify-center shadow-[0_6px_16px_rgba(84,35,184,0.26)] ecube:shadow-[0_4px_12px_rgba(12,12,20,0.12)] active:scale-95 transition-all cursor-pointer"
+          >
+            {isAudioBuffering ? (
+              <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-spin motion-reduce:animate-none" />
+            ) : isAudioPlaying ? (
+              <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
+            ) : (
+              <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current ml-0.5" />
             )}
-            <img
-              ref={imgRef}
-              src={activeImgSrc || undefined}
-              alt={file.name}
-              loading={priorityLoad ? 'eager' : 'lazy'}
-              fetchPriority={priorityLoad ? 'high' : 'auto'}
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onLoad={() => setImgLoaded(true)}
-              onError={handleImageError}
-              className={`w-full h-full object-contain p-0.5 sm:p-1 group-hover:scale-[1.02] transition-all duration-150 ${
-                imgLoaded ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-          </>
-        ) : file.category === 'video' ? (
-          <div className="w-full h-full relative bg-[#1E1B4B] ecube:bg-[#141420] flex items-center justify-center">
-            {file.previewUrl && file.previewUrl.startsWith('/assets/') && !imgError ? (
+          </button>
+
+          <div className="mt-1.5 sm:mt-2 px-2 text-center max-w-full">
+            {isAudioError ? (
+              <span className="text-[9px] sm:text-[10px] font-semibold text-red-600 ecube:text-[#0C0C14] line-clamp-1">
+                {t.audioInlineError}
+              </span>
+            ) : isThisAudioActive && (audioDurationSec > 0 || audioCurrentTimeSec > 0) ? (
+              <span className="text-[9.5px] sm:text-[11px] font-bold tracking-tight text-[#5423B8] ecube:text-[#0C0C14] font-mono tabular-nums">
+                {formatAudioElapsedSeconds(audioCurrentTimeSec)}
+                {audioDurationSec > 0 ? ` / ${formatAudioElapsedSeconds(audioDurationSec)}` : ''}
+              </span>
+            ) : (
+              <span className="text-[9.5px] sm:text-[11px] font-bold tracking-wider text-[#5423B8] ecube:text-[#0C0C14] font-mono">
+                {isAudioBuffering ? t.loadingAudioLabel : ext}
+              </span>
+            )}
+          </div>
+
+          {isThisAudioActive && audioDurationSec > 0 && (
+            <div
+              className="absolute bottom-0 inset-x-0 h-1 bg-[#E5DCFA] ecube:bg-[#DCDCE6]"
+              aria-hidden="true"
+            >
+              <div
+                className="h-full bg-[#5423B8] ecube:bg-[#0C0C14] transition-[width] duration-150"
+                style={{ width: `${audioProgressPct}%` }}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        <button
+          ref={thumbRef}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isCardSelectionActive) {
+              onToggleSelect?.(file);
+              return;
+            }
+            onPreview(file);
+          }}
+          aria-label={
+            isCardSelectionActive
+              ? selected
+                ? `Deselect ${file.name}`
+                : `Select ${file.name}`
+              : `Preview ${file.name}`
+          }
+          className="w-full aspect-[4/3] rounded-lg sm:rounded-xl overflow-hidden bg-[#F6F3FF] border border-[#EDE7FD] ecube:bg-[#F3F3F7] ecube:border-[#E2E2EC] flex items-center justify-center relative mb-2 sm:mb-3 cursor-pointer"
+        >
+          {file.category === 'image' && !imgError && activeImgSrc ? (
+            <>
+              {!imgLoaded && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-[#EFEAFF] ecube:bg-[#E4E4EE] animate-pulse"
+                />
+              )}
               <img
-                src={file.previewUrl}
+                ref={imgRef}
+                src={activeImgSrc || undefined}
                 alt={file.name}
                 loading={priorityLoad ? 'eager' : 'lazy'}
-                onError={() => setImgError(true)}
-                className="w-full h-full object-contain opacity-90"
+                fetchPriority={priorityLoad ? 'high' : 'auto'}
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onLoad={() => setImgLoaded(true)}
+                onError={handleImageError}
+                className={`w-full h-full object-contain p-0.5 sm:p-1 group-hover:scale-[1.02] transition-all duration-150 ${
+                  imgLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
               />
-            ) : nearViewport ? (
-              <video
-                src={inlineUrl}
-                muted
-                playsInline
-                preload="metadata"
-                className="w-full h-full object-contain opacity-85"
-              />
-            ) : null}
-            <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-              <span className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/90 text-[#5423B8] ecube:bg-white ecube:text-[#0C0C14] flex items-center justify-center shadow-md">
-                <Play className="w-3.5 h-3.5 sm:w-5 sm:h-5 fill-[#5423B8] ecube:fill-[#0C0C14] ml-0.5" />
+            </>
+          ) : file.category === 'video' ? (
+            <div className="w-full h-full relative bg-[#1E1B4B] ecube:bg-[#141420] flex items-center justify-center">
+              {file.previewUrl && file.previewUrl.startsWith('/assets/') && !imgError ? (
+                <img
+                  src={file.previewUrl}
+                  alt={file.name}
+                  loading={priorityLoad ? 'eager' : 'lazy'}
+                  onError={() => setImgError(true)}
+                  className="w-full h-full object-contain opacity-90"
+                />
+              ) : nearViewport ? (
+                <video
+                  src={inlineUrl}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="w-full h-full object-contain opacity-85"
+                />
+              ) : null}
+              <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                <span className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/90 text-[#5423B8] ecube:bg-white ecube:text-[#0C0C14] flex items-center justify-center shadow-md">
+                  <Play className="w-3.5 h-3.5 sm:w-5 sm:h-5 fill-[#5423B8] ecube:fill-[#0C0C14] ml-0.5" />
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-1 text-[#5423B8] ecube:text-[#0C0C14] px-1.5 text-center">
+              {file.category === 'document' ? (
+                <FileText className="w-7 h-7 sm:w-10 sm:h-10" />
+              ) : file.category === 'image' ? (
+                <ImageOff className="w-7 h-7 sm:w-9 sm:h-9 text-[#7C5AC8] ecube:text-[#4A4A58]" />
+              ) : (
+                <FileIcon className="w-7 h-7 sm:w-10 sm:h-10" />
+              )}
+              <span className="text-[9.5px] sm:text-[11px] font-bold tracking-wider text-[#5423B8] ecube:text-[#0C0C14] font-mono">
+                {ext}
               </span>
             </div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center gap-1 text-[#5423B8] ecube:text-[#0C0C14] px-1.5 text-center">
-            {file.category === 'audio' ? (
-              <Music className="w-7 h-7 sm:w-10 sm:h-10" />
-            ) : file.category === 'document' ? (
-              <FileText className="w-7 h-7 sm:w-10 sm:h-10" />
-            ) : file.category === 'image' ? (
-              <ImageOff className="w-7 h-7 sm:w-9 sm:h-9 text-[#7C5AC8] ecube:text-[#4A4A58]" />
-            ) : (
-              <FileIcon className="w-7 h-7 sm:w-10 sm:h-10" />
-            )}
-            <span className="text-[9.5px] sm:text-[11px] font-bold tracking-wider text-[#5423B8] ecube:text-[#0C0C14] font-mono">
-              {ext}
-            </span>
-          </div>
-        )}
-      </button>
+          )}
+        </button>
+      )}
 
       {/* File Title + Unboxed Metadata */}
       <div className="mb-1.5 sm:mb-2.5 min-w-0">

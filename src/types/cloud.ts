@@ -1,10 +1,10 @@
-export type NavSection = 'gallery' | 'files' | 'trash' | 'favourite' | 'locker';
+export type NavSection = 'gallery' | 'audio' | 'files' | 'trash' | 'favourite' | 'locker';
 
 export type AdminConsoleTab = 'users' | 'analytics' | 'activity' | 'files';
 
 export type FileCategory = 'image' | 'video' | 'audio' | 'document' | 'other';
 
-export type GalleryMediaFilter = 'all' | 'image' | 'video';
+export type GalleryMediaFilter = 'all' | 'image' | 'video' | 'audio';
 
 export type FileSortOrder = 'newest' | 'oldest' | 'largest' | 'smallest';
 

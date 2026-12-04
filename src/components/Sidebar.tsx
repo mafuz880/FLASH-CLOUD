@@ -121,6 +121,7 @@ export function Sidebar({
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: 'gallery', label: t.navGallery, icon: ImageIcon },
+    { id: 'audio', label: t.navAudio, icon: Music },
     { id: 'files', label: t.navFiles, icon: Folder },
     { id: 'trash', label: t.navTrash, icon: Trash2 },
     { id: 'favourite', label: t.navFavourite, icon: Star },

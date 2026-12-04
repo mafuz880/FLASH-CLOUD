@@ -5,6 +5,7 @@ import {
   Download,
   Image as ImageIcon,
   Lock,
+  Music,
   RotateCcw,
   Star,
   Trash2,
@@ -36,6 +37,7 @@ import { FilterDropdown } from './FilterDropdown';
 import { FolderCard } from './FolderCard';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+import { useInlineAudioPlayer } from '../hooks/useInlineAudioPlayer';
 import { useSwipeDrawer } from '../hooks/useSwipeDrawer';
 
 interface InspectUserWorkspaceProps {
@@ -91,6 +93,19 @@ export function InspectUserWorkspace({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(() => new Set());
   const [bulkDownloadBusy, setBulkDownloadBusy] = useState(false);
+  const { audioPlayback, toggleFilePlayback, stopAudioPlayback } = useInlineAudioPlayer();
+
+  useEffect(() => {
+    stopAudioPlayback();
+  }, [user.uid, stopAudioPlayback]);
+
+  const handleInspectPreviewFile = useCallback(
+    (file: CloudFile) => {
+      stopAudioPlayback();
+      onPreviewFile(file);
+    },
+    [stopAudioPlayback, onPreviewFile]
+  );
 
   const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
   const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
@@ -266,7 +281,7 @@ export function InspectUserWorkspace({
         recentItems={recentItems}
         onSelectSection={handleSelectSection}
         onOpenRecentFolder={handleOpenFolder}
-        onOpenRecentFile={onPreviewFile}
+        onOpenRecentFile={handleInspectPreviewFile}
         onOpenUpload={onExitInspect}
         onOpenHelpline={noop}
         onSignOut={onExitInspect}
@@ -330,7 +345,7 @@ export function InspectUserWorkspace({
 
             {activeSection === 'gallery' && (
               <div
-                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA] ecube:bg-[#EAEAF2] ecube:border-[#DCDCE6]"
+                className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F1FF] border border-[#E5DCFA] ecube:bg-[#EAEAF2] ecube:border-[#DCDCE6] max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 role="tablist"
                 aria-label="Gallery media filter"
               >
@@ -339,6 +354,7 @@ export function InspectUserWorkspace({
                     { id: 'all', label: t.allMedia },
                     { id: 'image', label: t.photos },
                     { id: 'video', label: t.videos },
+                    { id: 'audio', label: t.audioTabLabel },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -347,7 +363,7 @@ export function InspectUserWorkspace({
                     role="tab"
                     aria-selected={galleryFilter === tab.id}
                     onClick={() => setGalleryFilter(tab.id)}
-                    className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-3 sm:px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       galleryFilter === tab.id
                         ? 'bg-[#5423B8] text-white ecube:bg-white ecube:text-[#0C0C14] ecube:ring-1 ecube:ring-[#0C0C14]/15 shadow-sm'
                         : 'text-[#4338CA] hover:bg-white/70 ecube:text-[#4A4A58] ecube:hover:bg-white/70 ecube:hover:text-[#0C0C14]'
@@ -357,6 +373,13 @@ export function InspectUserWorkspace({
                   </button>
                 ))}
               </div>
+            )}
+
+            {activeSection === 'audio' && (
+              <p className="inline-flex items-center gap-1.5 text-xs text-[#5423B8] ecube:text-[#0C0C14] font-semibold">
+                <Music className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{t.audioSectionHint}</span>
+              </p>
             )}
 
             {activeSection === 'trash' && (
@@ -490,7 +513,10 @@ export function InspectUserWorkspace({
           {visibleItems.folders.length === 0 && visibleItems.files.length === 0 ? (
             <div className="mt-10 max-w-md mx-auto rounded-3xl border border-[#EFEAFF] bg-[#FAF8FF] ecube:border-[#DCDCE6] ecube:bg-white p-8 text-center">
               <div className="w-14 h-14 rounded-2xl bg-[#EDE7FD] text-[#5423B8] ecube:bg-[#EAEAF2] ecube:text-[#0C0C14] flex items-center justify-center mx-auto mb-4">
-                {activeSection === 'gallery' ? (
+                {activeSection === 'audio' ||
+                (activeSection === 'gallery' && galleryFilter === 'audio') ? (
+                  <Music className="w-7 h-7" />
+                ) : activeSection === 'gallery' ? (
                   <ImageIcon className="w-7 h-7" />
                 ) : activeSection === 'trash' ? (
                   <Trash2 className="w-7 h-7" />
@@ -505,6 +531,9 @@ export function InspectUserWorkspace({
               <h2 className="text-base font-bold text-[#1E1B4B] ecube:text-[#0C0C14] mb-1.5">
                 {searchQuery.trim()
                   ? t.emptySearchTitle
+                  : activeSection === 'audio' ||
+                    (activeSection === 'gallery' && galleryFilter === 'audio')
+                  ? t.emptyAudioTitle
                   : activeSection === 'gallery'
                   ? t.emptyGalleryTitle
                   : activeSection === 'trash'
@@ -566,8 +595,10 @@ export function InspectUserWorkspace({
                   selectable
                   selectionMode={selectionMode}
                   selected={selectedFileIds.has(file.id)}
+                  audioPlayback={audioPlayback}
+                  onToggleAudioPlay={toggleFilePlayback}
                   onToggleSelect={handleToggleSelectFile}
-                  onPreview={onPreviewFile}
+                  onPreview={handleInspectPreviewFile}
                   onRename={noop}
                   onTransferFolder={noop}
                   onToggleFavorite={noop}

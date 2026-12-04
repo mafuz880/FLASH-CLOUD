@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowBigUp,
   ArrowLeft,
   ArrowRight,
@@ -8,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   CloudUpload,
+  Code2,
   Copy,
   CornerDownLeft,
   Database,
@@ -16,6 +18,7 @@ import {
   Eye,
   EyeOff,
   File as FileIcon,
+  FileSpreadsheet,
   FileText,
   Folder,
   FolderInput,
@@ -33,7 +36,9 @@ import {
   Send,
   ShieldCheck,
   Star,
+  Table2,
   Trash2,
+  Video as VideoIcon,
   X,
 } from 'lucide-react';
 import type { CloudFile, CloudFolder } from '../types/cloud';
@@ -49,8 +54,10 @@ import {
   clampPanOffset,
   advanceUploadThroughputTracker,
   computeBatchUploadProgress,
+  decodeTextSliceSafely,
   estimatePreUploadTotalEta,
   estimateUploadSpeedAndEta,
+  extractFileExtension,
   filterOutDuplicateQueueFiles,
   computeFocalZoomState,
   computePullDismissVisuals,
@@ -61,10 +68,15 @@ import {
   formatShortDate,
   inspectQueueDuplicates,
   isSchemaOrRlsErrorMessage,
+  locateZipCentralDirectoryFromTail,
   mergeUploadQueueFiles,
+  parseDelimitedTablePreview,
   parseRecentUploadSpeedSnapshot,
+  parseZipCentralDirectory,
+  parseZipCentralDirectoryEntries,
   resolveBaselineUploadSpeed,
   resolveCarouselPagerSlots,
+  resolveFilePreviewKind,
   resolveTargetSlideDirection,
   serializeRecentUploadSpeedSnapshot,
   shouldDismissVerticalSwipe,
@@ -72,17 +84,22 @@ import {
   stepCarouselIndex,
   validateLockerPin,
   type BaselineUploadSpeedResult,
+  type DelimitedTablePreview,
   type MediaPanOffset,
   type UploadThroughputTracker,
+  type ZipDirectorySummary,
 } from '../utils/cloudLogic';
 import {
   formatActiveBatchTotalEta,
+  formatArchiveItemCount,
   formatBatchCompletedCount,
   formatDuplicateWarningSummary,
+  formatFriendlyFileFormatLabel,
   formatPreUploadTotalEta,
   formatQueueOverflowWarning,
   formatQueueSummary,
   formatSelectedFilesSummary,
+  formatSpreadsheetStats,
   formatTransferSpeed,
   formatUploadEta,
   localizeLockerPinError,
@@ -1230,6 +1247,86 @@ interface PreviewSlideMediaProps {
   onCenterImageZoomableChange?: (ready: boolean) => void;
 }
 
+const PREVIEW_TEXT_MAX_BYTES = 512 * 1024;
+const PREVIEW_ZIP_TAIL_BYTES = 131072;
+const PREVIEW_ZIP_MAX_FULL_BYTES = 12 * 1024 * 1024;
+
+async function readResponseBytesCapped(
+  res: Response,
+  maxBytes: number
+): Promise<{ bytes: Uint8Array; reachedCap: boolean }> {
+  if (!res.body) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      return { bytes: buf.subarray(0, maxBytes), reachedCap: true };
+    }
+    return { bytes: buf, reachedCap: false };
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let reachedCap = false;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (total + value.byteLength > maxBytes) {
+        const needed = maxBytes - total;
+        if (needed > 0) {
+          chunks.push(value.subarray(0, needed));
+          total += needed;
+        }
+        reachedCap = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bytes: combined, reachedCap };
+}
+
+function parseContentRangeHeader(
+  headerValue: string | null
+): { start: number; end: number; total: number } | null {
+  if (!headerValue) return null;
+  const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(headerValue.trim());
+  if (!match) return null;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  const total = match[3] === '*' ? end + 1 : Number(match[3]);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(total)) {
+    return null;
+  }
+  return { start, end, total };
+}
+
+type BuiltInPreviewState =
+  | { status: 'idle' | 'loading' }
+  | {
+      status: 'text';
+      rawText: string;
+      prettyJson: string | null;
+      table: DelimitedTablePreview | null;
+      truncated: boolean;
+      svgBlobUrl: string | null;
+    }
+  | { status: 'zip'; summary: ZipDirectorySummary }
+  | { status: 'fallback' };
+
 function PreviewSlideMedia({
   slotFile,
   slotRole,
@@ -1246,24 +1343,246 @@ function PreviewSlideMedia({
   isVideoControlBarTarget,
   onCenterImageZoomableChange,
 }: PreviewSlideMediaProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const inlineUrl = buildStorageUrl(slotFile, false);
   const staticAssetFallback =
     slotFile.previewUrl && slotFile.previewUrl.startsWith('/assets/') ? slotFile.previewUrl : '';
+  const previewKind = resolveFilePreviewKind(slotFile.mimeType, slotFile.name, slotFile.category);
+  const fileExt = extractFileExtension(slotFile.name);
+  const formatLabel = formatFriendlyFileFormatLabel(slotFile.mimeType, slotFile.name, lang);
+  const extBadge = (fileExt || 'FILE').toUpperCase().slice(0, 6);
+
   const [useFallbackSrc, setUseFallbackSrc] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [mediaFailed, setMediaFailed] = useState(false);
+  const [builtinState, setBuiltinState] = useState<BuiltInPreviewState>({ status: 'idle' });
+  const [viewMode, setViewMode] = useState<'formatted' | 'raw'>('formatted');
+  const [copiedText, setCopiedText] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wasPlayingBeforePauseRef = useRef(false);
 
   React.useEffect(() => {
     setUseFallbackSrc(false);
     setImgFailed(false);
+    setMediaFailed(false);
+    setViewMode('formatted');
+    setCopiedText(false);
     wasPlayingBeforePauseRef.current = false;
   }, [slotFile.id, inlineUrl]);
 
+  const needsBuiltinFetch =
+    slotRole === 'center' &&
+    Boolean(inlineUrl) &&
+    (previewKind === 'csv' ||
+      previewKind === 'json' ||
+      previewKind === 'text' ||
+      previewKind === 'svg' ||
+      previewKind === 'zip');
+
+  React.useEffect(() => {
+    if (!needsBuiltinFetch) {
+      setBuiltinState({ status: 'idle' });
+      return;
+    }
+
+    const controller = new AbortController();
+    let createdBlobUrl: string | null = null;
+    setBuiltinState({ status: 'loading' });
+
+    const loadPreview = async () => {
+      try {
+        if (previewKind === 'zip') {
+          const res = await fetch(inlineUrl, {
+            headers: { Range: `bytes=-${PREVIEW_ZIP_TAIL_BYTES}` },
+            signal: controller.signal,
+          });
+          if (!res.ok && res.status !== 206) {
+            throw new Error('Zip fetch failed');
+          }
+
+          const contentRange = parseContentRangeHeader(res.headers.get('content-range'));
+          const declaredLen = Number(res.headers.get('content-length') || '0');
+          if (res.status !== 206 && declaredLen > PREVIEW_ZIP_MAX_FULL_BYTES) {
+            setBuiltinState({ status: 'fallback' });
+            return;
+          }
+
+          const { bytes, reachedCap } = await readResponseBytesCapped(
+            res,
+            PREVIEW_ZIP_MAX_FULL_BYTES
+          );
+          if (controller.signal.aborted) return;
+          if (res.status !== 206 && reachedCap) {
+            setBuiltinState({ status: 'fallback' });
+            return;
+          }
+
+          if (res.status === 206 && contentRange) {
+            const tailStart = contentRange.start;
+            const located = locateZipCentralDirectoryFromTail(bytes);
+            if (!located.valid) {
+              setBuiltinState({ status: 'fallback' });
+              return;
+            }
+            if (located.isZip64) {
+              setBuiltinState({
+                status: 'zip',
+                summary: {
+                  valid: false,
+                  totalEntries: located.totalEntries,
+                  entries: [],
+                  truncated: false,
+                  hasEncryptedEntries: false,
+                  isZip64: true,
+                },
+              });
+              return;
+            }
+            if (located.totalEntries === 0) {
+              setBuiltinState({
+                status: 'zip',
+                summary: {
+                  valid: true,
+                  totalEntries: 0,
+                  entries: [],
+                  truncated: false,
+                  hasEncryptedEntries: false,
+                  isZip64: false,
+                },
+              });
+              return;
+            }
+
+            if (located.centralDirOffset >= tailStart) {
+              const localOffset = located.centralDirOffset - tailStart;
+              const summary = parseZipCentralDirectoryEntries(
+                bytes.subarray(localOffset),
+                located.totalEntries,
+                200
+              );
+              setBuiltinState({ status: 'zip', summary });
+              return;
+            }
+
+            if (located.centralDirSize > 0 && located.centralDirSize <= 2 * 1024 * 1024) {
+              const cdRes = await fetch(inlineUrl, {
+                headers: {
+                  Range: `bytes=${located.centralDirOffset}-${
+                    located.centralDirOffset + located.centralDirSize - 1
+                  }`,
+                },
+                signal: controller.signal,
+              });
+              if (cdRes.ok || cdRes.status === 206) {
+                const { bytes: cdBytes } = await readResponseBytesCapped(
+                  cdRes,
+                  2 * 1024 * 1024
+                );
+                if (controller.signal.aborted) return;
+                const summary = parseZipCentralDirectoryEntries(
+                  cdBytes,
+                  located.totalEntries,
+                  200
+                );
+                setBuiltinState({ status: 'zip', summary });
+                return;
+              }
+            }
+            setBuiltinState({ status: 'fallback' });
+            return;
+          }
+
+          const summary = parseZipCentralDirectory(bytes, 200);
+          if (!summary.valid && !summary.isZip64) {
+            setBuiltinState({ status: 'fallback' });
+            return;
+          }
+          setBuiltinState({ status: 'zip', summary });
+          return;
+        }
+
+        const res = await fetch(inlineUrl, {
+          headers: { Range: `bytes=0-${PREVIEW_TEXT_MAX_BYTES - 1}` },
+          signal: controller.signal,
+        });
+        if (!res.ok && res.status !== 206) {
+          throw new Error('Text fetch failed');
+        }
+        const contentRange = parseContentRangeHeader(res.headers.get('content-range'));
+        const { bytes, reachedCap } = await readResponseBytesCapped(res, PREVIEW_TEXT_MAX_BYTES);
+        if (controller.signal.aborted) return;
+
+        const decoded = decodeTextSliceSafely(bytes);
+        if (decoded.isBinary) {
+          setBuiltinState({ status: 'fallback' });
+          return;
+        }
+
+        const truncated =
+          reachedCap ||
+          (res.status === 206 && contentRange !== null && contentRange.total > bytes.byteLength) ||
+          slotFile.sizeBytes > PREVIEW_TEXT_MAX_BYTES;
+
+        let prettyJson: string | null = null;
+        if (previewKind === 'json' && !truncated) {
+          try {
+            prettyJson = JSON.stringify(JSON.parse(decoded.text), null, 2);
+          } catch {
+            prettyJson = null;
+          }
+        }
+
+        let table: DelimitedTablePreview | null = null;
+        if (previewKind === 'csv') {
+          table = parseDelimitedTablePreview(
+            decoded.text,
+            fileExt === 'tsv' ? '\t' : ',',
+            200,
+            40
+          );
+        }
+
+        if (previewKind === 'svg' && !truncated && /<svg[\s>]/i.test(decoded.text)) {
+          createdBlobUrl = URL.createObjectURL(
+            new Blob([decoded.text], { type: 'image/svg+xml;charset=utf-8' })
+          );
+        }
+
+        setBuiltinState({
+          status: 'text',
+          rawText: decoded.text,
+          prettyJson,
+          table,
+          truncated,
+          svgBlobUrl: createdBlobUrl,
+        });
+      } catch {
+        if (!controller.signal.aborted) {
+          setBuiltinState({ status: 'fallback' });
+        }
+      }
+    };
+
+    void loadPreview();
+    return () => {
+      controller.abort();
+      if (createdBlobUrl) {
+        URL.revokeObjectURL(createdBlobUrl);
+      }
+    };
+  }, [needsBuiltinFetch, inlineUrl, previewKind, fileExt, slotFile.sizeBytes]);
+
   const activeImgSrc = useFallbackSrc && staticAssetFallback ? staticAssetFallback : inlineUrl;
+  const activeSvgGraphicUrl =
+    previewKind === 'svg' &&
+    builtinState.status === 'text' &&
+    builtinState.svgBlobUrl &&
+    viewMode === 'formatted'
+      ? builtinState.svgBlobUrl
+      : '';
   const isZoomableImgReady =
-    slotFile.category === 'image' && !imgFailed && Boolean(activeImgSrc);
+    (previewKind === 'image' && !imgFailed && Boolean(activeImgSrc)) ||
+    (previewKind === 'svg' && !imgFailed && Boolean(activeSvgGraphicUrl));
 
   React.useEffect(() => {
     if (slotRole === 'center') {
@@ -1273,7 +1592,7 @@ function PreviewSlideMedia({
 
   React.useEffect(() => {
     const videoEl = videoRef.current;
-    if (!videoEl || slotRole !== 'center' || slotFile.category !== 'video') return;
+    if (!videoEl || slotRole !== 'center' || previewKind !== 'video') return;
     if (isPausedForSlide) {
       if (!videoEl.paused) {
         wasPlayingBeforePauseRef.current = true;
@@ -1283,13 +1602,73 @@ function PreviewSlideMedia({
       wasPlayingBeforePauseRef.current = false;
       void videoEl.play().catch(() => {});
     }
-  }, [isPausedForSlide, slotRole, slotFile.category]);
+  }, [isPausedForSlide, slotRole, previewKind]);
 
   const isCenter = slotRole === 'center';
   const isZoomableSlot =
-    isCenter && (isZoomableImgReady || slotFile.category === 'video');
+    isCenter && (isZoomableImgReady || (previewKind === 'video' && !mediaFailed));
   const activeRotation = isCenter ? rotationDeg : 0;
   const rotatedFrame = computeRotatedMediaFrame(stageWidth, stageHeight, activeRotation);
+
+  const handleCopyPreviewText = async (textToCopy: string) => {
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopiedText(true);
+      window.setTimeout(() => setCopiedText(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const renderFormatFallbackCard = (options: {
+    icon: React.ReactNode;
+    title: string;
+    subtitle: string;
+  }) => (
+    <div
+      data-no-swipe="true"
+      className="bg-neutral-950 ecube:bg-white rounded-2xl p-6 sm:p-8 border border-white/15 ecube:border-[#DCDCE6] text-center max-w-sm w-full mx-4 ecube:shadow-lg"
+    >
+      <div className="w-12 h-12 rounded-xl bg-white/10 ecube:bg-[#F3F3F7] border border-white/15 ecube:border-[#DCDCE6] flex items-center justify-center mx-auto mb-3 text-[#C4B5FD] ecube:text-[#0C0C14]">
+        {options.icon}
+      </div>
+      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/10 ecube:bg-[#EAEAF2] border border-white/15 ecube:border-[#DCDCE6] text-[10px] font-mono font-bold tracking-wider text-[#C4B5FD] ecube:text-[#0C0C14] mb-2">
+        <span>{extBadge}</span>
+      </div>
+      <p className="text-sm font-bold text-white ecube:text-[#0C0C14] mb-1 [overflow-wrap:anywhere]">
+        {options.title}
+      </p>
+      <p className="text-[11px] font-medium text-white/75 ecube:text-[#4A4A58] mb-2 tabular-nums">
+        {formatLabel} · {formatFileSize(slotFile.sizeBytes)}
+      </p>
+      <p className="text-xs text-white/65 ecube:text-[#4A4A58] mb-5 leading-relaxed">
+        {options.subtitle}
+      </p>
+      {isCenter && (
+        <a
+          href={downloadUrl}
+          download={slotFile.name}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white hover:bg-[#6D38DE] ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold transition-colors"
+        >
+          <Download className="w-4 h-4" />
+          <span>{t.downloadFileBtn}</span>
+        </a>
+      )}
+    </div>
+  );
+
+  const renderLoadingCard = () => (
+    <div
+      data-no-swipe="true"
+      className="bg-neutral-950 ecube:bg-white rounded-2xl p-6 sm:p-8 border border-white/15 ecube:border-[#DCDCE6] text-center max-w-sm w-full mx-4 ecube:shadow-lg"
+    >
+      <Loader2 className="w-8 h-8 animate-spin text-[#C4B5FD] ecube:text-[#0C0C14] mx-auto mb-3" />
+      <p className="text-sm font-semibold text-white ecube:text-[#0C0C14] mb-1 [overflow-wrap:anywhere]">
+        {slotFile.name}
+      </p>
+      <p className="text-xs text-white/65 ecube:text-[#4A4A58]">{t.loadingPreview}</p>
+    </div>
+  );
 
   return (
     <div
@@ -1321,131 +1700,532 @@ function PreviewSlideMedia({
         }}
         className="shrink-0 flex items-center justify-center motion-reduce:transition-none"
       >
-      {slotFile.category === 'image' ? (
-        !imgFailed && activeImgSrc ? (
-          <img
-            key={slotFile.id}
-            src={activeImgSrc}
-            alt={slotFile.name}
-            draggable={false}
-            loading="eager"
-            referrerPolicy="no-referrer"
-            onError={() => {
-              if (
-                !useFallbackSrc &&
-                staticAssetFallback &&
-                staticAssetFallback !== inlineUrl
-              ) {
-                setUseFallbackSrc(true);
-              } else {
-                setImgFailed(true);
-              }
-            }}
-            className="w-full h-full object-contain shadow-2xl"
-          />
-        ) : (
-          <div className="bg-neutral-950 ecube:bg-white rounded-2xl p-6 sm:p-8 border border-white/15 ecube:border-[#DCDCE6] text-center max-w-sm mx-4 text-white ecube:text-[#0C0C14] ecube:shadow-lg">
-            <ImageOff className="w-11 h-11 text-[#A78BFA] ecube:text-[#0C0C14] mx-auto mb-3" />
-            <p className="text-sm font-bold text-white ecube:text-[#0C0C14] mb-1 break-words">{slotFile.name}</p>
-            <p className="text-xs text-white/65 ecube:text-[#4A4A58] mb-4">{t.previewUnavailableImg}</p>
-            {isCenter && (
-              <button
-                type="button"
-                onClick={() => {
-                  setUseFallbackSrc(false);
-                  setImgFailed(false);
-                }}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#5423B8] text-white hover:bg-[#6D38DE] ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold cursor-pointer"
+        {previewKind === 'image' ? (
+          !imgFailed && activeImgSrc ? (
+            <img
+              key={slotFile.id}
+              src={activeImgSrc}
+              alt={slotFile.name}
+              draggable={false}
+              loading="eager"
+              referrerPolicy="no-referrer"
+              onError={() => {
+                if (
+                  !useFallbackSrc &&
+                  staticAssetFallback &&
+                  staticAssetFallback !== inlineUrl
+                ) {
+                  setUseFallbackSrc(true);
+                } else {
+                  setImgFailed(true);
+                }
+              }}
+              className="w-full h-full object-contain shadow-2xl"
+            />
+          ) : (
+            <div
+              data-no-swipe="true"
+              className="bg-neutral-950 ecube:bg-white rounded-2xl p-6 sm:p-8 border border-white/15 ecube:border-[#DCDCE6] text-center max-w-sm mx-4 text-white ecube:text-[#0C0C14] ecube:shadow-lg"
+            >
+              <ImageOff className="w-11 h-11 text-[#A78BFA] ecube:text-[#0C0C14] mx-auto mb-3" />
+              <p className="text-sm font-bold text-white ecube:text-[#0C0C14] mb-1 break-words">
+                {slotFile.name}
+              </p>
+              <p className="text-xs text-white/65 ecube:text-[#4A4A58] mb-4">
+                {t.previewUnavailableImg}
+              </p>
+              {isCenter && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseFallbackSrc(false);
+                      setImgFailed(false);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/20 ecube:bg-white ecube:border-[#DCDCE6] ecube:text-[#0C0C14] ecube:hover:bg-[#F3F3F7] text-xs font-semibold cursor-pointer"
+                  >
+                    {t.retryPreview}
+                  </button>
+                  <a
+                    href={downloadUrl}
+                    download={slotFile.name}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#5423B8] text-white hover:bg-[#6D38DE] ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{t.downloadFileBtn}</span>
+                  </a>
+                </div>
+              )}
+            </div>
+          )
+        ) : previewKind === 'video' ? (
+          mediaFailed ? (
+            renderFormatFallbackCard({
+              icon: <VideoIcon className="w-6 h-6" />,
+              title: t.codecUnsupportedTitle,
+              subtitle: t.codecUnsupportedDesc,
+            })
+          ) : isCenter ? (
+            <video
+              ref={videoRef}
+              key={slotFile.id}
+              src={inlineUrl}
+              controls
+              autoPlay
+              playsInline
+              onError={() => setMediaFailed(true)}
+              onDoubleClick={(e) => {
+                if (!isVideoControlBarTarget(e.target, e.clientY)) {
+                  e.preventDefault();
+                }
+              }}
+              className={`w-full h-full object-contain bg-black shadow-2xl ${
+                !isSettled ? 'pointer-events-none' : ''
+              }`}
+            />
+          ) : (
+            <div className="relative w-full h-full flex items-center justify-center bg-black pointer-events-none">
+              {staticAssetFallback ? (
+                <img
+                  key={`${slotFile.id}-poster`}
+                  src={staticAssetFallback}
+                  alt={slotFile.name}
+                  draggable={false}
+                  loading="eager"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain bg-black"
+                />
+              ) : (
+                <video
+                  key={`${slotFile.id}-frame`}
+                  src={inlineUrl}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="w-full h-full object-contain bg-black"
+                />
+              )}
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 flex items-center justify-center pointer-events-none"
               >
-                {t.retryPreview}
-              </button>
-            )}
-          </div>
-        )
-      ) : slotFile.category === 'video' ? (
-        isCenter ? (
-          <video
-            ref={videoRef}
+                <span className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-sm border border-white/25 text-white ecube:bg-white/95 ecube:border-[#0C0C14]/25 ecube:text-[#0C0C14] flex items-center justify-center shadow-lg">
+                  <Play className="w-6 h-6 fill-white ecube:fill-[#0C0C14] ml-0.5" />
+                </span>
+              </span>
+            </div>
+          )
+        ) : previewKind === 'audio' ? (
+          mediaFailed ? (
+            renderFormatFallbackCard({
+              icon: <Music className="w-6 h-6" />,
+              title: t.codecUnsupportedTitle,
+              subtitle: t.codecUnsupportedDesc,
+            })
+          ) : (
+            <div
+              data-no-swipe="true"
+              className="w-full max-w-md mx-4 bg-neutral-950 ecube:bg-white rounded-2xl p-6 border border-white/15 ecube:border-[#DCDCE6] text-center space-y-4 ecube:shadow-lg"
+            >
+              <div className="w-12 h-12 rounded-xl bg-white/10 ecube:bg-[#F3F3F7] border border-white/15 ecube:border-[#DCDCE6] flex items-center justify-center mx-auto text-[#A78BFA] ecube:text-[#0C0C14]">
+                <Music className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-white ecube:text-[#0C0C14] [overflow-wrap:anywhere]">
+                  {slotFile.name}
+                </p>
+                <p className="text-[11px] text-white/65 ecube:text-[#4A4A58] tabular-nums">
+                  {formatLabel} · {formatFileSize(slotFile.sizeBytes)}
+                </p>
+              </div>
+              {isCenter && (
+                <audio
+                  key={slotFile.id}
+                  src={inlineUrl}
+                  controls
+                  onError={() => setMediaFailed(true)}
+                  className="w-full"
+                />
+              )}
+            </div>
+          )
+        ) : previewKind === 'pdf' ? (
+          <iframe
             key={slotFile.id}
             src={inlineUrl}
-            controls
-            autoPlay
-            playsInline
-            onDoubleClick={(e) => {
-              if (!isVideoControlBarTarget(e.target, e.clientY)) {
-                e.preventDefault();
-              }
-            }}
-            className={`w-full h-full object-contain bg-black shadow-2xl ${
-              !isSettled ? 'pointer-events-none' : ''
+            title={slotFile.name}
+            className={`w-full h-full border-0 bg-white ${
+              !isCenter || !isSettled ? 'pointer-events-none' : ''
             }`}
           />
-        ) : (
-          <div className="relative w-full h-full flex items-center justify-center bg-black pointer-events-none">
-            {staticAssetFallback ? (
-              <img
-                key={`${slotFile.id}-poster`}
-                src={staticAssetFallback}
-                alt={slotFile.name}
-                draggable={false}
-                loading="eager"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain bg-black"
-              />
+        ) : previewKind === 'svg' ? (
+          !isCenter ? (
+            renderFormatFallbackCard({
+              icon: <Code2 className="w-6 h-6" />,
+              title: slotFile.name,
+              subtitle: formatLabel,
+            })
+          ) : builtinState.status === 'loading' || builtinState.status === 'idle' ? (
+            renderLoadingCard()
+          ) : builtinState.status === 'text' ? (
+            activeSvgGraphicUrl && !imgFailed ? (
+              <div className="relative w-full h-full flex items-center justify-center p-8 sm:p-14">
+                <img
+                  src={activeSvgGraphicUrl}
+                  alt={slotFile.name}
+                  draggable={false}
+                  onError={() => {
+                    setImgFailed(true);
+                    setViewMode('raw');
+                  }}
+                  className="max-w-full max-h-full object-contain drop-shadow-xl bg-white/95 rounded-xl p-3"
+                />
+                <div
+                  data-no-swipe="true"
+                  className="absolute bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 rounded-full bg-black/80 ecube:bg-white/95 border border-white/20 ecube:border-[#DCDCE6] px-2 py-1 shadow-lg"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('raw')}
+                    className="px-3 py-1 rounded-full text-[11px] font-semibold text-white hover:bg-white/15 ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2] cursor-pointer"
+                  >
+                    {t.sourceViewBtn}
+                  </button>
+                </div>
+              </div>
             ) : (
-              <video
-                key={`${slotFile.id}-frame`}
-                src={inlineUrl}
-                muted
-                playsInline
-                preload="metadata"
-                className="w-full h-full object-contain bg-black"
-              />
-            )}
-            <span
-              aria-hidden="true"
-              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+              <div
+                data-no-swipe="true"
+                onWheel={(e) => e.stopPropagation()}
+                style={{ touchAction: 'pan-x pan-y' }}
+                className="w-full max-w-4xl max-h-[calc(100vh-148px)] mx-3 sm:mx-6 rounded-2xl bg-[#11111C] ecube:bg-white border border-white/15 ecube:border-[#DCDCE6] shadow-2xl flex flex-col overflow-hidden text-left"
+              >
+                <div className="px-4 py-2.5 border-b border-white/10 ecube:border-[#EAEAF0] bg-white/[0.04] ecube:bg-[#F7F7FA] flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-white/10 ecube:bg-[#EAEAF2] text-[10px] font-mono font-bold text-[#C4B5FD] ecube:text-[#0C0C14]">
+                      SVG
+                    </span>
+                    <span className="text-xs font-semibold text-white ecube:text-[#0C0C14] truncate">
+                      {slotFile.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {builtinState.svgBlobUrl && !imgFailed && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('formatted')}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/20 text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:text-[#0C0C14] cursor-pointer"
+                      >
+                        {t.renderGraphicBtn}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPreviewText(builtinState.rawText)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/20 text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:text-[#0C0C14] cursor-pointer"
+                    >
+                      {copiedText ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedText ? t.copied : t.copyTextBtn}</span>
+                    </button>
+                  </div>
+                </div>
+                <pre
+                  style={{ touchAction: 'pan-x pan-y' }}
+                  className="flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-slate-200 ecube:text-[#0C0C14] whitespace-pre select-text"
+                >
+                  {builtinState.rawText}
+                </pre>
+              </div>
+            )
+          ) : (
+            renderFormatFallbackCard({
+              icon: <Code2 className="w-6 h-6" />,
+              title: slotFile.name,
+              subtitle: t.previewUnavailableDoc,
+            })
+          )
+        ) : previewKind === 'csv' || previewKind === 'json' || previewKind === 'text' ? (
+          !isCenter ? (
+            renderFormatFallbackCard({
+              icon:
+                previewKind === 'csv' ? (
+                  <Table2 className="w-6 h-6" />
+                ) : (
+                  <Code2 className="w-6 h-6" />
+                ),
+              title: slotFile.name,
+              subtitle: formatLabel,
+            })
+          ) : builtinState.status === 'loading' || builtinState.status === 'idle' ? (
+            renderLoadingCard()
+          ) : builtinState.status === 'text' ? (
+            <div
+              data-no-swipe="true"
+              data-testid="builtin-text-reader"
+              onWheel={(e) => e.stopPropagation()}
+              style={{ touchAction: 'pan-x pan-y' }}
+              className="w-full max-w-5xl max-h-[calc(100vh-148px)] mx-3 sm:mx-6 rounded-2xl bg-[#11111C] ecube:bg-white border border-white/15 ecube:border-[#DCDCE6] shadow-2xl flex flex-col overflow-hidden text-left"
             >
-              <span className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-sm border border-white/25 text-white ecube:bg-white/95 ecube:border-[#0C0C14]/25 ecube:text-[#0C0C14] flex items-center justify-center shadow-lg">
-                <Play className="w-6 h-6 fill-white ecube:fill-[#0C0C14] ml-0.5" />
-              </span>
-            </span>
-          </div>
-        )
-      ) : slotFile.category === 'audio' ? (
-        <div className="w-full max-w-md mx-4 bg-neutral-950 ecube:bg-white rounded-2xl p-6 border border-white/15 ecube:border-[#DCDCE6] text-center space-y-4 ecube:shadow-lg">
-          <Music className="w-11 h-11 text-[#A78BFA] ecube:text-[#0C0C14] mx-auto" />
-          <p className="text-sm font-semibold text-white ecube:text-[#0C0C14] [overflow-wrap:anywhere]">
-            {slotFile.name}
-          </p>
-          {isCenter && <audio key={slotFile.id} src={inlineUrl} controls className="w-full" />}
-        </div>
-      ) : slotFile.mimeType === 'application/pdf' ? (
-        <iframe
-          key={slotFile.id}
-          src={inlineUrl}
-          title={slotFile.name}
-          className={`w-full h-full border-0 bg-white ${
-            !isCenter || !isSettled ? 'pointer-events-none' : ''
-          }`}
-        />
-      ) : (
-        <div className="bg-neutral-950 ecube:bg-white rounded-2xl p-6 sm:p-8 border border-white/15 ecube:border-[#DCDCE6] text-center max-w-sm mx-4 ecube:shadow-lg">
-          <FileIcon className="w-11 h-11 text-[#A78BFA] ecube:text-[#0C0C14] mx-auto mb-3" />
-          <p className="text-sm font-bold text-white ecube:text-[#0C0C14] mb-1 break-words">{slotFile.name}</p>
-          <p className="text-xs text-white/65 ecube:text-[#4A4A58] mb-5">{t.previewUnavailableDoc}</p>
-          {isCenter && (
-            <a
-              href={downloadUrl}
-              download={slotFile.name}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#5423B8] text-white hover:bg-[#6D38DE] ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold"
+              <div className="px-4 py-2.5 border-b border-white/10 ecube:border-[#EAEAF0] bg-white/[0.04] ecube:bg-[#F7F7FA] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-md bg-white/10 ecube:bg-[#EAEAF2] border border-white/10 ecube:border-[#DCDCE6] text-[10px] font-mono font-bold text-[#C4B5FD] ecube:text-[#0C0C14]">
+                    {extBadge}
+                  </span>
+                  <span className="text-xs font-semibold text-white ecube:text-[#0C0C14] truncate max-w-[200px] sm:max-w-xs">
+                    {slotFile.name}
+                  </span>
+                  {previewKind === 'csv' && builtinState.table && (
+                    <span className="text-[11px] text-white/65 ecube:text-[#4A4A58] tabular-nums">
+                      {formatSpreadsheetStats(
+                        builtinState.table.rows.length,
+                        builtinState.table.totalColumns,
+                        builtinState.table.truncated || builtinState.truncated,
+                        lang
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {((previewKind === 'csv' &&
+                    builtinState.table &&
+                    builtinState.table.headers.length > 0) ||
+                    (previewKind === 'json' && builtinState.prettyJson)) && (
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-white/10 ecube:bg-[#EAEAF2] border border-white/10 ecube:border-[#DCDCE6]">
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('formatted')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                          viewMode === 'formatted'
+                            ? 'bg-[#5423B8] text-white ecube:bg-white ecube:text-[#0C0C14] shadow-xs'
+                            : 'text-white/75 hover:text-white ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
+                        }`}
+                      >
+                        {t.formattedViewBtn}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('raw')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                          viewMode === 'raw'
+                            ? 'bg-[#5423B8] text-white ecube:bg-white ecube:text-[#0C0C14] shadow-xs'
+                            : 'text-white/75 hover:text-white ecube:text-[#4A4A58] ecube:hover:text-[#0C0C14]'
+                        }`}
+                      >
+                        {t.rawViewBtn}
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyPreviewText(
+                        previewKind === 'json' && viewMode === 'formatted' && builtinState.prettyJson
+                          ? builtinState.prettyJson
+                          : builtinState.rawText
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/20 text-white ecube:bg-[#EAEAF2] ecube:hover:bg-[#DDDDE8] ecube:text-[#0C0C14] cursor-pointer"
+                  >
+                    {copiedText ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedText ? t.copied : t.copyTextBtn}</span>
+                  </button>
+
+                  <a
+                    href={downloadUrl}
+                    download={slotFile.name}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[#5423B8] hover:bg-[#6D38DE] text-white ecube:bg-white ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#EAEAF2]"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span className="hidden sm:inline">{t.download}</span>
+                  </a>
+                </div>
+              </div>
+
+              {builtinState.truncated && (
+                <div className="px-4 py-1.5 bg-amber-500/15 ecube:bg-amber-50 border-b border-amber-500/25 ecube:border-amber-200 text-[11px] text-amber-200 ecube:text-[#0C0C14] shrink-0">
+                  {t.previewTruncatedNote}
+                </div>
+              )}
+
+              {previewKind === 'csv' &&
+              viewMode === 'formatted' &&
+              builtinState.table &&
+              builtinState.table.headers.length > 0 ? (
+                <div
+                  style={{ touchAction: 'pan-x pan-y' }}
+                  className="flex-1 overflow-auto"
+                >
+                  <table className="w-full border-collapse text-xs tabular-nums">
+                    <thead className="sticky top-0 z-10 bg-[#1B1B2B] ecube:bg-[#F3F3F7] border-b border-white/15 ecube:border-[#DCDCE6]">
+                      <tr>
+                        <th className="px-2.5 py-2 text-right font-mono text-[10px] text-white/45 ecube:text-[#4A4A58] border-r border-white/10 ecube:border-[#EAEAF0] w-10">
+                          #
+                        </th>
+                        {builtinState.table.headers.map((header, idx) => (
+                          <th
+                            key={`h-${idx}`}
+                            className="px-3 py-2 text-left font-bold text-white ecube:text-[#0C0C14] border-r border-white/10 ecube:border-[#EAEAF0] whitespace-nowrap max-w-[260px] truncate"
+                            title={header}
+                          >
+                            {header || `Col ${idx + 1}`}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10 ecube:divide-[#EAEAF0]">
+                      {builtinState.table.rows.map((row, rIdx) => (
+                        <tr
+                          key={`r-${rIdx}`}
+                          className="odd:bg-white/[0.02] ecube:odd:bg-white ecube:even:bg-[#FAFAFD] hover:bg-white/[0.06] ecube:hover:bg-[#F3F3F7]"
+                        >
+                          <td className="px-2.5 py-1.5 text-right font-mono text-[10px] text-white/45 ecube:text-[#4A4A58] border-r border-white/10 ecube:border-[#EAEAF0]">
+                            {rIdx + 1}
+                          </td>
+                          {row.map((cell, cIdx) => (
+                            <td
+                              key={`c-${rIdx}-${cIdx}`}
+                              className="px-3 py-1.5 text-slate-200 ecube:text-[#0C0C14] border-r border-white/10 ecube:border-[#EAEAF0] whitespace-nowrap max-w-[300px] truncate select-text"
+                              title={cell}
+                            >
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <pre
+                  style={{ touchAction: 'pan-x pan-y' }}
+                  className="flex-1 overflow-auto p-4 font-mono text-xs sm:text-[13px] leading-relaxed text-slate-200 ecube:text-[#0C0C14] whitespace-pre select-text"
+                >
+                  {previewKind === 'json' && viewMode === 'formatted' && builtinState.prettyJson
+                    ? builtinState.prettyJson
+                    : builtinState.rawText}
+                </pre>
+              )}
+            </div>
+          ) : (
+            renderFormatFallbackCard({
+              icon: <FileText className="w-6 h-6" />,
+              title: slotFile.name,
+              subtitle: t.previewUnavailableDoc,
+            })
+          )
+        ) : previewKind === 'zip' ? (
+          !isCenter ? (
+            renderFormatFallbackCard({
+              icon: <Archive className="w-6 h-6" />,
+              title: slotFile.name,
+              subtitle: formatLabel,
+            })
+          ) : builtinState.status === 'loading' || builtinState.status === 'idle' ? (
+            renderLoadingCard()
+          ) : builtinState.status === 'zip' ? (
+            <div
+              data-no-swipe="true"
+              data-testid="builtin-zip-reader"
+              onWheel={(e) => e.stopPropagation()}
+              style={{ touchAction: 'pan-x pan-y' }}
+              className="w-full max-w-2xl max-h-[calc(100vh-148px)] mx-3 sm:mx-6 rounded-2xl bg-[#11111C] ecube:bg-white border border-white/15 ecube:border-[#DCDCE6] shadow-2xl flex flex-col overflow-hidden text-left"
             >
-              <Download className="w-4 h-4" />
-              <span>{t.downloadFileBtn}</span>
-            </a>
-          )}
-        </div>
-      )}
+              <div className="px-4 py-3 border-b border-white/10 ecube:border-[#EAEAF0] bg-white/[0.04] ecube:bg-[#F7F7FA] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0 flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-white/10 ecube:bg-[#EAEAF2] flex items-center justify-center text-[#C4B5FD] ecube:text-[#0C0C14] shrink-0">
+                    <Archive className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white ecube:text-[#0C0C14] truncate">
+                      {slotFile.name}
+                    </p>
+                    <p className="text-[11px] text-white/65 ecube:text-[#4A4A58] tabular-nums">
+                      {t.archiveContentsTitle} ·{' '}
+                      {formatArchiveItemCount(
+                        builtinState.summary.entries.length,
+                        builtinState.summary.totalEntries,
+                        builtinState.summary.truncated,
+                        lang
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href={downloadUrl}
+                  download={slotFile.name}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#5423B8] hover:bg-[#6D38DE] text-white ecube:bg-[#EAEAF2] ecube:border ecube:border-[#0C0C14] ecube:text-[#0C0C14] ecube:hover:bg-[#DDDDE8] text-xs font-semibold shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{t.downloadFileBtn}</span>
+                </a>
+              </div>
+
+              <div
+                style={{ touchAction: 'pan-x pan-y' }}
+                className="flex-1 overflow-auto divide-y divide-white/10 ecube:divide-[#EAEAF0]"
+              >
+                {builtinState.summary.isZip64 ? (
+                  <p className="p-6 text-center text-xs text-white/70 ecube:text-[#4A4A58]">
+                    {t.archiveZip64Notice}
+                  </p>
+                ) : builtinState.summary.entries.length === 0 ? (
+                  <p className="p-6 text-center text-xs text-white/70 ecube:text-[#4A4A58]">
+                    {t.archiveEmptyOrEncrypted}
+                  </p>
+                ) : (
+                  builtinState.summary.entries.map((entry, idx) => (
+                    <div
+                      key={`${entry.name}-${idx}`}
+                      className="px-4 py-2 flex items-center justify-between gap-3 hover:bg-white/[0.04] ecube:hover:bg-[#F7F7FA]"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        {entry.isDirectory ? (
+                          <Folder className="w-3.5 h-3.5 text-[#A78BFA] ecube:text-[#0C0C14] shrink-0" />
+                        ) : (
+                          <FileText className="w-3.5 h-3.5 text-white/60 ecube:text-[#4A4A58] shrink-0" />
+                        )}
+                        <span className="text-xs font-mono text-slate-200 ecube:text-[#0C0C14] [overflow-wrap:anywhere]">
+                          {entry.name}
+                        </span>
+                        {entry.encrypted && (
+                          <Lock className="w-3 h-3 text-amber-400 ecube:text-amber-700 shrink-0" />
+                        )}
+                      </div>
+                      <span className="text-[11px] font-mono text-white/60 ecube:text-[#4A4A58] tabular-nums shrink-0">
+                        {entry.isDirectory ? 'DIR' : formatFileSize(entry.uncompressedSize)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : (
+            renderFormatFallbackCard({
+              icon: <Archive className="w-6 h-6" />,
+              title: slotFile.name,
+              subtitle: t.previewUnavailableDoc,
+            })
+          )
+        ) : previewKind === 'office' ? (
+          renderFormatFallbackCard({
+            icon:
+              fileExt === 'xls' || fileExt === 'xlsx' || fileExt === 'xlsm' || fileExt === 'ods' ? (
+                <FileSpreadsheet className="w-6 h-6" />
+              ) : (
+                <FileText className="w-6 h-6" />
+              ),
+            title: slotFile.name,
+            subtitle: t.officePreviewNote,
+          })
+        ) : (
+          renderFormatFallbackCard({
+            icon: <FileIcon className="w-6 h-6" />,
+            title: slotFile.name,
+            subtitle: t.previewUnavailableDoc,
+          })
+        )}
       </div>
     </div>
   );
@@ -1880,8 +2660,13 @@ export function PreviewModal({
   const staticAssetFallback =
     file && file.previewUrl && file.previewUrl.startsWith('/assets/') ? file.previewUrl : '';
   const effectiveDownloadUrl = downloadUrl || staticAssetFallback;
+  const previewKind = file
+    ? resolveFilePreviewKind(file.mimeType, file.name, file.category)
+    : 'binary';
   const isZoomableMedia = Boolean(
-    file && ((file.category === 'image' && centerImgZoomable) || file.category === 'video')
+    file &&
+      (((previewKind === 'image' || previewKind === 'svg') && centerImgZoomable) ||
+        previewKind === 'video')
   );
   const isZoomedIn = isZoomableMedia && zoomScale > 1.01;
   const shouldHideChrome = chromeHidden || isZoomedIn || dragOffsetY > 8 || isDismissingDown;

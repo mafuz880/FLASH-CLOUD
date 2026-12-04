@@ -22,6 +22,7 @@ import {
   isMissingUserDeletedSchemaError,
   normalizeTelegramUploadCapabilities,
   parseJsonApiResponse,
+  resolveCanonicalMimeType,
   resolveTelegramUploadPlan,
   sanitizeId,
 } from '../utils/cloudLogic';
@@ -248,13 +249,18 @@ function mapFolderRow(row: Partial<DbFolderRow>, fallbackOwner = ''): CloudFolde
 }
 
 function mapFileRow(row: Partial<DbFileRow>, fallbackOwner = ''): CloudFile {
+  const name = String(row.name || 'Untitled');
+  const mimeType = resolveCanonicalMimeType(String(row.mime_type || ''), name);
+  const rawCategory = row.category as CloudFile['category'] | undefined;
+  const category =
+    rawCategory && rawCategory !== 'other' ? rawCategory : categorizeFile(mimeType, name);
   return {
     id: String(row.id || ''),
     ownerId: String(row.owner_id || fallbackOwner),
-    name: String(row.name || 'Untitled'),
+    name,
     folderId: String(row.folder_id || ''),
-    mimeType: String(row.mime_type || 'application/octet-stream'),
-    category: (row.category as CloudFile['category']) || 'other',
+    mimeType,
+    category,
     sizeBytes: Number(row.size_bytes || 0),
     storageKey: String(row.storage_key || ''),
     previewUrl: typeof row.preview_url === 'string' ? row.preview_url : undefined,
@@ -1158,8 +1164,8 @@ export async function uploadBinaryFile(
     throw new Error('Files over 100 MB cannot be uploaded. Maximum limit is 100 MB per file.');
   }
 
-  const mimeType = clampString(file.type || 'application/octet-stream', SCHEMA_LIMITS.MIME_MAX);
   const originalName = file.name || 'file';
+  const mimeType = resolveCanonicalMimeType(file.type, originalName);
   const encodedUploader = uploader ? encodeURIComponent(JSON.stringify(uploader)) : '';
   const commonHeaders: Record<string, string> = {
     'x-fc-owner-id': encodeURIComponent(cleanOwnerId),
@@ -1259,10 +1265,7 @@ export async function saveUploadedFileMetadata(
   const fileId = sanitizeId(`fil_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const cleanName = clampString(file.name || 'Untitled', SCHEMA_LIMITS.FILE_NAME_MAX);
   const cleanFolder = folderId ? sanitizeId(folderId) : '';
-  const mimeType = clampString(
-    uploaded.mimeType || 'application/octet-stream',
-    SCHEMA_LIMITS.MIME_MAX
-  );
+  const mimeType = resolveCanonicalMimeType(uploaded.mimeType, cleanName);
   const category = categorizeFile(mimeType, cleanName);
   const storageKey = clampString(uploaded.storageKey, SCHEMA_LIMITS.STORAGE_KEY_MAX);
   const nowIso = new Date().toISOString();

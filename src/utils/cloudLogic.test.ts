@@ -2750,3 +2750,204 @@ test('inspectQueueDuplicates matches active Drive/Locker files by normalized nam
     ['Secret.png:9999', 'Old.zip:8192', 'BrandNew.jpg:1024']
   );
 });
+
+test('resolveCanonicalMimeType and categorizeFile handle universal extensions and legacy generic MIMEs', async () => {
+  const { resolveCanonicalMimeType, categorizeFile, buildStorageUrl } = await import('./cloudLogic.ts');
+
+  assert.equal(resolveCanonicalMimeType('application/octet-stream', 'movie.mkv'), 'video/x-matroska');
+  assert.equal(resolveCanonicalMimeType('', 'lossless.flac'), 'audio/flac');
+  assert.equal(resolveCanonicalMimeType('', 'voice.opus'), 'audio/opus');
+  assert.equal(resolveCanonicalMimeType('', 'podcast.m4a'), 'audio/mp4');
+  assert.equal(resolveCanonicalMimeType('', 'modern.avif'), 'image/avif');
+  assert.equal(resolveCanonicalMimeType('', 'photo.heic'), 'image/heic');
+  assert.equal(resolveCanonicalMimeType('', 'config.yaml'), 'application/yaml');
+  assert.equal(resolveCanonicalMimeType('', 'schema.sql'), 'application/sql');
+  assert.equal(resolveCanonicalMimeType('', 'Dockerfile'), 'text/plain');
+  // Windows browser CSV quirk
+  assert.equal(resolveCanonicalMimeType('application/vnd.ms-excel', 'sales.csv'), 'text/csv');
+  assert.equal(
+    resolveCanonicalMimeType('', 'deck.pptx'),
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  );
+  assert.equal(resolveCanonicalMimeType('', 'archive.rar'), 'application/vnd.rar');
+  assert.equal(resolveCanonicalMimeType('', 'unknownblob'), 'application/octet-stream');
+
+  // Category checks while keeping archives as 'other'
+  assert.equal(categorizeFile('application/octet-stream', 'movie.mkv'), 'video');
+  assert.equal(categorizeFile('application/octet-stream', 'track.flac'), 'audio');
+  assert.equal(categorizeFile('application/octet-stream', 'app.tsx'), 'document');
+  assert.equal(categorizeFile('application/octet-stream', 'notes.yaml'), 'document');
+  assert.equal(categorizeFile('application/octet-stream', 'shot.avif'), 'image');
+  assert.equal(categorizeFile('application/zip', 'bundle.zip'), 'other');
+
+  // Legacy stored file with application/octet-stream gets resolved MIME query hint in inline storage URL
+  const legacyMkvUrl = buildStorageUrl(
+    {
+      id: 'f_mkv',
+      ownerId: 'user_1',
+      folderId: '',
+      storageKey: 'tg--msg123',
+      name: 'episode.mkv',
+      mimeType: 'application/octet-stream',
+      category: 'other',
+      sizeBytes: 1024,
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: false,
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    },
+    false
+  );
+  assert.ok(legacyMkvUrl.includes(`mime=${encodeURIComponent('video/x-matroska')}`));
+
+  const legacyPdfUrl = buildStorageUrl(
+    {
+      id: 'f_pdf',
+      ownerId: 'user_1',
+      folderId: '',
+      storageKey: 'tg--msg124',
+      name: 'manual.pdf',
+      mimeType: 'application/octet-stream',
+      category: 'other',
+      sizeBytes: 2048,
+      isFavorite: false,
+      isTrashed: false,
+      trashedAt: '',
+      isLocked: false,
+      createdAtMs: 2,
+      updatedAtMs: 2,
+    },
+    false
+  );
+  assert.ok(legacyPdfUrl.includes(`mime=${encodeURIComponent('application/pdf')}`));
+});
+
+test('resolveFilePreviewKind and resolveFriendlyFileType classify media, vector, tables, code, archives, office, and binary files', async () => {
+  const { resolveFilePreviewKind, resolveFriendlyFileType } = await import('./cloudLogic.ts');
+
+  assert.equal(resolveFilePreviewKind('image/avif', 'hero.avif'), 'image');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'logo.svg'), 'svg');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'clip.mkv'), 'video');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'song.flac'), 'audio');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'book.pdf'), 'pdf');
+  assert.equal(resolveFilePreviewKind('application/vnd.ms-excel', 'ledger.csv'), 'csv');
+  assert.equal(resolveFilePreviewKind('text/plain', 'metrics.tsv'), 'csv');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'settings.json'), 'json');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'script.py'), 'text');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'backup.zip'), 'zip');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'report.docx'), 'office');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'budget.xlsx'), 'office');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'installer.apk'), 'binary');
+
+  // .ts disambiguation: video/mp2t -> video, plain/unknown -> text (TypeScript)
+  assert.equal(resolveFilePreviewKind('video/mp2t', 'stream.ts'), 'video');
+  assert.equal(resolveFilePreviewKind('text/plain', 'index.ts'), 'text');
+  assert.equal(resolveFilePreviewKind('application/octet-stream', 'index.ts'), 'text');
+
+  assert.deepEqual(resolveFriendlyFileType('', 'report.docx'), { extLabel: 'DOCX', formatKey: 'word' });
+  assert.deepEqual(resolveFriendlyFileType('', 'budget.xlsx'), { extLabel: 'XLSX', formatKey: 'excel' });
+  assert.deepEqual(resolveFriendlyFileType('', 'slides.pptx'), { extLabel: 'PPTX', formatKey: 'powerpoint' });
+  assert.deepEqual(resolveFriendlyFileType('', 'archive.rar'), { extLabel: 'RAR', formatKey: 'rar' });
+  assert.deepEqual(resolveFriendlyFileType('', 'app.apk'), { extLabel: 'APK', formatKey: 'apk' });
+  assert.deepEqual(resolveFriendlyFileType('', 'disk.iso'), { extLabel: 'ISO', formatKey: 'disk_image' });
+});
+
+test('parseDelimitedTablePreview handles quoted commas, escaped quotes, CRLF, TSV, and row caps', async () => {
+  const { parseDelimitedTablePreview } = await import('./cloudLogic.ts');
+
+  const csvSample =
+    '\uFEFFName,Role,Note\r\n"Alice, Smith",Admin,"Says ""Hello""\nLoudly"\r\nBob,Viewer,Plain';
+  const parsedCsv = parseDelimitedTablePreview(csvSample);
+  assert.equal(parsedCsv.delimiter, ',');
+  assert.deepEqual(parsedCsv.headers, ['Name', 'Role', 'Note']);
+  assert.equal(parsedCsv.rows.length, 2);
+  assert.deepEqual(parsedCsv.rows[0], ['Alice, Smith', 'Admin', 'Says "Hello"\nLoudly']);
+  assert.deepEqual(parsedCsv.rows[1], ['Bob', 'Viewer', 'Plain']);
+  assert.equal(parsedCsv.truncated, false);
+
+  const tsvSample = 'ColA\tColB\n10\t20\n30\t40\n50\t60';
+  const parsedTsv = parseDelimitedTablePreview(tsvSample, '\t', 2, 10);
+  assert.equal(parsedTsv.delimiter, '\t');
+  assert.deepEqual(parsedTsv.headers, ['ColA', 'ColB']);
+  assert.equal(parsedTsv.rows.length, 2);
+  assert.equal(parsedTsv.truncated, true);
+});
+
+test('decodeTextSliceSafely strips UTF-8 BOM, decodes UTF-16LE, and rejects binary NUL bytes', async () => {
+  const { decodeTextSliceSafely } = await import('./cloudLogic.ts');
+
+  const utf8WithBom = new Uint8Array([0xef, 0xbb, 0xbf, 0x48, 0x69]);
+  assert.deepEqual(decodeTextSliceSafely(utf8WithBom), { text: 'Hi', isBinary: false });
+
+  // UTF-16LE BOM + "OK" (0x4f, 0x00, 0x4b, 0x00)
+  const utf16Le = new Uint8Array([0xff, 0xfe, 0x4f, 0x00, 0x4b, 0x00]);
+  assert.deepEqual(decodeTextSliceSafely(utf16Le), { text: 'OK', isBinary: false });
+
+  // Binary payload without UTF-16 BOM containing NUL byte
+  const binaryBytes = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x01]);
+  assert.deepEqual(decodeTextSliceSafely(binaryBytes), { text: '', isBinary: true });
+});
+
+test('parseZipCentralDirectory and locateZipCentralDirectoryFromTail parse synthetic PKZIP buffers and ZIP64 flags', async () => {
+  const { locateZipCentralDirectoryFromTail, parseZipCentralDirectory } = await import('./cloudLogic.ts');
+
+  // Build minimal Central Directory with 2 entries ("docs/" directory + "docs/readme.txt" file) + EOCD
+  const encoder = new TextEncoder();
+  const makeCdHeader = (name: string, compressedSize: number, uncompressedSize: number, flags = 0) => {
+    const nameBytes = encoder.encode(name);
+    const buf = new Uint8Array(46 + nameBytes.length);
+    const view = new DataView(buf.buffer);
+    buf.set([0x50, 0x4b, 0x01, 0x02], 0); // PK\x01\x02
+    view.setUint16(8, flags, true);
+    view.setUint32(20, compressedSize, true);
+    view.setUint32(24, uncompressedSize, true);
+    view.setUint16(28, nameBytes.length, true);
+    buf.set(nameBytes, 46);
+    return buf;
+  };
+
+  const cd1 = makeCdHeader('docs/', 0, 0);
+  const cd2 = makeCdHeader('docs/readme.txt', 120, 340, 0x01); // encrypted bit set
+  const cdOffset = 64; // arbitrary prefix padding simulating local file headers
+  const cdSize = cd1.length + cd2.length;
+
+  const eocd = new Uint8Array(22);
+  const eocdView = new DataView(eocd.buffer);
+  eocd.set([0x50, 0x4b, 0x05, 0x06], 0); // PK\x05\x06
+  eocdView.setUint16(8, 2, true);
+  eocdView.setUint16(10, 2, true);
+  eocdView.setUint32(12, cdSize, true);
+  eocdView.setUint32(16, cdOffset, true);
+
+  const syntheticZip = new Uint8Array(cdOffset + cdSize + eocd.length);
+  syntheticZip.set(cd1, cdOffset);
+  syntheticZip.set(cd2, cdOffset + cd1.length);
+  syntheticZip.set(eocd, cdOffset + cdSize);
+
+  const located = locateZipCentralDirectoryFromTail(syntheticZip);
+  assert.equal(located.valid, true);
+  assert.equal(located.totalEntries, 2);
+  assert.equal(located.centralDirOffset, cdOffset);
+  assert.equal(located.centralDirSize, cdSize);
+  assert.equal(located.isZip64, false);
+
+  const summary = parseZipCentralDirectory(syntheticZip);
+  assert.equal(summary.valid, true);
+  assert.equal(summary.totalEntries, 2);
+  assert.equal(summary.hasEncryptedEntries, true);
+  assert.equal(summary.entries[0]?.name, 'docs/');
+  assert.equal(summary.entries[0]?.isDirectory, true);
+  assert.equal(summary.entries[1]?.name, 'docs/readme.txt');
+  assert.equal(summary.entries[1]?.uncompressedSize, 340);
+  assert.equal(summary.entries[1]?.encrypted, true);
+
+  // ZIP64 sentinel triggers isZip64 notice cleanly
+  const zip64Eocd = new Uint8Array(eocd);
+  new DataView(zip64Eocd.buffer).setUint16(10, 0xffff, true);
+  const zip64Summary = parseZipCentralDirectory(zip64Eocd);
+  assert.equal(zip64Summary.valid, false);
+  assert.equal(zip64Summary.isZip64, true);
+});
+

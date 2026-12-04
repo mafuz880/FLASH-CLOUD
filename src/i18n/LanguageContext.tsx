@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { resolveFriendlyFileType } from '../utils/cloudLogic';
 
 export type AppLanguage = 'en' | 'bn';
 
@@ -261,6 +262,19 @@ interface Translations {
   resetZoom: string;
   resetZoomAria: string;
   rotateFileAria: string;
+  loadingPreview: string;
+  codecUnsupportedTitle: string;
+  codecUnsupportedDesc: string;
+  officePreviewNote: string;
+  archiveContentsTitle: string;
+  archiveEmptyOrEncrypted: string;
+  archiveZip64Notice: string;
+  previewTruncatedNote: string;
+  formattedViewBtn: string;
+  rawViewBtn: string;
+  copyTextBtn: string;
+  renderGraphicBtn: string;
+  sourceViewBtn: string;
 
   // Transfer Folder Modal
   moveOutOfLockerTitle: string;
@@ -777,6 +791,19 @@ const EN: Translations = {
   resetZoom: 'Reset',
   resetZoomAria: 'Reset zoom to 1x',
   rotateFileAria: 'Rotate 90 degrees',
+  loadingPreview: 'Loading preview...',
+  codecUnsupportedTitle: 'Your browser cannot play this media codec directly',
+  codecUnsupportedDesc: 'Download the file to open it in your device video or audio player.',
+  officePreviewNote: 'Office and packaged files open natively on your device after downloading.',
+  archiveContentsTitle: 'Archive Contents',
+  archiveEmptyOrEncrypted: 'Empty or encrypted archive — download to extract.',
+  archiveZip64Notice: 'Large ZIP64 archive — download to view all entries on your device.',
+  previewTruncatedNote: 'Showing the first 512 KB for fast preview. Download for the full file.',
+  formattedViewBtn: 'Formatted',
+  rawViewBtn: 'Raw',
+  copyTextBtn: 'Copy Text',
+  renderGraphicBtn: 'Graphic',
+  sourceViewBtn: 'Source',
 
   moveOutOfLockerTitle: 'Move out of Locker',
   transferToFolderTitle: 'Transfer to Folder',
@@ -1275,6 +1302,19 @@ const BN: Translations = {
   resetZoom: 'রিসেট',
   resetZoomAria: 'জুম ১x-এ রিসেট করুন',
   rotateFileAria: 'ফাইল ৯০° ঘোরান',
+  loadingPreview: 'প্রিভিউ লোড হচ্ছে...',
+  codecUnsupportedTitle: 'আপনার ব্রাউজার এই মিডিয়া কোডেক সরাসরি চালাতে পারছে না',
+  codecUnsupportedDesc: 'আপনার ডিভাইসের মিডিয়া প্লেয়ারে চালাতে ফাইলটি ডাউনলোড করুন।',
+  officePreviewNote: 'অফিস বা প্যাকেজ ফাইল দেখতে ডাউনলোড করে আপনার ডিভাইসের অ্যাপে খুলুন।',
+  archiveContentsTitle: 'আর্কাইভের ভেতরের ফাইল',
+  archiveEmptyOrEncrypted: 'ফাঁকা অথবা এনক্রিপ্টেড আর্কাইভ — আনজিপ করতে ডাউনলোড করুন।',
+  archiveZip64Notice: 'বড় ZIP64 আর্কাইভ — সব ফাইল দেখতে ডিভাইসে ডাউনলোড করুন।',
+  previewTruncatedNote: 'দ্রুত প্রিভিউয়ের জন্য প্রথম ৫১২ KB দেখানো হচ্ছে। পুরো ফাইল পেতে ডাউনলোড করুন।',
+  formattedViewBtn: 'ফরম্যাটেড',
+  rawViewBtn: 'র টেক্সট',
+  copyTextBtn: 'টেক্সট কপি',
+  renderGraphicBtn: 'ছবি',
+  sourceViewBtn: 'সোর্স',
 
   moveOutOfLockerTitle: 'লকার থেকে সরান',
   transferToFolderTitle: 'ফোল্ডারে স্থানান্তর করুন',
@@ -1983,4 +2023,139 @@ export function formatDuplicateWarningSummary(
   return count === 1
     ? `Already uploaded: "${sampleNames}" already exists in your cloud. Skip it or choose Upload Anyway to re-upload.`
     : `Already uploaded: ${count} selected files already exist in your cloud (${sampleNames}). Skip duplicates or choose Upload Anyway to re-upload.`;
+}
+
+export function formatFriendlyFileFormatLabel(
+  mimeType: string | undefined,
+  filename: string,
+  lang: AppLanguage
+): string {
+  const { extLabel, formatKey } = resolveFriendlyFileType(mimeType, filename);
+  if (lang === 'bn') {
+    switch (formatKey) {
+      case 'word':
+        return 'Microsoft Word ডকুমেন্ট';
+      case 'excel':
+        return 'Microsoft Excel স্প্রেডশিট';
+      case 'powerpoint':
+        return 'PowerPoint প্রেজেন্টেশন';
+      case 'odt':
+        return 'OpenDocument টেক্সট';
+      case 'ods':
+        return 'OpenDocument স্প্রেডশিট';
+      case 'odp':
+        return 'OpenDocument প্রেজেন্টেশন';
+      case 'rtf':
+        return 'রিচ টেক্সট ডকুমেন্ট (RTF)';
+      case 'epub':
+        return 'EPUB ই-বুক';
+      case 'zip':
+        return 'ZIP আর্কাইভ';
+      case 'rar':
+        return 'RAR আর্কাইভ';
+      case '7z':
+        return '7-Zip আর্কাইভ';
+      case 'archive':
+        return `${extLabel} কম্প্রেসড আর্কাইভ`;
+      case 'apk':
+        return 'অ্যান্ড্রয়েড অ্যাপ প্যাকেজ (APK)';
+      case 'executable':
+        return `${extLabel} ইনস্টলার / প্যাকেজ`;
+      case 'disk_image':
+        return `${extLabel} ডিস্ক ইমেজ`;
+      case 'pdf':
+        return 'PDF ডকুমেন্ট';
+      case 'csv':
+        return extLabel === 'TSV' ? 'TSV টেবিল ডাটা' : 'CSV স্প্রেডশিট';
+      case 'json':
+        return 'JSON ডাটা';
+      case 'text':
+        return `${extLabel} টেক্সট / কোড`;
+      case 'video':
+        return `${extLabel} ভিডিও`;
+      case 'audio':
+        return `${extLabel} অডিও`;
+      case 'image':
+        return `${extLabel} ছবি`;
+      default:
+        return `${extLabel} ফাইল`;
+    }
+  }
+
+  switch (formatKey) {
+    case 'word':
+      return 'Microsoft Word Document';
+    case 'excel':
+      return 'Microsoft Excel Spreadsheet';
+    case 'powerpoint':
+      return 'PowerPoint Presentation';
+    case 'odt':
+      return 'OpenDocument Text';
+    case 'ods':
+      return 'OpenDocument Spreadsheet';
+    case 'odp':
+      return 'OpenDocument Presentation';
+    case 'rtf':
+      return 'Rich Text Document (RTF)';
+    case 'epub':
+      return 'EPUB E-Book';
+    case 'zip':
+      return 'ZIP Archive';
+    case 'rar':
+      return 'RAR Archive';
+    case '7z':
+      return '7-Zip Archive';
+    case 'archive':
+      return `${extLabel} Compressed Archive`;
+    case 'apk':
+      return 'Android App Package (APK)';
+    case 'executable':
+      return `${extLabel} Executable / Package`;
+    case 'disk_image':
+      return `${extLabel} Disk Image`;
+    case 'pdf':
+      return 'PDF Document';
+    case 'csv':
+      return extLabel === 'TSV' ? 'TSV Data Table' : 'CSV Spreadsheet';
+    case 'json':
+      return 'JSON Data';
+    case 'text':
+      return `${extLabel} Text / Code`;
+    case 'video':
+      return `${extLabel} Video`;
+    case 'audio':
+      return `${extLabel} Audio`;
+    case 'image':
+      return `${extLabel} Image`;
+    default:
+      return `${extLabel} File`;
+  }
+}
+
+export function formatSpreadsheetStats(
+  rows: number,
+  cols: number,
+  truncated: boolean,
+  lang: AppLanguage
+): string {
+  if (lang === 'bn') {
+    return truncated
+      ? `প্রথম ${rows} সারি · ${cols} কলাম`
+      : `${rows} সারি · ${cols} কলাম`;
+  }
+  return truncated
+    ? `First ${rows} rows · ${cols} cols`
+    : `${rows} rows · ${cols} cols`;
+}
+
+export function formatArchiveItemCount(
+  shown: number,
+  total: number,
+  truncated: boolean,
+  lang: AppLanguage
+): string {
+  if (lang === 'bn') {
+    return truncated ? `${total}টির মধ্যে ${shown}টি` : `${total}টি আইটেম`;
+  }
+  return truncated ? `${shown} of ${total} items` : `${total} items`;
 }

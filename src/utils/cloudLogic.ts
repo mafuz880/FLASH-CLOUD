@@ -69,20 +69,291 @@ export function clampString(value: string, maxLength: number): string {
   return value.trim().slice(0, maxLength);
 }
 
-export function categorizeFile(mimeType: string, filename: string): FileCategory {
-  const mime = (mimeType || '').toLowerCase();
-  const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+const GENERIC_MIME_TYPES = new Set([
+  '',
+  'application/octet-stream',
+  'binary/octet-stream',
+  'application/download',
+  'application/force-download',
+  'application/x-download',
+  'application/unknown',
+]);
 
-  if (
-    mime.startsWith('image/') ||
-    ['png', 'jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'heic', 'heif'].includes(ext)
-  ) {
+const EXTENSION_MIME_MAP: Record<string, string> = {
+  // Images
+  png: 'image/png',
+  apng: 'image/apng',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  jfif: 'image/jpeg',
+  pjpeg: 'image/jpeg',
+  pjp: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  dib: 'image/bmp',
+  ico: 'image/x-icon',
+  cur: 'image/x-icon',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  svg: 'image/svg+xml',
+  svgz: 'image/svg+xml',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  raw: 'image/x-raw',
+  dng: 'image/x-adobe-dng',
+  cr2: 'image/x-canon-cr2',
+  nef: 'image/x-nikon-nef',
+  arw: 'image/x-sony-arw',
+
+  // Video
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  qt: 'video/quicktime',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+  '3gp': 'video/3gpp',
+  '3g2': 'video/3gpp2',
+  ogv: 'video/ogg',
+  ts: 'video/mp2t',
+  mts: 'video/mp2t',
+  m2ts: 'video/mp2t',
+  flv: 'video/x-flv',
+  wmv: 'video/x-ms-wmv',
+  mpg: 'video/mpeg',
+  mpeg: 'video/mpeg',
+  mpe: 'video/mpeg',
+  vob: 'video/dvd',
+  asf: 'video/x-ms-asf',
+
+  // Audio
+  mp3: 'audio/mpeg',
+  mpga: 'audio/mpeg',
+  wav: 'audio/wav',
+  wave: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  spx: 'audio/ogg',
+  opus: 'audio/opus',
+  flac: 'audio/flac',
+  aac: 'audio/aac',
+  m4a: 'audio/mp4',
+  m4b: 'audio/mp4',
+  m4p: 'audio/mp4',
+  weba: 'audio/webm',
+  wma: 'audio/x-ms-wma',
+  amr: 'audio/amr',
+  aif: 'audio/aiff',
+  aiff: 'audio/aiff',
+  aifc: 'audio/aiff',
+  mid: 'audio/midi',
+  midi: 'audio/midi',
+  caf: 'audio/x-caf',
+
+  // Documents & Office
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  dotx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+  xlsb: 'application/vnd.ms-excel.sheet.binary.macroEnabled.12',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  ppsx: 'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+  odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  odp: 'application/vnd.oasis.opendocument.presentation',
+  rtf: 'application/rtf',
+  epub: 'application/epub+zip',
+
+  // Data, Text, Config & Code
+  txt: 'text/plain',
+  log: 'text/plain',
+  ini: 'text/plain',
+  conf: 'text/plain',
+  cfg: 'text/plain',
+  env: 'text/plain',
+  gitignore: 'text/plain',
+  editorconfig: 'text/plain',
+  properties: 'text/plain',
+  md: 'text/markdown',
+  markdown: 'text/markdown',
+  mdx: 'text/markdown',
+  csv: 'text/csv',
+  tsv: 'text/tab-separated-values',
+  vtt: 'text/vtt',
+  srt: 'application/x-subrip',
+  json: 'application/json',
+  jsonl: 'application/json',
+  geojson: 'application/geo+json',
+  xml: 'application/xml',
+  xsd: 'application/xml',
+  xsl: 'application/xml',
+  plist: 'application/xml',
+  yaml: 'application/yaml',
+  yml: 'application/yaml',
+  toml: 'application/toml',
+  sql: 'application/sql',
+  html: 'text/html',
+  htm: 'text/html',
+  xhtml: 'application/xhtml+xml',
+  css: 'text/css',
+  scss: 'text/css',
+  sass: 'text/css',
+  less: 'text/css',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  cjs: 'text/javascript',
+  jsx: 'text/javascript',
+  tsx: 'text/plain',
+  py: 'text/plain',
+  pyw: 'text/plain',
+  java: 'text/plain',
+  c: 'text/plain',
+  cc: 'text/plain',
+  cpp: 'text/plain',
+  h: 'text/plain',
+  hpp: 'text/plain',
+  cs: 'text/plain',
+  go: 'text/plain',
+  rs: 'text/plain',
+  php: 'text/plain',
+  rb: 'text/plain',
+  swift: 'text/plain',
+  kt: 'text/plain',
+  kts: 'text/plain',
+  dart: 'text/plain',
+  sh: 'text/plain',
+  bash: 'text/plain',
+  zsh: 'text/plain',
+  bat: 'text/plain',
+  ps1: 'text/plain',
+  lua: 'text/plain',
+  r: 'text/plain',
+  pl: 'text/plain',
+  vue: 'text/plain',
+  svelte: 'text/plain',
+  graphql: 'text/plain',
+  gql: 'text/plain',
+
+  // Archives & Packages
+  zip: 'application/zip',
+  cbz: 'application/vnd.comicbook+zip',
+  rar: 'application/vnd.rar',
+  '7z': 'application/x-7z-compressed',
+  tar: 'application/x-tar',
+  gz: 'application/gzip',
+  tgz: 'application/gzip',
+  bz2: 'application/x-bzip2',
+  xz: 'application/x-xz',
+  apk: 'application/vnd.android.package-archive',
+  jar: 'application/java-archive',
+  iso: 'application/x-iso9660-image',
+  dmg: 'application/x-apple-diskimage',
+  exe: 'application/vnd.microsoft.portable-executable',
+  msi: 'application/vnd.microsoft.portable-executable',
+  deb: 'application/vnd.debian.binary-package',
+  rpm: 'application/x-rpm',
+};
+
+const IMAGE_EXTENSIONS = new Set([
+  'png', 'apng', 'jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'gif', 'webp',
+  'svg', 'svgz', 'bmp', 'dib', 'avif', 'ico', 'cur', 'tif', 'tiff',
+  'heic', 'heif', 'raw', 'dng', 'cr2', 'nef', 'arw',
+]);
+
+const VIDEO_EXTENSIONS = new Set([
+  'mp4', 'm4v', 'webm', 'mov', 'qt', 'mkv', 'avi', '3gp', '3g2',
+  'ogv', 'ts', 'mts', 'm2ts', 'flv', 'wmv', 'mpg', 'mpeg', 'mpe', 'vob', 'asf',
+]);
+
+const AUDIO_EXTENSIONS = new Set([
+  'mp3', 'mpga', 'wav', 'wave', 'ogg', 'oga', 'spx', 'opus', 'flac',
+  'aac', 'm4a', 'm4b', 'm4p', 'weba', 'wma', 'amr', 'aif', 'aiff',
+  'aifc', 'mid', 'midi', 'caf',
+]);
+
+const TEXT_CODE_EXTENSIONS = new Set([
+  'txt', 'log', 'ini', 'conf', 'cfg', 'env', 'gitignore', 'editorconfig', 'properties',
+  'md', 'markdown', 'mdx', 'vtt', 'srt', 'jsonl', 'xml', 'xsd', 'xsl', 'plist',
+  'yaml', 'yml', 'toml', 'sql', 'html', 'htm', 'xhtml', 'css', 'scss', 'sass', 'less',
+  'js', 'mjs', 'cjs', 'jsx', 'tsx', 'py', 'pyw', 'java', 'c', 'cc', 'cpp', 'h', 'hpp',
+  'cs', 'go', 'rs', 'php', 'rb', 'swift', 'kt', 'kts', 'dart', 'sh', 'bash', 'zsh',
+  'bat', 'ps1', 'lua', 'r', 'pl', 'vue', 'svelte', 'graphql', 'gql',
+]);
+
+const OFFICE_DOCUMENT_EXTENSIONS = new Set([
+  'doc', 'docx', 'dotx', 'xls', 'xlsx', 'xlsm', 'xlsb', 'ppt', 'pptx', 'ppsx',
+  'odt', 'ods', 'odp', 'rtf', 'epub', 'pages', 'numbers', 'key',
+]);
+
+const DOCUMENT_EXTENSIONS = new Set([
+  'pdf',
+  'csv',
+  'tsv',
+  'json',
+  'geojson',
+  ...TEXT_CODE_EXTENSIONS,
+  ...OFFICE_DOCUMENT_EXTENSIONS,
+]);
+
+export function extractFileExtension(filename: string): string {
+  const cleaned = (filename || '').trim().split(/[\\/]/).pop() || '';
+  if (!cleaned) return '';
+  const dotIdx = cleaned.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === cleaned.length - 1) {
+    const lowerWhole = cleaned.toLowerCase();
+    if (lowerWhole === 'dockerfile' || lowerWhole === 'makefile') {
+      return lowerWhole;
+    }
+    return '';
+  }
+  return cleaned.slice(dotIdx + 1).toLowerCase();
+}
+
+export function resolveCanonicalMimeType(mimeType: string | undefined, filename: string): string {
+  const raw = (mimeType || '').split(';')[0].trim().toLowerCase();
+  const ext = extractFileExtension(filename);
+
+  // Windows browsers frequently mislabel CSV files as application/vnd.ms-excel
+  if (ext === 'csv' && (GENERIC_MIME_TYPES.has(raw) || raw === 'application/vnd.ms-excel')) {
+    return 'text/csv';
+  }
+  if (ext === 'tsv' && GENERIC_MIME_TYPES.has(raw)) {
+    return 'text/tab-separated-values';
+  }
+
+  if (raw && !GENERIC_MIME_TYPES.has(raw)) {
+    return clampString(raw, SCHEMA_LIMITS.MIME_MAX);
+  }
+
+  if (ext && EXTENSION_MIME_MAP[ext]) {
+    return clampString(EXTENSION_MIME_MAP[ext], SCHEMA_LIMITS.MIME_MAX);
+  }
+
+  if (ext === 'dockerfile' || ext === 'makefile') {
+    return 'text/plain';
+  }
+
+  return raw || 'application/octet-stream';
+}
+
+export function categorizeFile(mimeType: string, filename: string): FileCategory {
+  const mime = resolveCanonicalMimeType(mimeType, filename).toLowerCase();
+  const ext = extractFileExtension(filename);
+
+  if (mime.startsWith('image/') || IMAGE_EXTENSIONS.has(ext)) {
     return 'image';
   }
-  if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v', '3gp', 'ogv'].includes(ext)) {
+  if (mime.startsWith('video/') || VIDEO_EXTENSIONS.has(ext)) {
     return 'video';
   }
-  if (mime.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a'].includes(ext)) {
+  if (mime.startsWith('audio/') || AUDIO_EXTENSIONS.has(ext)) {
     return 'audio';
   }
   if (
@@ -91,8 +362,21 @@ export function categorizeFile(mimeType: string, filename: string): FileCategory
     mime.includes('document') ||
     mime.includes('spreadsheet') ||
     mime.includes('presentation') ||
+    mime.includes('ms-excel') ||
+    mime.includes('ms-powerpoint') ||
+    mime.includes('epub') ||
     mime.startsWith('text/') ||
-    ['pdf', 'doc', 'docx', 'txt', 'md', 'csv', 'xlsx', 'xls', 'ppt', 'pptx', 'json'].includes(ext)
+    mime === 'application/json' ||
+    mime === 'application/geo+json' ||
+    mime === 'application/xml' ||
+    mime === 'application/yaml' ||
+    mime === 'application/toml' ||
+    mime === 'application/sql' ||
+    mime === 'application/rtf' ||
+    mime === 'application/javascript' ||
+    mime === 'application/xhtml+xml' ||
+    mime === 'application/x-subrip' ||
+    DOCUMENT_EXTENSIONS.has(ext)
   ) {
     return 'document';
   }
@@ -521,15 +805,16 @@ export function buildStorageUrl(file: CloudFile, download = false): string {
   }
   const base = `/api/storage/${encodeURIComponent(file.ownerId)}/${encodeURIComponent(file.storageKey)}`;
   if (!download) {
+    const resolvedMime = resolveCanonicalMimeType(file.mimeType, file.name);
     if (
       file.storageKey &&
       (file.storageKey.startsWith('tg--') ||
         file.storageKey.startsWith('tgm--') ||
         !file.storageKey.includes('.')) &&
-      file.mimeType &&
-      file.mimeType !== 'application/octet-stream'
+      resolvedMime &&
+      resolvedMime !== 'application/octet-stream'
     ) {
-      return `${base}?mime=${encodeURIComponent(file.mimeType)}`;
+      return `${base}?mime=${encodeURIComponent(resolvedMime)}`;
     }
     return base;
   }
@@ -3977,6 +4262,524 @@ export const APP_THEME_STORAGE_KEY = 'flash_cloud_theme_v1';
 export function parseAppTheme(raw: unknown): AppTheme {
   if (typeof raw !== 'string') return 'flade-purple';
   return raw.trim().toLowerCase() === 'ecube' ? 'ecube' : 'flade-purple';
+}
+
+export type FilePreviewKind =
+  | 'image'
+  | 'svg'
+  | 'video'
+  | 'audio'
+  | 'pdf'
+  | 'csv'
+  | 'json'
+  | 'text'
+  | 'zip'
+  | 'office'
+  | 'binary';
+
+export function resolveFilePreviewKind(
+  mimeType: string | undefined,
+  filename: string,
+  categoryHint?: FileCategory
+): FilePreviewKind {
+  const ext = extractFileExtension(filename);
+  const rawMime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  const resolvedMime = resolveCanonicalMimeType(mimeType, filename);
+
+  if (ext === 'svg' || resolvedMime === 'image/svg+xml') {
+    return 'svg';
+  }
+  if (ext === 'pdf' || resolvedMime === 'application/pdf') {
+    return 'pdf';
+  }
+  if (
+    ext === 'csv' ||
+    ext === 'tsv' ||
+    resolvedMime === 'text/csv' ||
+    resolvedMime === 'text/tab-separated-values'
+  ) {
+    return 'csv';
+  }
+  if (
+    ext === 'json' ||
+    ext === 'geojson' ||
+    resolvedMime === 'application/json' ||
+    resolvedMime === 'application/geo+json'
+  ) {
+    return 'json';
+  }
+  if (
+    ext === 'zip' ||
+    ext === 'cbz' ||
+    resolvedMime === 'application/zip' ||
+    resolvedMime === 'application/x-zip-compressed' ||
+    resolvedMime === 'application/vnd.comicbook+zip'
+  ) {
+    return 'zip';
+  }
+  if (
+    OFFICE_DOCUMENT_EXTENSIONS.has(ext) ||
+    resolvedMime.includes('word') ||
+    resolvedMime.includes('spreadsheet') ||
+    resolvedMime.includes('presentation') ||
+    resolvedMime.includes('ms-excel') ||
+    resolvedMime.includes('ms-powerpoint') ||
+    resolvedMime.includes('opendocument') ||
+    resolvedMime === 'application/epub+zip' ||
+    resolvedMime === 'application/rtf'
+  ) {
+    return 'office';
+  }
+  if (ext === 'ts') {
+    if (rawMime.startsWith('video/') || categoryHint === 'video') {
+      return 'video';
+    }
+    return 'text';
+  }
+  if (
+    TEXT_CODE_EXTENSIONS.has(ext) ||
+    ext === 'dockerfile' ||
+    ext === 'makefile' ||
+    resolvedMime.startsWith('text/') ||
+    resolvedMime === 'application/xml' ||
+    resolvedMime === 'application/yaml' ||
+    resolvedMime === 'application/toml' ||
+    resolvedMime === 'application/sql' ||
+    resolvedMime === 'application/javascript' ||
+    resolvedMime === 'application/xhtml+xml' ||
+    resolvedMime === 'application/x-subrip'
+  ) {
+    return 'text';
+  }
+  if (resolvedMime.startsWith('image/') || IMAGE_EXTENSIONS.has(ext) || categoryHint === 'image') {
+    return 'image';
+  }
+  if (resolvedMime.startsWith('video/') || VIDEO_EXTENSIONS.has(ext) || categoryHint === 'video') {
+    return 'video';
+  }
+  if (resolvedMime.startsWith('audio/') || AUDIO_EXTENSIONS.has(ext) || categoryHint === 'audio') {
+    return 'audio';
+  }
+  return 'binary';
+}
+
+export type FriendlyFileFormatKey =
+  | 'word'
+  | 'excel'
+  | 'powerpoint'
+  | 'odt'
+  | 'ods'
+  | 'odp'
+  | 'rtf'
+  | 'epub'
+  | 'zip'
+  | 'rar'
+  | '7z'
+  | 'archive'
+  | 'apk'
+  | 'executable'
+  | 'disk_image'
+  | 'pdf'
+  | 'csv'
+  | 'json'
+  | 'text'
+  | 'video'
+  | 'audio'
+  | 'image'
+  | 'generic';
+
+export function resolveFriendlyFileType(
+  mimeType: string | undefined,
+  filename: string
+): { extLabel: string; formatKey: FriendlyFileFormatKey } {
+  const ext = extractFileExtension(filename);
+  const extLabel = (ext || 'FILE').toUpperCase().slice(0, 8);
+  const kind = resolveFilePreviewKind(mimeType, filename);
+
+  if (ext === 'doc' || ext === 'docx' || ext === 'dotx') {
+    return { extLabel, formatKey: 'word' };
+  }
+  if (ext === 'xls' || ext === 'xlsx' || ext === 'xlsm' || ext === 'xlsb') {
+    return { extLabel, formatKey: 'excel' };
+  }
+  if (ext === 'ppt' || ext === 'pptx' || ext === 'ppsx') {
+    return { extLabel, formatKey: 'powerpoint' };
+  }
+  if (ext === 'odt' || ext === 'pages') {
+    return { extLabel, formatKey: 'odt' };
+  }
+  if (ext === 'ods' || ext === 'numbers') {
+    return { extLabel, formatKey: 'ods' };
+  }
+  if (ext === 'odp' || ext === 'key') {
+    return { extLabel, formatKey: 'odp' };
+  }
+  if (ext === 'rtf') {
+    return { extLabel, formatKey: 'rtf' };
+  }
+  if (ext === 'epub') {
+    return { extLabel, formatKey: 'epub' };
+  }
+  if (ext === 'zip' || ext === 'cbz') {
+    return { extLabel, formatKey: 'zip' };
+  }
+  if (ext === 'rar') {
+    return { extLabel, formatKey: 'rar' };
+  }
+  if (ext === '7z') {
+    return { extLabel, formatKey: '7z' };
+  }
+  if (['tar', 'gz', 'tgz', 'bz2', 'xz', 'jar'].includes(ext)) {
+    return { extLabel, formatKey: 'archive' };
+  }
+  if (ext === 'apk') {
+    return { extLabel, formatKey: 'apk' };
+  }
+  if (['exe', 'msi', 'deb', 'rpm'].includes(ext)) {
+    return { extLabel, formatKey: 'executable' };
+  }
+  if (['iso', 'dmg', 'ipa'].includes(ext)) {
+    return { extLabel, formatKey: 'disk_image' };
+  }
+  if (kind === 'pdf') return { extLabel, formatKey: 'pdf' };
+  if (kind === 'csv') return { extLabel, formatKey: 'csv' };
+  if (kind === 'json') return { extLabel, formatKey: 'json' };
+  if (kind === 'text') return { extLabel, formatKey: 'text' };
+  if (kind === 'video') return { extLabel, formatKey: 'video' };
+  if (kind === 'audio') return { extLabel, formatKey: 'audio' };
+  if (kind === 'image' || kind === 'svg') return { extLabel, formatKey: 'image' };
+  return { extLabel, formatKey: 'generic' };
+}
+
+export interface DelimitedTablePreview {
+  delimiter: ',' | '\t';
+  headers: string[];
+  rows: string[][];
+  totalColumns: number;
+  truncated: boolean;
+}
+
+export function parseDelimitedTablePreview(
+  rawText: string,
+  preferredDelimiter?: ',' | '\t',
+  maxDataRows = 200,
+  maxColumns = 40
+): DelimitedTablePreview {
+  const cleaned = (rawText || '').replace(/^\uFEFF/, '');
+  const firstNewline = cleaned.search(/\r?\n|\r/);
+  const firstLine = firstNewline >= 0 ? cleaned.slice(0, firstNewline) : cleaned;
+  const delimiter: ',' | '\t' =
+    preferredDelimiter ??
+    ((firstLine.match(/\t/g)?.length || 0) > (firstLine.match(/,/g)?.length || 0) ? '\t' : ',');
+
+  const parsedRows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentCell = '';
+  let inQuotes = false;
+  let truncated = false;
+  const maxStoredRows = Math.max(2, maxDataRows + 1);
+
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (cleaned[i + 1] === '"') {
+          currentCell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        currentCell += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"' && currentCell.length === 0) {
+      inQuotes = true;
+      continue;
+    }
+    if (ch === delimiter) {
+      if (currentRow.length < maxColumns) {
+        currentRow.push(currentCell);
+      }
+      currentCell = '';
+      continue;
+    }
+    if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && cleaned[i + 1] === '\n') {
+        i += 1;
+      }
+      if (currentRow.length < maxColumns) {
+        currentRow.push(currentCell);
+      }
+      currentCell = '';
+      if (currentRow.some((cell) => cell !== '') || parsedRows.length > 0) {
+        if (parsedRows.length >= maxStoredRows) {
+          truncated = true;
+          currentRow = [];
+          break;
+        }
+        parsedRows.push(currentRow);
+      }
+      currentRow = [];
+      continue;
+    }
+    currentCell += ch;
+  }
+
+  if (!truncated && (currentCell.length > 0 || currentRow.length > 0)) {
+    if (currentRow.length < maxColumns) {
+      currentRow.push(currentCell);
+    }
+    if (parsedRows.length >= maxStoredRows) {
+      truncated = true;
+    } else {
+      parsedRows.push(currentRow);
+    }
+  }
+
+  if (parsedRows.length === 0) {
+    return { delimiter, headers: [], rows: [], totalColumns: 0, truncated: false };
+  }
+
+  const totalColumns = Math.min(
+    maxColumns,
+    parsedRows.reduce((max, row) => Math.max(max, row.length), 1)
+  );
+
+  const normalizeRow = (row: string[]) =>
+    Array.from({ length: totalColumns }, (_, idx) => row[idx] ?? '');
+
+  return {
+    delimiter,
+    headers: normalizeRow(parsedRows[0]),
+    rows: parsedRows.slice(1).map(normalizeRow),
+    totalColumns,
+    truncated,
+  };
+}
+
+export function hasBinaryControlBytes(bytes: Uint8Array): boolean {
+  if (bytes.byteLength === 0) return false;
+  // Allow UTF-16 BOM text files
+  if (
+    bytes.byteLength >= 2 &&
+    ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))
+  ) {
+    return false;
+  }
+  const inspectLen = Math.min(bytes.byteLength, 4096);
+  for (let i = 0; i < inspectLen; i += 1) {
+    if (bytes[i] === 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function decodeTextSliceSafely(bytes: Uint8Array): { text: string; isBinary: boolean } {
+  if (hasBinaryControlBytes(bytes)) {
+    return { text: '', isBinary: true };
+  }
+  if (bytes.byteLength >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return {
+      text: new TextDecoder('utf-16le', { fatal: false }).decode(bytes.subarray(2)),
+      isBinary: false,
+    };
+  }
+  if (bytes.byteLength >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return {
+      text: new TextDecoder('utf-16be', { fatal: false }).decode(bytes.subarray(2)),
+      isBinary: false,
+    };
+  }
+  return {
+    text: new TextDecoder('utf-8', { fatal: false }).decode(bytes).replace(/^\uFEFF/, ''),
+    isBinary: false,
+  };
+}
+
+export interface ZipEntryPreview {
+  name: string;
+  isDirectory: boolean;
+  uncompressedSize: number;
+  compressedSize: number;
+  encrypted: boolean;
+}
+
+export interface ZipDirectoryLocateResult {
+  valid: boolean;
+  totalEntries: number;
+  centralDirOffset: number;
+  centralDirSize: number;
+  isZip64: boolean;
+}
+
+export interface ZipDirectorySummary {
+  valid: boolean;
+  totalEntries: number;
+  entries: ZipEntryPreview[];
+  truncated: boolean;
+  hasEncryptedEntries: boolean;
+  isZip64: boolean;
+}
+
+export function locateZipCentralDirectoryFromTail(
+  tailBytes: Uint8Array
+): ZipDirectoryLocateResult {
+  if (tailBytes.byteLength < 22) {
+    return {
+      valid: false,
+      totalEntries: 0,
+      centralDirOffset: 0,
+      centralDirSize: 0,
+      isZip64: false,
+    };
+  }
+  const view = new DataView(tailBytes.buffer, tailBytes.byteOffset, tailBytes.byteLength);
+  const minScan = Math.max(0, tailBytes.byteLength - 65558);
+  let eocdPos = -1;
+  for (let i = tailBytes.byteLength - 22; i >= minScan; i -= 1) {
+    if (
+      tailBytes[i] === 0x50 &&
+      tailBytes[i + 1] === 0x4b &&
+      tailBytes[i + 2] === 0x05 &&
+      tailBytes[i + 3] === 0x06
+    ) {
+      const commentLen = view.getUint16(i + 20, true);
+      if (i + 22 + commentLen <= tailBytes.byteLength) {
+        eocdPos = i;
+        break;
+      }
+    }
+  }
+  if (eocdPos < 0) {
+    return {
+      valid: false,
+      totalEntries: 0,
+      centralDirOffset: 0,
+      centralDirSize: 0,
+      isZip64: false,
+    };
+  }
+
+  const totalEntries = view.getUint16(eocdPos + 10, true);
+  const centralDirSize = view.getUint32(eocdPos + 12, true);
+  const centralDirOffset = view.getUint32(eocdPos + 16, true);
+  const isZip64 =
+    totalEntries === 0xffff || centralDirSize === 0xffffffff || centralDirOffset === 0xffffffff;
+
+  return {
+    valid: true,
+    totalEntries,
+    centralDirOffset,
+    centralDirSize,
+    isZip64,
+  };
+}
+
+export function parseZipCentralDirectoryEntries(
+  cdBytes: Uint8Array,
+  expectedTotalEntries: number,
+  maxEntries = 200
+): ZipDirectorySummary {
+  const view = new DataView(cdBytes.buffer, cdBytes.byteOffset, cdBytes.byteLength);
+  const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
+  const entries: ZipEntryPreview[] = [];
+  let hasEncryptedEntries = false;
+  let pos = 0;
+
+  while (pos + 46 <= cdBytes.byteLength) {
+    if (
+      cdBytes[pos] !== 0x50 ||
+      cdBytes[pos + 1] !== 0x4b ||
+      cdBytes[pos + 2] !== 0x01 ||
+      cdBytes[pos + 3] !== 0x02
+    ) {
+      break;
+    }
+
+    const flags = view.getUint16(pos + 8, true);
+    const compressedSize = view.getUint32(pos + 20, true);
+    const uncompressedSize = view.getUint32(pos + 24, true);
+    const fileNameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    const totalHeaderLen = 46 + fileNameLen + extraLen + commentLen;
+
+    if (pos + totalHeaderLen > cdBytes.byteLength) {
+      break;
+    }
+
+    const nameBytes = cdBytes.subarray(pos + 46, pos + 46 + fileNameLen);
+    const name = utf8Decoder.decode(nameBytes);
+    const encrypted = (flags & 0x01) !== 0;
+    if (encrypted) hasEncryptedEntries = true;
+
+    if (entries.length < maxEntries) {
+      entries.push({
+        name,
+        isDirectory: name.endsWith('/'),
+        uncompressedSize,
+        compressedSize,
+        encrypted,
+      });
+    } else {
+      break;
+    }
+
+    pos += totalHeaderLen;
+  }
+
+  const totalEntries = Math.max(expectedTotalEntries, entries.length);
+  return {
+    valid: entries.length > 0 || expectedTotalEntries === 0,
+    totalEntries,
+    entries,
+    truncated: totalEntries > entries.length,
+    hasEncryptedEntries,
+    isZip64: false,
+  };
+}
+
+export function parseZipCentralDirectory(
+  zipBytes: Uint8Array,
+  maxEntries = 200
+): ZipDirectorySummary {
+  const located = locateZipCentralDirectoryFromTail(zipBytes);
+  if (!located.valid) {
+    return {
+      valid: false,
+      totalEntries: 0,
+      entries: [],
+      truncated: false,
+      hasEncryptedEntries: false,
+      isZip64: false,
+    };
+  }
+  if (located.isZip64) {
+    return {
+      valid: false,
+      totalEntries: located.totalEntries,
+      entries: [],
+      truncated: false,
+      hasEncryptedEntries: false,
+      isZip64: true,
+    };
+  }
+  if (located.totalEntries === 0) {
+    return {
+      valid: true,
+      totalEntries: 0,
+      entries: [],
+      truncated: false,
+      hasEncryptedEntries: false,
+      isZip64: false,
+    };
+  }
+  const cdSlice = zipBytes.subarray(located.centralDirOffset);
+  return parseZipCentralDirectoryEntries(cdSlice, located.totalEntries, maxEntries);
 }
 
 
